@@ -1,0 +1,87 @@
+<!-- Currency Converter -->
+<div id="currencyFeature" class="feature-content">
+    <div class="page-header">
+        <div>
+            <h1 class="page-title">Currency Converter</h1>
+            <p class="page-subtitle">Convert between Indian Rupees and major global currencies</p>
+        </div>
+        <span class="header-tag">Base currency: INR</span>
+    </div>
+
+    <section class="card">
+        <div class="card-header">
+            <h2 class="card-title">
+                <i class="fas fa-exchange-alt" aria-hidden="true"></i>
+                Convert Amount
+            </h2>
+        </div>
+
+        <div class="form-grid currency-grid">
+            <div class="field-group">
+                <label for="convertAmount">Amount</label>
+                <input type="number" id="convertAmount" placeholder="1000" step="0.01" min="0.01" value="1000">
+            </div>
+
+            <div class="field-group">
+                <label for="fromCurrency">From</label>
+                <select id="fromCurrency">
+                    <option value="INR" selected>Indian Rupee (INR)</option>
+                    <option value="USD">US Dollar (USD)</option>
+                    <option value="EUR">Euro (EUR)</option>
+                    <option value="GBP">British Pound (GBP)</option>
+                    <option value="AED">UAE Dirham (AED)</option>
+                    <option value="SGD">Singapore Dollar (SGD)</option>
+                    <option value="CAD">Canadian Dollar (CAD)</option>
+                    <option value="AUD">Australian Dollar (AUD)</option>
+                    <option value="JPY">Japanese Yen (JPY)</option>
+                </select>
+            </div>
+
+            <div class="field-group">
+                <label class="sr-only" for="swapCurrenciesBtn">Swap currencies</label>
+                <button type="button" id="swapCurrenciesBtn" class="btn btn-secondary btn-icon" onclick="swapCurrencies()" title="Swap currencies" aria-label="Swap currencies">
+                    <i class="fas fa-exchange-alt" aria-hidden="true"></i>
+                </button>
+            </div>
+
+            <div class="field-group">
+                <label for="toCurrency">To</label>
+                <select id="toCurrency">
+                    <option value="INR">Indian Rupee (INR)</option>
+                    <option value="USD">US Dollar (USD)</option>
+                    <option value="EUR" selected>Euro (EUR)</option>
+                    <option value="GBP">British Pound (GBP)</option>
+                    <option value="AED">UAE Dirham (AED)</option>
+                    <option value="SGD">Singapore Dollar (SGD)</option>
+                    <option value="CAD">Canadian Dollar (CAD)</option>
+                    <option value="AUD">Australian Dollar (AUD)</option>
+                    <option value="JPY">Japanese Yen (JPY)</option>
+                </select>
+            </div>
+
+            <div class="field-group btn-action-group">
+                <button type="button" class="btn btn-primary" onclick="convertCurrency()">
+                    Convert
+                </button>
+            </div>
+        </div>
+
+        <div id="conversionResult" class="conversion-result-box">
+            <div>
+                <div class="conversion-label">Converted Amount</div>
+                <div id="resultText" class="conversion-value">Enter an amount and convert</div>
+            </div>
+            <div id="rateText" class="conversion-rate"></div>
+        </div>
+    </section>
+
+    <section class="card">
+        <div class="card-header">
+            <h2 class="card-title">
+                <i class="fas fa-globe" aria-hidden="true"></i>
+                Reference Rates (per 1 unit to INR)
+            </h2>
+        </div>
+        <div id="exchangeRates" class="exchange-rates-grid"></div>
+    </section>
+</div>

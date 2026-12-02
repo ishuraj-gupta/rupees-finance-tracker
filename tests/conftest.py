@@ -1,0 +1,35 @@
+import os
+import pytest
+from finance_app import create_app
+
+
+@pytest.fixture
+def app(tmp_path):
+    users_file = os.path.join(tmp_path, 'users.json')
+    user_data_dir = os.path.join(tmp_path, 'user_data')
+    test_app = create_app({
+        'TESTING': True,
+        'SECRET_KEY': 'test-secret-key',
+        'USERS_FILE': users_file,
+        'USER_DATA_DIR': user_data_dir,
+    })
+    yield test_app
+
+
+@pytest.fixture
+def client(app):
+    return app.test_client()
+
+
+@pytest.fixture
+def auth_client(client):
+    reg = client.post('/api/register', json={
+        'username': 'testuser',
+        'email': 'testuser@example.in',
+        'password': 'password123'
+    })
+    assert reg.status_code == 200
+    resp = client.post('/api/login', json={'username': 'testuser', 'password': 'password123'})
+    assert resp.status_code == 200
+    assert resp.get_json()['success'] is True
+    return client

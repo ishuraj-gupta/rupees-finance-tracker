@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+
+{% block title %}Overview - Rupees Finance Tracker{% endblock %}
+{% block robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+
+{% block extra_css %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+{% endblock %}
+
+{% block content %}
+{% include "partials/header.html" %}
+
+<main class="container">
+    <!-- Overview Tab -->
+    <div id="mainFeature" class="feature-content active">
+        <div class="page-header">
+            <div>
+                <h1 class="page-title">Financial Overview</h1>
+                <p class="page-subtitle">Cash flow, category distribution, and transaction ledger in Indian Rupees</p>
+            </div>
+            <span class="header-tag" id="headerFyBadge">FY 2026-27 &middot; INR</span>
+        </div>
+
+        {% include "partials/stats_cards.html" %}
+
+        <!-- Record Transaction -->
+        <section class="card" aria-label="Record transaction">
+            <div class="card-header">
+                <h2 class="card-title">
+                    <i class="fas fa-plus" aria-hidden="true"></i>
+                    Record Transaction
+                </h2>
+            </div>
+            <div class="form-grid transaction-grid">
+                <div class="field-group">
+                    <label for="type">Type</label>
+                    <select id="type" onchange="updateCategories()">
+                        <option value="income">Income</option>
+                        <option value="expense">Expense</option>
+                    </select>
+                </div>
+                <div class="field-group">
+                    <label for="amount">Amount (₹)</label>
+                    <input type="number" id="amount" placeholder="0.00" step="0.01" min="0.01">
+                </div>
+                <div class="field-group">
+                    <label for="category">Category</label>
+                    <select id="category"></select>
+                </div>
+                <div class="field-group">
+                    <label for="date">Date</label>
+                    <input type="date" id="date">
+                </div>
+                <div class="field-group">
+                    <label for="description">Description</label>
+                    <input type="text" id="description" placeholder="Optional note">
+                </div>
+                <div class="field-group btn-action-group">
+                    <button type="button" class="btn btn-primary" onclick="addTransaction()">
+                        Add Entry
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- Charts -->
+        <div class="charts-grid">
+            <section class="card">
+                <div class="card-header">
+                    <h2 class="card-title">
+                        <i class="fas fa-chart-bar" aria-hidden="true"></i>
+                        Monthly Cash Flow (₹)
+                    </h2>
+                </div>
+                <div class="chart-container">
+                    <canvas id="monthlyChart"></canvas>
+                </div>
+            </section>
+
+            <section class="card">
+                <div class="card-header">
+                    <h2 class="card-title">
+                        <i class="fas fa-chart-pie" aria-hidden="true"></i>
+                        Expense Breakdown (₹)
+                    </h2>
+                </div>
+                <div class="chart-container">
+                    <canvas id="categoryChart"></canvas>
+                    <div id="categoryChartEmpty" class="chart-empty-state" style="display: none;">
+                        <i class="fas fa-chart-pie" aria-hidden="true"></i>
+                        <span>No expense entries recorded yet</span>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- Secondary Financial Metrics -->
+        <section class="metrics-grid" aria-label="Financial indicators">
+            <div class="metric-card">
+                <div class="metric-label">Emergency Runway</div>
+                <div class="metric-value" id="emergency-fund">0.0</div>
+                <div class="metric-sublabel">Months of expenses covered</div>
+                <div class="progress-track"><div class="progress-fill" id="emergency-fund-bar" style="width: 0%"></div></div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-label">Savings Ratio</div>
+                <div class="metric-value" id="savings-ratio">0%</div>
+                <div class="metric-sublabel">Share of income retained</div>
+                <div class="progress-track"><div class="progress-fill" id="savings-ratio-bar" style="width: 0%"></div></div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-label">Estimated GST</div>
+                <div class="metric-value" id="gst-paid">₹0.00</div>
+                <div class="metric-sublabel">Computed on expense categories</div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-label">Total Entries</div>
+                <div class="metric-value" id="transaction-count">0</div>
+                <div class="metric-sublabel">Transactions recorded</div>
+            </div>
+        </section>
+
+        {% include "partials/transaction_list.html" %}
+    </div>
+
+    {% include "features/currency.html" %}
+    {% include "features/budget.html" %}
+    {% include "features/loan.html" %}
+</main>
+
+{% include "partials/footer.html" %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    const categories = {{ categories | tojson }};
+</script>
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+<script src="{{ url_for('static', filename='js/currency.js') }}"></script>
+<script src="{{ url_for('static', filename='js/budget.js') }}"></script>
+<script src="{{ url_for('static', filename='js/loan.js') }}"></script>
+<script>
+    window.addEventListener('DOMContentLoaded', init);
+</script>
+{% endblock %}

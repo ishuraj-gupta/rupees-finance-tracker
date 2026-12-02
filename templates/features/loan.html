@@ -1,0 +1,72 @@
+<!-- Loan EMI Calculator -->
+<div id="loanFeature" class="feature-content">
+    <div class="page-header">
+        <div>
+            <h1 class="page-title">Loan EMI &amp; Affordability</h1>
+            <p class="page-subtitle">Calculate monthly installments, Section 24 &amp; 80C tax deductions, and income ratio</p>
+        </div>
+    </div>
+
+    <section class="card">
+        <div class="card-header">
+            <h2 class="card-title">
+                <i class="fas fa-calculator" aria-hidden="true"></i>
+                EMI Calculator
+            </h2>
+        </div>
+
+        <div class="form-grid loan-grid">
+            <div class="field-group">
+                <label for="loanAmount">Loan Principal (₹)</label>
+                <input type="number" id="loanAmount" placeholder="5000000" min="1" value="5000000">
+            </div>
+
+            <div class="field-group">
+                <label for="interestRate">Interest Rate (% p.a.)</label>
+                <input type="number" id="interestRate" placeholder="8.5" step="0.1" min="0" value="8.5">
+            </div>
+
+            <div class="field-group">
+                <label for="loanTenure">Tenure (Years)</label>
+                <input type="number" id="loanTenure" placeholder="20" min="1" max="40" value="20">
+            </div>
+
+            <div class="field-group btn-action-group">
+                <button type="button" class="btn btn-primary" onclick="calculateEMI()">
+                    Calculate EMI
+                </button>
+            </div>
+        </div>
+
+        <div id="emiResult" style="margin-top: 20px;"></div>
+    </section>
+
+    <section class="card">
+        <div class="card-header">
+            <h2 class="card-title">
+                <i class="fas fa-balance-scale" aria-hidden="true"></i>
+                Affordability Check
+            </h2>
+        </div>
+
+        <div class="form-grid affordability-grid">
+            <div class="field-group">
+                <label for="monthlyIncomeLoan">Monthly Income (₹)</label>
+                <input type="number" id="monthlyIncomeLoan" placeholder="100000" min="1" value="100000">
+            </div>
+
+            <div class="field-group">
+                <label for="existingEMIs">Existing Monthly EMIs (₹)</label>
+                <input type="number" id="existingEMIs" placeholder="20000" min="0" value="20000">
+            </div>
+
+            <div class="field-group btn-action-group">
+                <button type="button" class="btn btn-primary" onclick="checkAffordability()">
+                    Check Affordability
+                </button>
+            </div>
+        </div>
+
+        <div id="affordabilityResult" style="margin-top: 20px;"></div>
+    </section>
+</div>

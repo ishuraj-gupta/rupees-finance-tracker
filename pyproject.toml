@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rupees-finance-tracker"
+version = "1.0.0"
+description = "Personal finance management platform for Indian users in INR"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "Flask>=3.0.0",
+    "Flask-Cors>=4.0.0",
+    "Werkzeug>=3.0.0",
+    "gunicorn>=22.0.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

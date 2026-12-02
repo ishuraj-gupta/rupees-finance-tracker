@@ -1,0 +1,37 @@
+<!-- Transactions Ledger -->
+<section class="card" aria-label="Recent transactions">
+    <div class="card-header">
+        <h2 class="card-title">
+            <i class="fas fa-list" aria-hidden="true"></i>
+            Recent Transactions
+        </h2>
+        <div class="table-toolbar">
+            <label for="transactionFilter" class="sr-only">Filter transactions</label>
+            <select id="transactionFilter" class="filter-select" onchange="filterTransactions(this.value)">
+                <option value="all">All transactions</option>
+                <option value="income">Income only</option>
+                <option value="expense">Expenses only</option>
+                <option value="month">This month</option>
+            </select>
+        </div>
+    </div>
+
+    <div id="transactions-container">
+        <div class="empty-state">
+            <i class="fas fa-receipt" aria-hidden="true"></i>
+            <h3>No transactions recorded</h3>
+            <p>Add an income or expense entry above to populate your ledger.</p>
+        </div>
+    </div>
+
+    <div class="table-footer-actions">
+        <button type="button" class="btn btn-secondary btn-sm" onclick="exportData()">
+            <i class="fas fa-download" aria-hidden="true"></i>
+            Export JSON
+        </button>
+        <button type="button" class="btn btn-danger-outline btn-sm" onclick="clearAllData()">
+            <i class="fas fa-trash-alt" aria-hidden="true"></i>
+            Clear all data
+        </button>
+    </div>
+</section>

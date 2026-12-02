@@ -1,0 +1,226 @@
+{% extends "base.html" %}
+
+{% block title %}Sign In - Rupees Finance Tracker{% endblock %}
+{% block robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block body_class %}auth-page{% endblock %}
+
+{% block content %}
+<main class="auth-wrapper">
+    <div class="auth-brand">
+        <span class="brand-mark" aria-hidden="true">₹</span>
+        <span class="brand-name">Rupees Finance Tracker</span>
+    </div>
+
+    <div class="auth-card">
+        <h1 class="auth-title" id="authHeading">Sign in to your account</h1>
+        <p class="auth-subtitle" id="authSubheading">Personal finance management in INR</p>
+
+        <div class="segmented-tabs" role="tablist" aria-label="Authentication mode">
+            <button type="button" class="tab-btn active" data-auth-tab="login" onclick="switchAuthTab('login')" role="tab" aria-selected="true">
+                Sign in
+            </button>
+            <button type="button" class="tab-btn" data-auth-tab="register" onclick="switchAuthTab('register')" role="tab" aria-selected="false">
+                Register
+            </button>
+        </div>
+
+        <div id="authError" class="alert-banner error" role="alert">
+            <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
+            <span id="authErrorText"></span>
+        </div>
+
+        <div id="authSuccess" class="alert-banner success" role="status">
+            <i class="fas fa-check-circle" aria-hidden="true"></i>
+            <span id="authSuccessText"></span>
+        </div>
+
+        <form id="loginTab" class="tab-content active auth-form-stack" onsubmit="handleLogin(event)" novalidate>
+            <div class="field-group">
+                <label for="loginUsername">Username</label>
+                <input type="text" id="loginUsername" name="username" placeholder="Enter your username" autocomplete="username" required>
+            </div>
+
+            <div class="field-group">
+                <label for="loginPassword">Password</label>
+                <div class="password-field">
+                    <input type="password" id="loginPassword" name="password" placeholder="Enter your password" autocomplete="current-password" required>
+                    <button type="button" class="password-toggle" onclick="togglePassword('loginPassword', this)" aria-label="Show password">
+                        <i class="fas fa-eye" aria-hidden="true"></i>
+                    </button>
+                </div>
+            </div>
+
+            <button type="submit" id="loginSubmitBtn" class="btn btn-primary btn-full">
+                Sign in
+            </button>
+        </form>
+
+        <form id="registerTab" class="tab-content auth-form-stack" onsubmit="handleRegister(event)" novalidate>
+            <div class="field-group">
+                <label for="regUsername">Username</label>
+                <input type="text" id="regUsername" name="username" placeholder="Choose a username" autocomplete="username" required>
+            </div>
+
+            <div class="field-group">
+                <label for="regEmail">Email address</label>
+                <input type="email" id="regEmail" name="email" placeholder="name@example.com" autocomplete="email" required>
+            </div>
+
+            <div class="field-group">
+                <label for="regPassword">Password</label>
+                <div class="password-field">
+                    <input type="password" id="regPassword" name="password" placeholder="Minimum 6 characters" autocomplete="new-password" minlength="6" required>
+                    <button type="button" class="password-toggle" onclick="togglePassword('regPassword', this)" aria-label="Show password">
+                        <i class="fas fa-eye" aria-hidden="true"></i>
+                    </button>
+                </div>
+            </div>
+
+            <button type="submit" id="registerSubmitBtn" class="btn btn-primary btn-full">
+                Create account
+            </button>
+        </form>
+    </div>
+</main>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function switchAuthTab(tabName) {
+    hideAuthMessages();
+    const isLogin = tabName === 'login';
+    document.getElementById('authHeading').textContent = isLogin ? 'Sign in to your account' : 'Create an account';
+    document.getElementById('authSubheading').textContent = isLogin ? 'Personal finance management in INR' : 'Start tracking income, expenses, and budgets';
+
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+        const isActive = btn.dataset.authTab === tabName;
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+    });
+    document.getElementById('loginTab').classList.toggle('active', isLogin);
+    document.getElementById('registerTab').classList.toggle('active', !isLogin);
+}
+
+function showAuthError(message) {
+    const err = document.getElementById('authError');
+    document.getElementById('authSuccess').classList.remove('show');
+    document.getElementById('authErrorText').textContent = message;
+    err.classList.add('show');
+}
+
+function showAuthSuccess(message) {
+    const succ = document.getElementById('authSuccess');
+    document.getElementById('authError').classList.remove('show');
+    document.getElementById('authSuccessText').textContent = message;
+    succ.classList.add('show');
+}
+
+function hideAuthMessages() {
+    document.getElementById('authError').classList.remove('show');
+    document.getElementById('authSuccess').classList.remove('show');
+}
+
+function togglePassword(inputId, btn) {
+    const input = document.getElementById(inputId);
+    const icon = btn.querySelector('i');
+    if (input.type === 'password') {
+        input.type = 'text';
+        icon.className = 'fas fa-eye-slash';
+        btn.setAttribute('aria-label', 'Hide password');
+    } else {
+        input.type = 'password';
+        icon.className = 'fas fa-eye';
+        btn.setAttribute('aria-label', 'Show password');
+    }
+}
+
+async function handleLogin(event) {
+    event.preventDefault();
+    hideAuthMessages();
+
+    const username = document.getElementById('loginUsername').value.trim();
+    const password = document.getElementById('loginPassword').value;
+    const btn = document.getElementById('loginSubmitBtn');
+
+    if (!username || !password) {
+        showAuthError('Enter both username and password.');
+        return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = 'Signing in...';
+
+    try {
+        const response = await fetch('/api/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, password })
+        });
+        const data = await response.json();
+
+        if (response.ok && data.success) {
+            window.location.href = '/dashboard';
+        } else {
+            showAuthError(data.error || 'Invalid username or password.');
+        }
+    } catch (error) {
+        showAuthError('Unable to reach server. Please try again.');
+    } finally {
+        btn.disabled = false;
+        btn.textContent = 'Sign in';
+    }
+}
+
+async function handleRegister(event) {
+    event.preventDefault();
+    hideAuthMessages();
+
+    const username = document.getElementById('regUsername').value.trim();
+    const email = document.getElementById('regEmail').value.trim();
+    const password = document.getElementById('regPassword').value;
+    const btn = document.getElementById('registerSubmitBtn');
+
+    if (!username || !email || !password) {
+        showAuthError('All fields are required.');
+        return;
+    }
+
+    if (password.length < 6) {
+        showAuthError('Password must be at least 6 characters.');
+        return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = 'Creating account...';
+
+    try {
+        const response = await fetch('/api/register', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, email, password })
+        });
+        const data = await response.json();
+
+        if (response.ok && data.success) {
+            showAuthSuccess('Account created. Sign in with your credentials.');
+            document.getElementById('loginUsername').value = username;
+            document.getElementById('loginPassword').value = '';
+            setTimeout(() => switchAuthTab('login'), 700);
+        } else {
+            showAuthError(data.error || 'Registration failed.');
+        }
+    } catch (error) {
+        showAuthError('Unable to reach server. Please try again.');
+    } finally {
+        btn.disabled = false;
+        btn.textContent = 'Create account';
+    }
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+    if (window.location.hash === '#register') {
+        switchAuthTab('register');
+    }
+});
+</script>
+{% endblock %}
