@@ -4,11 +4,13 @@ import os
 import re
 import secrets
 import hashlib
+import threading
 from datetime import datetime
 
 USERS_FILE = 'users.json'
 USERNAME_PATTERN = re.compile(r'^[A-Za-z0-9_.-]{2,32}$')
 EMAIL_PATTERN = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+_USER_FILE_LOCK = threading.Lock()
 
 
 class UserManager:
@@ -33,11 +35,12 @@ class UserManager:
     def save_users(self):
         """Save users to JSON file"""
         try:
-            parent = os.path.dirname(self.users_file)
-            if parent:
-                os.makedirs(parent, exist_ok=True)
-            with open(self.users_file, 'w', encoding='utf-8') as f:
-                json.dump(self.users, f, indent=2)
+            with _USER_FILE_LOCK:
+                parent = os.path.dirname(self.users_file)
+                if parent:
+                    os.makedirs(parent, exist_ok=True)
+                with open(self.users_file, 'w', encoding='utf-8') as f:
+                    json.dump(self.users, f, indent=2)
             return True
         except Exception:
             return False

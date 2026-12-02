@@ -2,7 +2,10 @@
 import json
 import os
 import re
+import threading
 from datetime import datetime
+
+_BUDGET_LOCK = threading.Lock()
 
 
 def _safe_user_key(user_id: str) -> str:
@@ -32,9 +35,10 @@ class IndianBudgetPlanner:
     def save_budgets(self):
         """Save budgets to file"""
         try:
-            os.makedirs(self.data_dir, exist_ok=True)
-            with open(self.data_file, 'w', encoding='utf-8') as f:
-                json.dump(self.budgets, f, indent=2)
+            with _BUDGET_LOCK:
+                os.makedirs(self.data_dir, exist_ok=True)
+                with open(self.data_file, 'w', encoding='utf-8') as f:
+                    json.dump(self.budgets, f, indent=2)
             return True
         except Exception:
             return False

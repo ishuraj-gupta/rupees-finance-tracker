@@ -3,8 +3,11 @@ import json
 import math
 import os
 import re
+import threading
 from datetime import datetime, timedelta
 from collections import defaultdict, OrderedDict
+
+_TRACKER_LOCK = threading.Lock()
 
 # Indian Categories Configuration
 INDIAN_CATEGORIES = {
@@ -94,14 +97,15 @@ class IndianFinanceTracker:
     def save_data(self):
         """Save data with Indian formatting"""
         try:
-            os.makedirs(self.data_dir, exist_ok=True)
-            with open(self.data_file, 'w', encoding='utf-8') as f:
-                json.dump({
-                    'transactions': self.transactions,
-                    'last_updated': datetime.now().isoformat(),
-                    'currency': 'INR',
-                    'user_id': self.user_id
-                }, f, indent=2, default=str)
+            with _TRACKER_LOCK:
+                os.makedirs(self.data_dir, exist_ok=True)
+                with open(self.data_file, 'w', encoding='utf-8') as f:
+                    json.dump({
+                        'transactions': self.transactions,
+                        'last_updated': datetime.now().isoformat(),
+                        'currency': 'INR',
+                        'user_id': self.user_id
+                    }, f, indent=2, default=str)
             return True
         except Exception as e:
             print(f"Error saving data: {e}")
