@@ -1,36 +1,244 @@
-<!-- SaaS Top Application Bar -->
-<header class="saas-topbar">
-    <div class="topbar-left">
-        <button type="button" class="mobile-menu-btn" onclick="toggleMobileSidebar(true)" aria-label="Open navigation">
-            <i data-lucide="menu" class="icon-md"></i>
-        </button>
-        <div class="topbar-breadcrumb">
-            <span id="topbarViewTitle" class="topbar-title">Overview</span>
-            <span id="headerFyBadge" class="fy-badge">FY 2026-27 · INR</span>
+<!-- Floating Glass Top Navigation Bar -->
+<div class="floating-nav-wrap">
+    <header class="floating-glass-nav" id="floatingNavbar" aria-label="Workspace navigation">
+        <!-- LEFT SECTION: Brand Identity -->
+        <div class="fnav-left">
+            <a href="/dashboard" class="fnav-brand" onclick="return navigateView(event, 'overview', '/dashboard')">
+                <img src="{{ url_for('static', filename='img/logo-mark.svg') }}" alt="" width="30" height="30">
+                <span class="fnav-brand-name">Rupees Finance</span>
+            </a>
         </div>
-    </div>
 
-    <div class="topbar-right">
-        <button type="button" class="btn btn-secondary btn-sm" id="refreshBtn" onclick="refreshActiveView()" title="Refresh data">
-            <i data-lucide="rotate-cw" class="icon-xs"></i>
-            <span class="hide-sm">Refresh</span>
-        </button>
+        <!-- CENTER SECTION: Primary Links + Tools Dropdown -->
+        <nav class="fnav-center" aria-label="Primary application routes">
+            <a href="/dashboard" class="fnav-link {% if initial_view == 'overview' %}active{% endif %}" data-view="overview" onclick="return navigateView(event, 'overview', '/dashboard')">
+                <i data-lucide="layout-dashboard" class="icon-xs"></i>
+                <span>Overview</span>
+            </a>
+            <a href="/transactions" class="fnav-link {% if initial_view == 'transactions' %}active{% endif %}" data-view="transactions" onclick="return navigateView(event, 'transactions', '/transactions')">
+                <i data-lucide="receipt" class="icon-xs"></i>
+                <span>Transactions</span>
+            </a>
+            <a href="/analytics" class="fnav-link {% if initial_view == 'analytics' %}active{% endif %}" data-view="analytics" onclick="return navigateView(event, 'analytics', '/analytics')">
+                <i data-lucide="bar-chart-3" class="icon-xs"></i>
+                <span>Analytics</span>
+            </a>
+            <a href="/budgets" class="fnav-link {% if initial_view == 'budgets' %}active{% endif %}" data-view="budgets" onclick="return navigateView(event, 'budgets', '/budgets')">
+                <i data-lucide="sliders" class="icon-xs"></i>
+                <span>Budgets</span>
+            </a>
+            <a href="/ai-budget-planner" class="fnav-link {% if initial_view == 'ai-planner' %}active{% endif %}" data-view="ai-planner" onclick="return navigateView(event, 'ai-planner', '/ai-budget-planner')">
+                <i data-lucide="sparkles" class="icon-xs"></i>
+                <span>AI Planner</span>
+                {% if not entitlements.features.ai_monthly_planner %}
+                <i data-lucide="lock" class="icon-xs fnav-lock" title="Pro plan required" aria-label="Pro plan required"></i>
+                {% endif %}
+            </a>
+            <a href="/automation" class="fnav-link {% if initial_view == 'automation' %}active{% endif %}" data-view="automation" onclick="return navigateView(event, 'automation', '/automation')">
+                <i data-lucide="refresh-cw" class="icon-xs"></i>
+                <span>Automation</span>
+                {% if not entitlements.features.automatic_transaction_tracking %}
+                <i data-lucide="lock" class="icon-xs fnav-lock" title="Premium plan required" aria-label="Premium plan required"></i>
+                {% endif %}
+            </a>
 
-        <span id="topbarPlanBadge" class="plan-pill {{ entitlements.plan_id }}">
-            {% if entitlements.is_admin %}Admin{% else %}{{ entitlements.plan_id | upper }}{% endif %}
-        </span>
+            <!-- Secondary Tools Dropdown -->
+            <div class="fnav-dropdown" id="toolsDropdown">
+                <button type="button" class="fnav-link fnav-dropdown-trigger {% if initial_view in ('reports', 'calculators', 'currency', 'admin') %}active{% endif %}"
+                        id="toolsDropdownBtn" aria-expanded="false" aria-haspopup="true" onclick="toggleNavDropdown('toolsDropdownMenu', this)">
+                    <i data-lucide="layers" class="icon-xs"></i>
+                    <span>Tools</span>
+                    <i data-lucide="chevron-down" class="icon-xs fnav-caret"></i>
+                </button>
+                <div class="glass-dropdown-menu" id="toolsDropdownMenu" role="menu" aria-label="Financial tools">
+                    <a href="/reports" class="glass-menu-item {% if initial_view == 'reports' %}active{% endif %}" data-view="reports" role="menuitem" onclick="return navigateView(event, 'reports', '/reports')">
+                        <i data-lucide="file-spreadsheet" class="icon-sm"></i>
+                        <div>
+                            <span class="menu-item-title">Financial Reports</span>
+                            <span class="menu-item-sub">Monthly statements &amp; GST breakdown</span>
+                        </div>
+                    </a>
+                    <a href="/calculators" class="glass-menu-item {% if initial_view == 'calculators' %}active{% endif %}" data-view="calculators" role="menuitem" onclick="return navigateView(event, 'calculators', '/calculators')">
+                        <i data-lucide="calculator" class="icon-sm"></i>
+                        <div>
+                            <span class="menu-item-title">Loan Calculators</span>
+                            <span class="menu-item-sub">EMI &amp; affordability estimates</span>
+                        </div>
+                    </a>
+                    <a href="/currency-converter" class="glass-menu-item {% if initial_view == 'currency' %}active{% endif %}" data-view="currency" role="menuitem" onclick="return navigateView(event, 'currency', '/currency-converter')">
+                        <i data-lucide="arrow-left-right" class="icon-sm"></i>
+                        <div>
+                            <span class="menu-item-title">Currency Converter</span>
+                            <span class="menu-item-sub">9 global currencies to INR</span>
+                        </div>
+                    </a>
+                    {% if entitlements.is_admin %}
+                    <div class="glass-menu-divider"></div>
+                    <a href="/admin" class="glass-menu-item {% if initial_view == 'admin' %}active{% endif %}" data-view="admin" role="menuitem" onclick="return navigateView(event, 'admin', '/admin')">
+                        <i data-lucide="shield-check" class="icon-sm"></i>
+                        <div>
+                            <span class="menu-item-title">Admin Console</span>
+                            <span class="menu-item-sub">Platform telemetry &amp; RBAC</span>
+                        </div>
+                    </a>
+                    {% endif %}
+                </div>
+            </div>
+        </nav>
 
-        <div class="user-pill">
-            <div class="user-avatar" id="userAvatar" aria-hidden="true">U</div>
-            <div class="user-meta">
-                <span class="user-name" id="userName">Account</span>
-                <span class="user-email" id="userEmail"></span>
+        <!-- RIGHT SECTION: Plan Indicator, Notifications, Refresh, Profile Menu, Mobile Toggle -->
+        <div class="fnav-right">
+            <a href="/subscription" id="topbarPlanBadge" class="plan-pill {{ entitlements.plan_id }}"
+               data-view="subscription" onclick="return navigateView(event, 'subscription', '/subscription')"
+               title="Manage subscription plan">
+                {% if entitlements.is_admin %}Admin{% elif entitlements.plan_id == 'pro' %}Pro{% elif entitlements.plan_id == 'premium' %}Premium{% else %}Free{% endif %}
+            </a>
+
+            <button type="button" class="fnav-icon-btn" id="refreshBtn" onclick="refreshActiveView()" title="Refresh data" aria-label="Refresh workspace data">
+                <i data-lucide="rotate-cw" class="icon-xs"></i>
+            </button>
+
+            <!-- Notifications Dropdown -->
+            <div class="fnav-dropdown" id="notifDropdown">
+                <button type="button" class="fnav-icon-btn" id="notifMenuBtn" aria-expanded="false" aria-haspopup="true"
+                        aria-label="Notifications" title="Notifications" onclick="toggleNavDropdown('notifDropdownMenu', this)">
+                    <i data-lucide="bell" class="icon-xs"></i>
+                    <span class="notif-dot {% if not entitlements.subscription_notice %}hidden{% endif %}" id="notifDot" aria-hidden="true"></span>
+                </button>
+                <div class="glass-dropdown-menu align-right notif-panel" id="notifDropdownMenu" role="menu" aria-label="Account notifications">
+                    <div class="menu-section-head">
+                        <span>Notifications</span>
+                        <span id="headerFyBadge" class="fy-badge">FY 2026-27 · INR</span>
+                    </div>
+                    <div id="notifList" class="notif-list">
+                        <div class="notif-empty">Loading workspace alerts...</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Profile Dropdown -->
+            <div class="fnav-dropdown" id="profileDropdown">
+                <button type="button" class="fnav-profile-btn" id="profileMenuBtn" aria-expanded="false" aria-haspopup="true"
+                        onclick="toggleNavDropdown('profileDropdownMenu', this)">
+                    <span class="user-avatar" id="userAvatar" aria-hidden="true">U</span>
+                    <span class="fnav-profile-name" id="userName">Account</span>
+                    <i data-lucide="chevron-down" class="icon-xs fnav-caret"></i>
+                </button>
+                <div class="glass-dropdown-menu align-right profile-panel" id="profileDropdownMenu" role="menu" aria-label="User profile menu">
+                    <div class="profile-summary">
+                        <strong id="profileMenuName">Account</strong>
+                        <span id="userEmail" class="muted-note"></span>
+                    </div>
+                    <div class="glass-menu-divider"></div>
+                    <a href="/subscription" class="glass-menu-item {% if initial_view == 'subscription' %}active{% endif %}" data-view="subscription" role="menuitem" onclick="return navigateView(event, 'subscription', '/subscription')">
+                        <i data-lucide="credit-card" class="icon-sm"></i>
+                        <span>Subscription &amp; Billing</span>
+                    </a>
+                    {% if not entitlements.is_admin and entitlements.plan_id != 'premium' %}
+                    <a href="/pricing" class="glass-menu-item highlight-saffron" role="menuitem">
+                        <i data-lucide="arrow-up-right" class="icon-sm"></i>
+                        <span>Upgrade Plan</span>
+                    </a>
+                    {% endif %}
+                    <a href="/settings" class="glass-menu-item {% if initial_view == 'settings' %}active{% endif %}" data-view="settings" role="menuitem" onclick="return navigateView(event, 'settings', '/settings')">
+                        <i data-lucide="settings" class="icon-sm"></i>
+                        <span>Settings</span>
+                    </a>
+                    {% if entitlements.is_admin %}
+                    <a href="/admin" class="glass-menu-item {% if initial_view == 'admin' %}active{% endif %}" data-view="admin" role="menuitem" onclick="return navigateView(event, 'admin', '/admin')">
+                        <i data-lucide="shield-check" class="icon-sm"></i>
+                        <span>Admin Console</span>
+                    </a>
+                    {% endif %}
+                    <div class="glass-menu-divider"></div>
+                    <button type="button" class="glass-menu-item danger-item" role="menuitem" onclick="logout()">
+                        <i data-lucide="log-out" class="icon-sm"></i>
+                        <span>Sign out</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Mobile / Tablet Hamburger Toggle -->
+            <button type="button" class="fnav-mobile-btn" id="mobileMenuToggle" aria-expanded="false"
+                    aria-controls="mobileGlassDrawer" aria-label="Open navigation menu" onclick="toggleMobileNav()">
+                <i data-lucide="menu" class="icon-sm" id="mobileMenuIcon"></i>
+            </button>
+        </div>
+    </header>
+
+    <!-- Floating Glass Mobile/Tablet Slide-Down Navigation Panel -->
+    <div class="mobile-glass-drawer" id="mobileGlassDrawer" aria-label="Mobile workspace navigation">
+        <div class="mobile-drawer-section">
+            <div class="mobile-drawer-label">Workspace</div>
+            <div class="mobile-drawer-grid">
+                <a href="/dashboard" class="mobile-nav-item {% if initial_view == 'overview' %}active{% endif %}" data-view="overview" onclick="return navigateView(event, 'overview', '/dashboard')">
+                    <i data-lucide="layout-dashboard" class="icon-sm"></i><span>Overview</span>
+                </a>
+                <a href="/transactions" class="mobile-nav-item {% if initial_view == 'transactions' %}active{% endif %}" data-view="transactions" onclick="return navigateView(event, 'transactions', '/transactions')">
+                    <i data-lucide="receipt" class="icon-sm"></i><span>Transactions</span>
+                </a>
+                <a href="/analytics" class="mobile-nav-item {% if initial_view == 'analytics' %}active{% endif %}" data-view="analytics" onclick="return navigateView(event, 'analytics', '/analytics')">
+                    <i data-lucide="bar-chart-3" class="icon-sm"></i><span>Analytics</span>
+                </a>
+                <a href="/budgets" class="mobile-nav-item {% if initial_view == 'budgets' %}active{% endif %}" data-view="budgets" onclick="return navigateView(event, 'budgets', '/budgets')">
+                    <i data-lucide="sliders" class="icon-sm"></i><span>Budgets</span>
+                </a>
+                <a href="/reports" class="mobile-nav-item {% if initial_view == 'reports' %}active{% endif %}" data-view="reports" onclick="return navigateView(event, 'reports', '/reports')">
+                    <i data-lucide="file-spreadsheet" class="icon-sm"></i><span>Financial Reports</span>
+                </a>
             </div>
         </div>
 
-        <button type="button" class="btn btn-secondary btn-sm" onclick="logout()">
-            <i data-lucide="log-out" class="icon-xs"></i>
-            <span class="hide-sm">Sign out</span>
-        </button>
+        <div class="mobile-drawer-section">
+            <div class="mobile-drawer-label">Planning &amp; Tools</div>
+            <div class="mobile-drawer-grid">
+                <a href="/ai-budget-planner" class="mobile-nav-item {% if initial_view == 'ai-planner' %}active{% endif %}" data-view="ai-planner" onclick="return navigateView(event, 'ai-planner', '/ai-budget-planner')">
+                    <i data-lucide="sparkles" class="icon-sm"></i><span>AI Budget Planner</span>
+                    {% if not entitlements.features.ai_monthly_planner %}
+                    <i data-lucide="lock" class="icon-xs fnav-lock" aria-label="Pro plan required"></i>
+                    {% endif %}
+                </a>
+                <a href="/calculators" class="mobile-nav-item {% if initial_view == 'calculators' %}active{% endif %}" data-view="calculators" onclick="return navigateView(event, 'calculators', '/calculators')">
+                    <i data-lucide="calculator" class="icon-sm"></i><span>Loan Calculators</span>
+                </a>
+                <a href="/currency-converter" class="mobile-nav-item {% if initial_view == 'currency' %}active{% endif %}" data-view="currency" onclick="return navigateView(event, 'currency', '/currency-converter')">
+                    <i data-lucide="arrow-left-right" class="icon-sm"></i><span>Currency Converter</span>
+                </a>
+                <a href="/automation" class="mobile-nav-item {% if initial_view == 'automation' %}active{% endif %}" data-view="automation" onclick="return navigateView(event, 'automation', '/automation')">
+                    <i data-lucide="refresh-cw" class="icon-sm"></i><span>Automation</span>
+                    {% if not entitlements.features.automatic_transaction_tracking %}
+                    <i data-lucide="lock" class="icon-xs fnav-lock" aria-label="Premium plan required"></i>
+                    {% endif %}
+                </a>
+            </div>
+        </div>
+
+        <div class="mobile-drawer-section">
+            <div class="mobile-drawer-label">Account</div>
+            <div class="mobile-drawer-grid">
+                <a href="/subscription" class="mobile-nav-item {% if initial_view == 'subscription' %}active{% endif %}" data-view="subscription" onclick="return navigateView(event, 'subscription', '/subscription')">
+                    <i data-lucide="credit-card" class="icon-sm"></i><span>Subscription</span>
+                </a>
+                <a href="/settings" class="mobile-nav-item {% if initial_view == 'settings' %}active{% endif %}" data-view="settings" onclick="return navigateView(event, 'settings', '/settings')">
+                    <i data-lucide="settings" class="icon-sm"></i><span>Settings</span>
+                </a>
+                {% if entitlements.is_admin %}
+                <a href="/admin" class="mobile-nav-item {% if initial_view == 'admin' %}active{% endif %}" data-view="admin" onclick="return navigateView(event, 'admin', '/admin')">
+                    <i data-lucide="shield-check" class="icon-sm"></i><span>Admin Console</span>
+                </a>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="mobile-drawer-footer">
+            <span class="muted-note" id="mobileUserSummary">Signed in</span>
+            <div class="mobile-drawer-actions">
+                <button type="button" class="btn btn-secondary btn-xs" onclick="refreshActiveView(); toggleMobileNav(false);">Refresh</button>
+                {% if not entitlements.is_admin and entitlements.plan_id != 'premium' %}
+                <a href="/pricing" class="btn btn-saffron btn-xs">Upgrade</a>
+                {% endif %}
+                <button type="button" class="btn btn-secondary btn-xs" onclick="logout()">Sign out</button>
+            </div>
+        </div>
     </div>
-</header>
+</div>

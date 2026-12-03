@@ -61,8 +61,9 @@ def create_app(test_config=None):
         protected_paths = (
             '/login', '/register', '/forgot-password', '/pricing', '/select-plan',
             '/dashboard', '/transactions', '/analytics', '/budgets',
-            '/ai-budget-planner', '/ai-planner', '/automation', '/settings',
-            '/onboarding', '/admin',
+            '/ai-budget-planner', '/ai-planner', '/reports', '/calculators',
+            '/loan-calculators', '/currency-converter', '/currency',
+            '/automation', '/subscription', '/settings', '/onboarding', '/admin',
         )
         if path.startswith('/api/') or path in protected_paths:
             response.headers['X-Robots-Tag'] = 'noindex, nofollow'

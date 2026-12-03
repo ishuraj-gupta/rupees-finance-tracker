@@ -17,7 +17,7 @@ def test_login_page_has_no_demo_account_and_has_intro(client):
 
 
 def test_unauthenticated_routes_protected(client):
-    for route in ['/dashboard', '/pricing', '/select-plan', '/transactions', '/analytics', '/budgets', '/ai-budget-planner', '/automation', '/settings', '/onboarding', '/admin']:
+    for route in ['/dashboard', '/pricing', '/select-plan', '/transactions', '/analytics', '/budgets', '/reports', '/calculators', '/currency-converter', '/subscription', '/ai-budget-planner', '/automation', '/settings', '/onboarding', '/admin']:
         resp = client.get(route)
         assert resp.status_code == 302, f'Expected 302 for {route}, got {resp.status_code}'
         assert '/login' in resp.location
@@ -80,8 +80,13 @@ def test_mandatory_auth_first_subscription_first_and_returning_user_journey(clie
     assert act.get_json()['entitlements']['plan_id'] == 'free'
     assert act.get_json()['redirect_url'] == '/dashboard'
 
-    assert client.get('/dashboard').status_code == 200
-    assert client.get('/transactions').status_code == 200
+    dash = client.get('/dashboard')
+    assert dash.status_code == 200
+    dhtml = dash.get_data(as_text=True)
+    assert 'floating-glass-nav' in dhtml
+    assert 'saas-sidebar' not in dhtml
+    for dedicated in ['/transactions', '/analytics', '/budgets', '/reports', '/calculators', '/currency-converter', '/subscription', '/settings']:
+        assert client.get(dedicated).status_code == 200, f'Expected 200 for {dedicated}'
     # Restricted Pro / Premium / Admin routes must return HTTP 403 via direct URL navigation
     assert client.get('/ai-budget-planner').status_code == 403
     assert client.get('/automation').status_code == 403

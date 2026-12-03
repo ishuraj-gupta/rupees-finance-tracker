@@ -13,6 +13,22 @@ main_bp = Blueprint('main', __name__)
 auth_service = AuthService()
 
 
+PAGE_TITLES = {
+    'overview': 'Overview',
+    'transactions': 'Transactions',
+    'analytics': 'Analytics',
+    'budgets': 'Budgets',
+    'ai-planner': 'AI Budget Planner',
+    'reports': 'Financial Reports',
+    'calculators': 'Loan Calculators',
+    'currency': 'Currency Converter',
+    'automation': 'Automation',
+    'subscription': 'Subscription & Billing',
+    'settings': 'Settings',
+    'admin': 'Admin Console',
+}
+
+
 def _render_protected_dashboard(view_name: str, required_feature: str | None = None,
                                required_plan: str | None = None, admin_only: bool = False):
     user = auth_service.get_current_user_model()
@@ -51,6 +67,7 @@ def _render_protected_dashboard(view_name: str, required_feature: str | None = N
         entitlements=ent,
         plans=plans,
         initial_view=view_name,
+        page_title=PAGE_TITLES.get(view_name, 'Workspace'),
     )
 
 
@@ -154,9 +171,31 @@ def ai_planner_page():
     return _render_protected_dashboard('ai-planner', required_feature='ai_monthly_planner', required_plan='pro')
 
 
+@main_bp.route('/reports')
+def reports_page():
+    return _render_protected_dashboard('reports', required_feature='financial_analytics', required_plan='free')
+
+
+@main_bp.route('/calculators')
+@main_bp.route('/loan-calculators')
+def calculators_page():
+    return _render_protected_dashboard('calculators')
+
+
+@main_bp.route('/currency-converter')
+@main_bp.route('/currency')
+def currency_page():
+    return _render_protected_dashboard('currency')
+
+
 @main_bp.route('/automation')
 def automation_page():
     return _render_protected_dashboard('automation', required_feature='automatic_transaction_tracking', required_plan='premium')
+
+
+@main_bp.route('/subscription')
+def subscription_page():
+    return _render_protected_dashboard('subscription')
 
 
 @main_bp.route('/settings')
@@ -186,7 +225,11 @@ def robots_txt():
         'Disallow: /budgets',
         'Disallow: /ai-budget-planner',
         'Disallow: /ai-planner',
+        'Disallow: /reports',
+        'Disallow: /calculators',
+        'Disallow: /currency-converter',
         'Disallow: /automation',
+        'Disallow: /subscription',
         'Disallow: /settings',
         'Disallow: /onboarding',
         'Disallow: /admin',

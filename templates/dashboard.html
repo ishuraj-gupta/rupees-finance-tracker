@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Workspace — Rupees Finance Tracker{% endblock %}
+{% block title %}{{ page_title or 'Overview' }} — Rupees Finance Tracker{% endblock %}
 {% block robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
 
 {% block extra_css %}
@@ -9,11 +9,9 @@
 
 {% block content %}
 <div class="saas-shell">
-    {% include "partials/sidebar.html" %}
+    {% include "partials/header.html" %}
 
     <div class="saas-main-wrap">
-        {% include "partials/header.html" %}
-
         <main class="saas-content">
             <!-- 1. OVERVIEW VIEW -->
             <div id="overviewView" class="saas-view active">

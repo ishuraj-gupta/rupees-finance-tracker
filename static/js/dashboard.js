@@ -12,17 +12,32 @@ const CACHE_TTL_MS = 10000;
 
 const VIEW_TITLES = {
     overview: 'Overview',
-    transactions: 'Transactions Ledger',
-    analytics: 'Financial Analytics',
-    budgets: 'Monthly Budget Planner',
+    transactions: 'Transactions',
+    analytics: 'Analytics',
+    budgets: 'Budgets',
     'ai-planner': 'AI Budget Planner',
     reports: 'Financial Reports',
     calculators: 'Loan Calculators',
     currency: 'Currency Converter',
-    automation: 'Automated Tracking',
+    automation: 'Automation',
     subscription: 'Subscription & Billing',
-    settings: 'Account Settings',
-    admin: 'Administrator Console',
+    settings: 'Settings',
+    admin: 'Admin Console',
+};
+
+const VIEW_ROUTES = {
+    overview: '/dashboard',
+    transactions: '/transactions',
+    analytics: '/analytics',
+    budgets: '/budgets',
+    'ai-planner': '/ai-budget-planner',
+    reports: '/reports',
+    calculators: '/calculators',
+    currency: '/currency-converter',
+    automation: '/automation',
+    subscription: '/subscription',
+    settings: '/settings',
+    admin: '/admin',
 };
 
 function getCsrfToken() {
@@ -113,12 +128,90 @@ function refreshIcons() {
     if (window.lucide) window.lucide.createIcons();
 }
 
-function toggleMobileSidebar(open) {
-    const sb = document.getElementById('saasSidebar');
-    const bd = document.getElementById('sidebarBackdrop');
-    if (sb) sb.classList.toggle('open', open);
-    if (bd) bd.classList.toggle('open', open);
+function closeNavMenus() {
+    document.querySelectorAll('.glass-dropdown-menu.open').forEach(menu => menu.classList.remove('open'));
+    document.querySelectorAll('[aria-expanded="true"]').forEach(btn => btn.setAttribute('aria-expanded', 'false'));
 }
+
+function toggleNavDropdown(menuId, triggerBtn) {
+    const menu = document.getElementById(menuId);
+    if (!menu) return;
+    const willOpen = !menu.classList.contains('open');
+    closeNavMenus();
+    toggleMobileNav(false);
+    if (willOpen) {
+        menu.classList.add('open');
+        if (triggerBtn) triggerBtn.setAttribute('aria-expanded', 'true');
+    }
+}
+
+function toggleMobileNav(forceState) {
+    const drawer = document.getElementById('mobileGlassDrawer');
+    const toggleBtn = document.getElementById('mobileMenuToggle');
+    if (!drawer) return;
+    const open = typeof forceState === 'boolean' ? forceState : !drawer.classList.contains('open');
+    if (open) closeNavMenus();
+    drawer.classList.toggle('open', open);
+    if (toggleBtn) toggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
+function navigateView(event, viewName, routePath) {
+    if (event && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button === 1)) {
+        return true;
+    }
+    if (event) event.preventDefault();
+    closeNavMenus();
+    toggleMobileNav(false);
+    showView(viewName, true);
+    const targetRoute = routePath || VIEW_ROUTES[viewName] || '/dashboard';
+    if (window.location.pathname !== targetRoute) {
+        history.pushState({ view: viewName }, '', targetRoute);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    return false;
+}
+
+function updateNotificationsMenu() {
+    const list = document.getElementById('notifList');
+    const dot = document.getElementById('notifDot');
+    if (!list) return;
+    const items = [];
+    if (typeof currentEntitlements !== 'undefined' && currentEntitlements) {
+        if (currentEntitlements.subscription_notice) {
+            items.push({ title: 'Subscription Notice', body: currentEntitlements.subscription_notice });
+        } else if (!currentEntitlements.is_admin && currentEntitlements.plan_id === 'free') {
+            items.push({ title: 'Free Plan Active', body: 'Upgrade to Pro ($6/mo) to unlock AI Daily, Weekly & Monthly budgeting.' });
+        }
+    }
+    if (dot) dot.classList.toggle('hidden', items.length === 0);
+    if (items.length === 0) {
+        list.innerHTML = `<div class="notif-empty">You're all caught up. No pending alerts.</div>`;
+        return;
+    }
+    list.innerHTML = items.map(it => `<div class="notif-item"><strong>${escapeHtml(it.title)}</strong><span>${escapeHtml(it.body)}</span></div>`).join('');
+}
+
+document.addEventListener('click', event => {
+    const insideNav = event.target.closest('.fnav-dropdown');
+    const insideDrawer = event.target.closest('#mobileGlassDrawer');
+    const isToggle = event.target.closest('#mobileMenuToggle');
+    if (!insideNav) closeNavMenus();
+    if (!insideDrawer && !isToggle) toggleMobileNav(false);
+});
+
+document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+        closeNavMenus();
+        toggleMobileNav(false);
+    }
+});
+
+window.addEventListener('popstate', () => {
+    const path = window.location.pathname;
+    const matched = Object.entries(VIEW_ROUTES).find(([, route]) => route === path);
+    const viewName = matched ? matched[0] : (typeof INITIAL_VIEW !== 'undefined' ? INITIAL_VIEW : 'overview');
+    showView(viewName, true);
+});
 
 async function init() {
     const dateInput = document.getElementById('date');
@@ -168,8 +261,13 @@ async function checkAuth() {
         if (metaTag && userData.csrf_token) metaTag.content = userData.csrf_token;
 
         document.getElementById('userName').textContent = userData.username;
+        const pName = document.getElementById('profileMenuName');
+        if (pName) pName.textContent = userData.username;
+        const mSummary = document.getElementById('mobileUserSummary');
+        if (mSummary) mSummary.textContent = `${userData.username} · ${userData.email || ''}`;
         document.getElementById('userEmail').textContent = userData.email || '';
         document.getElementById('userAvatar').textContent = (userData.username || 'U').charAt(0).toUpperCase();
+        updateNotificationsMenu();
 
         // Populate settings inputs if present
         const su = document.getElementById('settingsUsername');
@@ -203,21 +301,25 @@ function showView(viewName, skipHash = false) {
     activeView = viewName;
 
     document.querySelectorAll('.saas-view').forEach(v => v.classList.remove('active'));
-    document.querySelectorAll('.side-nav-item').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.view === viewName);
+    document.querySelectorAll('.fnav-link[data-view], .glass-menu-item[data-view], .mobile-nav-item[data-view]').forEach(el => {
+        el.classList.toggle('active', el.dataset.view === viewName);
     });
+    const toolsBtn = document.getElementById('toolsDropdownBtn');
+    if (toolsBtn) {
+        toolsBtn.classList.toggle('active', ['reports', 'calculators', 'currency', 'admin'].includes(viewName));
+    }
 
     const target = document.getElementById(viewName + 'View');
     if (target) target.classList.add('active');
 
-    const titleEl = document.getElementById('topbarViewTitle');
-    if (titleEl) titleEl.textContent = VIEW_TITLES[viewName] || 'Overview';
+    document.title = `${VIEW_TITLES[viewName] || 'Overview'} — Rupees Finance Tracker`;
 
-    if (!skipHash && window.location.hash !== '#' + viewName) {
-        history.replaceState(null, '', '#' + viewName);
+    if (!skipHash && VIEW_ROUTES[viewName] && window.location.pathname !== VIEW_ROUTES[viewName]) {
+        history.replaceState({ view: viewName }, '', VIEW_ROUTES[viewName]);
     }
 
-    toggleMobileSidebar(false);
+    closeNavMenus();
+    toggleMobileNav(false);
 
     if (viewName === 'overview') {
         if (charts.monthly) charts.monthly.resize();
