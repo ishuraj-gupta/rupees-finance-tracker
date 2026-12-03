@@ -52,6 +52,7 @@ class User(db.Model):
     email = db.Column(db.String(255), unique=True, nullable=False, index=True)
     password_hash = db.Column(db.String(255), nullable=False)
     role_id = db.Column(db.Integer, db.ForeignKey('roles.id'), nullable=False)
+    plan_selection_completed = db.Column(db.Boolean, nullable=False, default=False)
     onboarding_completed = db.Column(db.Boolean, nullable=False, default=False)
     default_monthly_income = db.Column(db.Float, nullable=True)
     financial_goal = db.Column(db.String(255), nullable=True)

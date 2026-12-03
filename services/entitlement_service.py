@@ -5,7 +5,7 @@ from flask import current_app, g, has_app_context, jsonify, session
 
 from db.database import db
 from db.migrations import FEATURE_MATRIX
-from db.models import FeatureEntitlement, Role, User, UserSubscription
+from db.models import FeatureEntitlement, User, UserSubscription
 
 ALL_FEATURES = list(FEATURE_MATRIX['free'].keys())
 
@@ -40,8 +40,8 @@ class EntitlementService:
         return False
 
     @staticmethod
-    def get_active_subscription(user: User) -> UserSubscription:
-        """Return current active subscription, expiring lapsed paid plans to Free safely."""
+    def get_active_subscription(user: User, create_fallback_if_missing: bool = True) -> tuple[UserSubscription | None, str | None]:
+        """Return (active subscription, optional expiry notice), applying Free fallback when paid plans lapse."""
         sub = (
             UserSubscription.query
             .filter_by(user_id=user.id)
@@ -51,6 +51,8 @@ class EntitlementService:
         now = datetime.now(timezone.utc)
 
         if not sub:
+            if not create_fallback_if_missing:
+                return None, None
             sub = UserSubscription(
                 subscription_id=f"sub_free_{user.id}",
                 user_id=user.id,
@@ -62,14 +64,14 @@ class EntitlementService:
             )
             db.session.add(sub)
             db.session.commit()
-            return sub
+            return sub, None
 
-        # Handle expired paid subscriptions or period-end cancellations
         if sub.plan_id != 'free' and sub.renewal_date:
             renewal_dt = sub.renewal_date
             if renewal_dt.tzinfo is None:
                 renewal_dt = renewal_dt.replace(tzinfo=timezone.utc)
             if renewal_dt < now and (sub.cancel_at_period_end or sub.status in ('active', 'cancelled', 'past_due')):
+                old_plan = sub.plan_id
                 sub.status = 'expired'
                 db.session.flush()
                 fallback = UserSubscription(
@@ -83,9 +85,10 @@ class EntitlementService:
                 )
                 db.session.add(fallback)
                 db.session.commit()
-                return fallback
+                return fallback, f'Your {old_plan.title()} subscription has ended and reverted to the Free plan.'
 
-        if sub.status in ('expired', 'failed') and sub.plan_id != 'free':
+        if sub.status in ('expired', 'failed', 'cancelled') and sub.plan_id != 'free':
+            old_plan = sub.plan_id
             fallback = UserSubscription(
                 subscription_id=f"sub_free_{user.id}_{int(now.timestamp())}",
                 user_id=user.id,
@@ -97,15 +100,30 @@ class EntitlementService:
             )
             db.session.add(fallback)
             db.session.commit()
-            return fallback
+            return fallback, f'Your {old_plan.title()} subscription is inactive; Free plan is active.'
 
-        return sub
+        return sub, None
 
     @classmethod
     def resolve_user_entitlements(cls, user: User) -> dict:
         is_admin = cls.is_admin_user(user)
-        sub = cls.get_active_subscription(user)
-        effective_plan = 'premium' if is_admin else (sub.plan_id if sub.status == 'active' else 'free')
+        plan_selected = bool(user.plan_selection_completed) or is_admin
+
+        if not plan_selected:
+            return {
+                'is_admin': False,
+                'role': user.role.name if user.role else 'user',
+                'plan_selection_completed': False,
+                'plan_id': 'pending',
+                'subscription_plan_id': 'pending',
+                'subscription_status': 'pending_selection',
+                'subscription_notice': None,
+                'subscription': None,
+                'features': {key: False for key in ALL_FEATURES},
+            }
+
+        sub, notice = cls.get_active_subscription(user, create_fallback_if_missing=True)
+        effective_plan = 'premium' if is_admin else (sub.plan_id if sub and sub.status == 'active' else 'free')
 
         rows = FeatureEntitlement.query.filter_by(plan_id=effective_plan).all()
         features = {row.feature_key: bool(row.enabled) for row in rows}
@@ -118,9 +136,11 @@ class EntitlementService:
         return {
             'is_admin': is_admin,
             'role': 'admin' if is_admin else (user.role.name if user.role else 'user'),
+            'plan_selection_completed': True,
             'plan_id': effective_plan,
-            'subscription_plan_id': sub.plan_id,
-            'subscription_status': 'unlimited' if is_admin else sub.status,
+            'subscription_plan_id': sub.plan_id if sub else 'free',
+            'subscription_status': 'unlimited' if is_admin else (sub.status if sub else 'active'),
+            'subscription_notice': notice,
             'subscription': {
                 'subscription_id': sub.subscription_id,
                 'plan_id': sub.plan_id,
@@ -131,7 +151,7 @@ class EntitlementService:
                 'payment_status': sub.payment_status,
                 'payment_provider': sub.payment_provider,
                 'cancel_at_period_end': bool(sub.cancel_at_period_end),
-            },
+            } if sub else None,
             'features': features,
         }
 
@@ -140,6 +160,8 @@ class EntitlementService:
         ent = cls.resolve_user_entitlements(user)
         if ent['is_admin']:
             return True
+        if not ent['plan_selection_completed']:
+            return False
         return bool(ent['features'].get(feature_key, False))
 
 
@@ -174,6 +196,13 @@ def require_feature(feature_key: str, required_plan: str = 'pro'):
             user = get_authenticated_user()
             if not user:
                 return jsonify({'success': False, 'error': 'Authentication required', 'code': 'UNAUTHORIZED'}), 401
+            if not user.plan_selection_completed and not EntitlementService.is_admin_user(user):
+                return jsonify({
+                    'success': False,
+                    'error': 'Please select a subscription plan first.',
+                    'code': 'PLAN_SELECTION_REQUIRED',
+                    'redirect_url': '/pricing',
+                }), 403
             if not EntitlementService.has_feature(user, feature_key):
                 return jsonify({
                     'success': False,

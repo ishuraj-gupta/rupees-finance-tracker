@@ -44,7 +44,8 @@ class AuthService:
             return {'success': False, 'error': 'Email already registered'}
 
         admin_emails = get_configured_admin_emails()
-        role_name = 'admin' if email in admin_emails else 'user'
+        is_admin = email in admin_emails
+        role_name = 'admin' if is_admin else 'user'
         role = Role.query.filter_by(name=role_name).first() or Role.query.filter_by(name='user').first()
 
         user = User(
@@ -53,21 +54,10 @@ class AuthService:
             email=email,
             password_hash=hash_password(password),
             role_id=role.id,
+            plan_selection_completed=is_admin,
             onboarding_completed=False,
         )
         db.session.add(user)
-        db.session.flush()
-
-        sub = UserSubscription(
-            subscription_id=f"sub_{secrets.token_hex(10)}",
-            user_id=user.id,
-            plan_id='free',
-            status='active',
-            billing_cycle='monthly',
-            payment_status='free',
-            payment_provider='none',
-        )
-        db.session.add(sub)
         db.session.commit()
 
         log_audit('USER_REGISTERED', user_id=user.id, actor_email=user.email,
@@ -78,7 +68,8 @@ class AuthService:
             'success': True,
             'user_id': user.public_id,
             'username': user.username,
-            'plan_id': 'free',
+            'plan_selection_completed': is_admin,
+            'redirect_url': '/dashboard' if is_admin else '/pricing',
         }
 
     def login(self, identifier: str, password: str) -> dict:
@@ -118,12 +109,15 @@ class AuthService:
         log_audit('LOGIN_SUCCESS', user_id=user.id, actor_email=user.email, resource_type='auth')
 
         ent = EntitlementService.resolve_user_entitlements(user)
+        redirect_url = '/dashboard' if ent['plan_selection_completed'] else '/pricing'
         return {
             'success': True,
             'username': user.username,
             'user_id': user.public_id,
             'email': user.email,
+            'plan_selection_completed': ent['plan_selection_completed'],
             'onboarding_completed': bool(user.onboarding_completed),
+            'redirect_url': redirect_url,
             'entitlements': ent,
         }
 
@@ -155,6 +149,7 @@ class AuthService:
             'email': user.email,
             'role': ent['role'],
             'is_admin': ent['is_admin'],
+            'plan_selection_completed': ent['plan_selection_completed'],
             'onboarding_completed': bool(user.onboarding_completed),
             'default_monthly_income': user.default_monthly_income,
             'financial_goal': user.financial_goal or '',

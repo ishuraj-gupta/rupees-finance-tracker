@@ -20,9 +20,10 @@ def api_admin_overview():
     expired_subs = 0
 
     for u in users:
-        sub = EntitlementService.get_active_subscription(u)
-        plan_counts[sub.plan_id] = plan_counts.get(sub.plan_id, 0) + 1
-        if sub.plan_id in ('pro', 'premium') and sub.status == 'active':
+        sub, _ = EntitlementService.get_active_subscription(u, create_fallback_if_missing=False)
+        plan_key = sub.plan_id if sub else 'free'
+        plan_counts[plan_key] = plan_counts.get(plan_key, 0) + 1
+        if sub and sub.plan_id in ('pro', 'premium') and sub.status == 'active':
             active_paid += 1
 
     expired_subs = UserSubscription.query.filter_by(status='expired').count()

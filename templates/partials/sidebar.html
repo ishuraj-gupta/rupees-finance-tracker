@@ -84,9 +84,9 @@
                 </span>
             </div>
             {% if not entitlements.is_admin and entitlements.plan_id != 'premium' %}
-            <button type="button" class="btn btn-saffron btn-xs btn-full" onclick="showView('subscription')">
+            <a href="/pricing" class="btn btn-saffron btn-xs btn-full">
                 Upgrade Plan
-            </button>
+            </a>
             {% endif %}
         </div>
     </div>

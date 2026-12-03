@@ -60,10 +60,16 @@ def test_admin_unrestricted_access_and_rbac(app, client):
     client.post('/api/register', json={'username': 'siteadmin', 'email': 'ishurajgupta618@gamil.com', 'password': 'password123'})
     login = client.post('/api/login', json={'username': 'siteadmin', 'password': 'password123'})
     assert login.status_code == 200
+    assert login.get_json()['redirect_url'] == '/dashboard'
     ent = login.get_json()['entitlements']
     assert ent['is_admin'] is True
+    assert ent['plan_selection_completed'] is True
     assert ent['features']['ai_monthly_planner'] is True
     assert ent['features']['automatic_transaction_tracking'] is True
+
+    # Admin accesses /admin and /automation directly without purchasing a plan
+    assert client.get('/admin').status_code == 200
+    assert client.get('/automation').status_code == 200
 
     ov = client.get('/api/admin/overview')
     assert ov.status_code == 200
@@ -149,6 +155,12 @@ def test_csrf_and_rate_limiting_enforced_when_enabled(tmp_path):
     login = c.post('/api/login', json={'username': 'secuser', 'password': 'password123'})
     csrf_tok = login.get_json()['entitlements']  # token via /api/auth/me
     me = c.get('/api/auth/me').get_json()
+
+    # Complete plan selection first (also verifies CSRF on activate-free)
+    no_csrf_plan = c.post('/api/subscription/activate-free')
+    assert no_csrf_plan.status_code == 403
+    act = c.post('/api/subscription/activate-free', headers={'X-CSRF-Token': me['csrf_token']})
+    assert act.status_code == 200
 
     # Mutating without CSRF token blocked (403)
     no_csrf = c.post('/api/transaction', json={'type': 'income', 'amount': 100, 'category': 'Salary', 'date': '2026-12-01'})

@@ -4,6 +4,7 @@ import os
 import re
 import secrets
 from datetime import datetime, timezone
+from sqlalchemy import inspect, text
 from db.database import db
 from db.models import (
     Budget,
@@ -171,6 +172,7 @@ def _migration_002_import_legacy_json(app):
                 email=email,
                 password_hash=udata.get('password', ''),
                 role_id=admin_role.id if is_admin else user_role.id,
+                plan_selection_completed=True,
                 onboarding_completed=True,
                 created_at=_parse_iso_dt(udata.get('created_at')) or datetime.now(timezone.utc),
                 last_login=_parse_iso_dt(udata.get('last_login')),
@@ -242,9 +244,19 @@ def _migration_002_import_legacy_json(app):
     db.session.commit()
 
 
+def _migration_003_add_plan_selection_completed(app):
+    """Safely add plan_selection_completed to existing users table (defaulting existing users to True)."""
+    inspector = inspect(db.engine)
+    cols = {c['name'] for c in inspector.get_columns('users')}
+    if 'plan_selection_completed' not in cols:
+        db.session.execute(text('ALTER TABLE users ADD COLUMN plan_selection_completed BOOLEAN NOT NULL DEFAULT 1'))
+        db.session.commit()
+
+
 MIGRATIONS = [
     ('001_seed_roles_and_plans', 'Seed roles, Free/Pro/Premium plans, and feature entitlements', _migration_001_seed_roles_and_plans),
     ('002_import_legacy_json', 'Non-destructive import of legacy users.json and user_data JSON files', _migration_002_import_legacy_json),
+    ('003_add_plan_selection_completed', 'Add plan_selection_completed flag to users table safely', _migration_003_add_plan_selection_completed),
 ]
 
 

@@ -2,7 +2,7 @@ import os
 from finance_app import create_app
 
 
-def test_public_homepage_and_pricing_seo(client):
+def test_public_homepage_and_authenticated_pricing_seo(client):
     resp = client.get('/')
     assert resp.status_code == 200
     html = resp.get_data(as_text=True)
@@ -11,12 +11,11 @@ def test_public_homepage_and_pricing_seo(client):
     assert '<link rel="canonical" href="http://localhost/">' in html
     assert '"@type": "WebApplication"' in html
 
+    # /pricing is now an authenticated subscription selection route
     pricing = client.get('/pricing')
-    assert pricing.status_code == 200
-    phtml = pricing.get_data(as_text=True)
-    assert '$0' in phtml
-    assert '$6' in phtml
-    assert '$19' in phtml
+    assert pricing.status_code == 302
+    assert '/login' in pricing.location
+    assert pricing.headers.get('X-Robots-Tag') == 'noindex, nofollow'
 
 
 def test_robots_txt_and_sitemap_xml(tmp_path):
@@ -35,13 +34,17 @@ def test_robots_txt_and_sitemap_xml(tmp_path):
 
     robots = c.get('/robots.txt').get_data(as_text=True)
     assert 'Allow: /' in robots
+    assert 'Disallow: /pricing' in robots
     assert 'Disallow: /dashboard' in robots
+    assert 'Disallow: /transactions' in robots
+    assert 'Disallow: /ai-budget-planner' in robots
+    assert 'Disallow: /automation' in robots
     assert 'Disallow: /admin' in robots
     assert 'Sitemap: https://rupees.example.in/sitemap.xml' in robots
 
     sitemap = c.get('/sitemap.xml').get_data(as_text=True)
     assert '<loc>https://rupees.example.in/</loc>' in sitemap
-    assert '<loc>https://rupees.example.in/pricing</loc>' in sitemap
+    assert '<loc>https://rupees.example.in/pricing</loc>' not in sitemap
 
     health = c.get('/health')
     assert health.status_code == 200

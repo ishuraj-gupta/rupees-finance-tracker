@@ -1,4 +1,4 @@
-"""Main page routes, SEO endpoints, and authenticated SaaS views"""
+"""Main page routes, centralized route protection, and SEO endpoints"""
 from datetime import datetime, timezone
 from flask import Blueprint, Response, current_app, jsonify, redirect, render_template, url_for
 
@@ -6,122 +6,190 @@ from core.finance_tracker import IndianFinanceTracker
 from finance_app import get_site_base_url
 from services.auth_service import AuthService
 from services.entitlement_service import EntitlementService
+from services.payment_service import PaymentService
 from services.subscription_service import SubscriptionService
 
 main_bp = Blueprint('main', __name__)
 auth_service = AuthService()
 
 
+def _render_protected_dashboard(view_name: str, required_feature: str | None = None,
+                               required_plan: str | None = None, admin_only: bool = False):
+    user = auth_service.get_current_user_model()
+    if not user:
+        return redirect(url_for('main.login_page'))
+
+    is_admin = EntitlementService.is_admin_user(user)
+    if not user.plan_selection_completed and not is_admin:
+        return redirect(url_for('main.pricing_page'))
+
+    if admin_only and not is_admin:
+        return render_template(
+            'upgrade_required.html',
+            title='Administrator Access Required',
+            message='This page is restricted to authorized system administrators.',
+            required_plan='Admin',
+            back_url='/dashboard',
+        ), 403
+
+    if required_feature and not EntitlementService.has_feature(user, required_feature):
+        plan_label = 'Premium Automation ($19/month)' if required_plan == 'premium' else 'Pro AI Planner ($6/month)'
+        return render_template(
+            'upgrade_required.html',
+            title=f'{plan_label} Required',
+            message=f'Your current subscription does not include this feature. Upgrade to {plan_label} to unlock it.',
+            required_plan=plan_label,
+            back_url='/pricing',
+        ), 403
+
+    categories = IndianFinanceTracker.get_categories()
+    ent = EntitlementService.resolve_user_entitlements(user)
+    plans = SubscriptionService.list_plans()
+    return render_template(
+        'dashboard.html',
+        categories=categories,
+        entitlements=ent,
+        plans=plans,
+        initial_view=view_name,
+    )
+
+
 @main_bp.route('/')
 def index():
-    """Entry route: authenticated users go to dashboard/onboarding; visitors see Auth + Plan Overview."""
+    """First screen: authentication page for visitors; redirects authenticated users by subscription state."""
     user = auth_service.get_current_user_model()
     if user:
-        if not user.onboarding_completed:
-            return redirect(url_for('main.onboarding'))
+        if not user.plan_selection_completed and not EntitlementService.is_admin_user(user):
+            return redirect(url_for('main.pricing_page'))
         return redirect(url_for('main.dashboard'))
     plans = SubscriptionService.list_plans()
-    return render_template('login.html', plans=plans, is_home=True)
+    return render_template('login.html', plans=plans, is_home=True, auth_tab='login')
 
 
 @main_bp.route('/login')
 def login_page():
-    """Authentication page (Sign in, Register, Forgot password)."""
+    user = auth_service.get_current_user_model()
+    if user:
+        if not user.plan_selection_completed and not EntitlementService.is_admin_user(user):
+            return redirect(url_for('main.pricing_page'))
+        return redirect(url_for('main.dashboard'))
+    plans = SubscriptionService.list_plans()
+    return render_template('login.html', plans=plans, is_home=False, auth_tab='login')
+
+
+@main_bp.route('/register')
+def register_page():
+    user = auth_service.get_current_user_model()
+    if user:
+        if not user.plan_selection_completed and not EntitlementService.is_admin_user(user):
+            return redirect(url_for('main.pricing_page'))
+        return redirect(url_for('main.dashboard'))
+    plans = SubscriptionService.list_plans()
+    return render_template('login.html', plans=plans, is_home=False, auth_tab='register')
+
+
+@main_bp.route('/forgot-password')
+def forgot_password_page():
     user = auth_service.get_current_user_model()
     if user:
         return redirect(url_for('main.dashboard'))
     plans = SubscriptionService.list_plans()
-    return render_template('login.html', plans=plans, is_home=False)
+    return render_template('login.html', plans=plans, is_home=False, auth_tab='forgot')
 
 
 @main_bp.route('/pricing')
+@main_bp.route('/select-plan')
 def pricing_page():
-    """Dedicated SaaS pricing & feature comparison page."""
+    """Second screen: Authenticated subscription selection and plan management."""
     user = auth_service.get_current_user_model()
-    ent = EntitlementService.resolve_user_entitlements(user) if user else None
+    if not user:
+        return redirect(url_for('main.login_page'))
+    ent = EntitlementService.resolve_user_entitlements(user)
     plans = SubscriptionService.list_plans()
-    return render_template('pricing.html', plans=plans, entitlements=ent, is_authenticated=bool(user))
+    gateways = PaymentService.gateway_status()
+    return render_template(
+        'pricing.html',
+        plans=plans,
+        entitlements=ent,
+        gateways=gateways,
+        is_authenticated=True,
+        is_initial_selection=(not ent['plan_selection_completed']),
+    )
 
 
 @main_bp.route('/onboarding')
 def onboarding():
-    """Lightweight first-time welcome and quick-start setup."""
     user = auth_service.get_current_user_model()
     if not user:
         return redirect(url_for('main.login_page'))
+    if not user.plan_selection_completed and not EntitlementService.is_admin_user(user):
+        return redirect(url_for('main.pricing_page'))
     ent = EntitlementService.resolve_user_entitlements(user)
     return render_template('onboarding.html', user=user, entitlements=ent)
 
 
 @main_bp.route('/dashboard')
 def dashboard():
-    """Authenticated SaaS application shell."""
-    user = auth_service.get_current_user_model()
-    if not user:
-        return redirect(url_for('main.login_page'))
-    categories = IndianFinanceTracker.get_categories()
-    ent = EntitlementService.resolve_user_entitlements(user)
-    plans = SubscriptionService.list_plans()
-    return render_template(
-        'dashboard.html',
-        categories=categories,
-        entitlements=ent,
-        plans=plans,
-        initial_view='overview',
-    )
+    return _render_protected_dashboard('overview')
 
 
+@main_bp.route('/transactions')
+def transactions_page():
+    return _render_protected_dashboard('transactions', required_feature='transaction_management', required_plan='free')
+
+
+@main_bp.route('/analytics')
+def analytics_page():
+    return _render_protected_dashboard('analytics', required_feature='financial_analytics', required_plan='free')
+
+
+@main_bp.route('/budgets')
+def budgets_page():
+    return _render_protected_dashboard('budgets', required_feature='basic_budget_planning', required_plan='free')
+
+
+@main_bp.route('/ai-budget-planner')
 @main_bp.route('/ai-planner')
 def ai_planner_page():
-    """Direct route to AI Budget Planner view inside dashboard shell."""
-    user = auth_service.get_current_user_model()
-    if not user:
-        return redirect(url_for('main.login_page'))
-    categories = IndianFinanceTracker.get_categories()
-    ent = EntitlementService.resolve_user_entitlements(user)
-    plans = SubscriptionService.list_plans()
-    return render_template(
-        'dashboard.html',
-        categories=categories,
-        entitlements=ent,
-        plans=plans,
-        initial_view='ai-planner',
-    )
+    return _render_protected_dashboard('ai-planner', required_feature='ai_monthly_planner', required_plan='pro')
+
+
+@main_bp.route('/automation')
+def automation_page():
+    return _render_protected_dashboard('automation', required_feature='automatic_transaction_tracking', required_plan='premium')
+
+
+@main_bp.route('/settings')
+def settings_page():
+    return _render_protected_dashboard('settings')
 
 
 @main_bp.route('/admin')
 def admin_page():
-    """Administrator dashboard route (strictly backend RBAC enforced)."""
-    user = auth_service.get_current_user_model()
-    if not user:
-        return redirect(url_for('main.login_page'))
-    if not EntitlementService.is_admin_user(user):
-        return redirect(url_for('main.dashboard'))
-    categories = IndianFinanceTracker.get_categories()
-    ent = EntitlementService.resolve_user_entitlements(user)
-    plans = SubscriptionService.list_plans()
-    return render_template(
-        'dashboard.html',
-        categories=categories,
-        entitlements=ent,
-        plans=plans,
-        initial_view='admin',
-    )
+    return _render_protected_dashboard('admin', admin_only=True)
 
 
 @main_bp.route('/robots.txt')
 def robots_txt():
-    """Crawler directives excluding private and authenticated routes."""
     base_url = get_site_base_url(current_app.config)
     lines = [
         'User-agent: *',
         'Allow: /',
-        'Allow: /pricing',
         'Disallow: /login',
+        'Disallow: /register',
+        'Disallow: /forgot-password',
+        'Disallow: /pricing',
+        'Disallow: /select-plan',
         'Disallow: /dashboard',
+        'Disallow: /transactions',
+        'Disallow: /analytics',
+        'Disallow: /budgets',
+        'Disallow: /ai-budget-planner',
+        'Disallow: /ai-planner',
+        'Disallow: /automation',
+        'Disallow: /settings',
         'Disallow: /onboarding',
         'Disallow: /admin',
-        'Disallow: /ai-planner',
         'Disallow: /api/',
         '',
         f'Sitemap: {base_url}/sitemap.xml',
@@ -131,7 +199,6 @@ def robots_txt():
 
 @main_bp.route('/sitemap.xml')
 def sitemap_xml():
-    """XML Sitemap listing public indexable routes."""
     base_url = get_site_base_url(current_app.config)
     today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
     xml = (
@@ -143,12 +210,6 @@ def sitemap_xml():
         '    <changefreq>weekly</changefreq>\n'
         '    <priority>1.0</priority>\n'
         '  </url>\n'
-        '  <url>\n'
-        f'    <loc>{base_url}/pricing</loc>\n'
-        f'    <lastmod>{today}</lastmod>\n'
-        '    <changefreq>weekly</changefreq>\n'
-        '    <priority>0.8</priority>\n'
-        '  </url>\n'
         '</urlset>\n'
     )
     return Response(xml, mimetype='application/xml; charset=utf-8')
@@ -156,7 +217,6 @@ def sitemap_xml():
 
 @main_bp.route('/health')
 def health():
-    """Health check endpoint verifying database connectivity."""
     from sqlalchemy import text
     from db.database import db
     db.session.execute(text('SELECT 1'))

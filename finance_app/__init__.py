@@ -58,7 +58,13 @@ def create_app(test_config=None):
     @app.after_request
     def apply_security_and_robots_headers(response):
         path = request.path or ''
-        if path.startswith('/api/') or path in ('/login', '/dashboard', '/onboarding', '/admin', '/ai-planner'):
+        protected_paths = (
+            '/login', '/register', '/forgot-password', '/pricing', '/select-plan',
+            '/dashboard', '/transactions', '/analytics', '/budgets',
+            '/ai-budget-planner', '/ai-planner', '/automation', '/settings',
+            '/onboarding', '/admin',
+        )
+        if path.startswith('/api/') or path in protected_paths:
             response.headers['X-Robots-Tag'] = 'noindex, nofollow'
         response.headers.setdefault('X-Content-Type-Options', 'nosniff')
         response.headers.setdefault('X-Frame-Options', 'SAMEORIGIN')

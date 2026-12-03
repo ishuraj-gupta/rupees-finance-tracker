@@ -17,9 +17,17 @@
         <main class="saas-content">
             <!-- 1. OVERVIEW VIEW -->
             <div id="overviewView" class="saas-view active">
+                {% if entitlements.subscription_notice %}
+                <div class="inline-alert warning" style="margin-bottom: 16px;">
+                    <strong>Subscription Notice:</strong> {{ entitlements.subscription_notice }}
+                    <a href="/pricing" style="margin-left: 8px; font-weight: 600; color: inherit;">Review Plans</a>
+                </div>
+                {% endif %}
                 <div class="page-header">
                     <div>
-                        <h1 class="page-title">Financial Overview</h1>
+                        <h1 class="page-title">
+                            {% if entitlements.is_admin %}Admin &amp; Financial Overview{% elif entitlements.plan_id == 'premium' %}Premium Financial Overview{% elif entitlements.plan_id == 'pro' %}Pro Financial Overview{% else %}Financial Overview{% endif %}
+                        </h1>
                         <p class="page-subtitle">Real-time cash flow, savings rate, and financial year performance in INR</p>
                     </div>
                 </div>

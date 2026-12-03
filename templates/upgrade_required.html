@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }} — Rupees Finance Tracker{% endblock %}
+{% block robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block body_class %}auth-page{% endblock %}
+
+{% block content %}
+<header class="public-topbar">
+    <div class="public-topbar-inner">
+        <a href="/dashboard" class="brand-link">
+            <img src="{{ url_for('static', filename='img/logo-light.svg') }}" alt="Rupees Finance Tracker" height="36">
+        </a>
+        <a href="/dashboard" class="btn btn-secondary btn-sm">Back to Dashboard</a>
+    </div>
+</header>
+
+<main class="onboarding-container">
+    <section class="card upgrade-gate-card" style="max-width: 540px; width: 100%;">
+        <div class="upgrade-gate-icon"><i data-lucide="lock" class="icon-lg"></i></div>
+        <span class="status-badge brand" style="margin-bottom: 10px;">Access Restricted · {{ required_plan }}</span>
+        <h1 style="font-size: 1.35rem; margin-bottom: 8px;">{{ title }}</h1>
+        <p>{{ message }}</p>
+        <div class="upgrade-gate-actions">
+            <a href="{{ back_url }}" class="btn btn-primary">View Subscription Plans</a>
+            <a href="/dashboard" class="btn btn-secondary">Return to Dashboard</a>
+        </div>
+    </section>
+</main>
+{% endblock %}

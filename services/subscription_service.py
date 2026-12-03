@@ -51,6 +51,7 @@ class SubscriptionService:
                 payment_provider='none',
             )
             db.session.add(current_free)
+        user.plan_selection_completed = True
         db.session.commit()
 
         log_audit('SUBSCRIPTION_FREE_ACTIVATED', user_id=user.id, actor_email=user.email,
@@ -58,6 +59,7 @@ class SubscriptionService:
                   details={'reason': reason})
         return {
             'success': True,
+            'redirect_url': '/dashboard',
             'entitlements': EntitlementService.resolve_user_entitlements(user),
         }
 
@@ -86,6 +88,7 @@ class SubscriptionService:
             cancel_at_period_end=False,
         )
         db.session.add(sub)
+        user.plan_selection_completed = True
         db.session.commit()
 
         log_audit('SUBSCRIPTION_ACTIVATED', user_id=user.id, actor_email=user.email,
@@ -95,8 +98,8 @@ class SubscriptionService:
 
     @staticmethod
     def cancel_subscription(user: User, immediate: bool = False) -> dict:
-        sub = EntitlementService.get_active_subscription(user)
-        if sub.plan_id == 'free':
+        sub, _ = EntitlementService.get_active_subscription(user)
+        if not sub or sub.plan_id == 'free':
             return {'success': False, 'error': 'Free plan does not require cancellation'}
 
         now = datetime.now(timezone.utc)

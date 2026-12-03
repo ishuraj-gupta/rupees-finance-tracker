@@ -178,7 +178,15 @@ body.auth-page {
 }
 
 @media (max-width: 640px) {
-    .public-topbar-inner { padding: 0 14px; }
+    .public-topbar-inner {
+        height: auto;
+        min-height: 60px;
+        padding: 10px 14px;
+        flex-wrap: wrap;
+        gap: 10px;
+    }
+    .brand-link img { max-height: 28px; width: auto; }
+    .public-nav { flex-wrap: wrap; gap: 8px; max-width: 100%; }
     .showcase-title { font-size: 1.55rem; }
     .two-col-form { grid-template-columns: 1fr; }
 }

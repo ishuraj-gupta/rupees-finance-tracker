@@ -1,36 +1,51 @@
 {% extends "base.html" %}
 
-{% block title %}Pricing Plans — Rupees Finance Tracker{% endblock %}
-{% block meta_description %}Compare Free ($0/month), Pro AI Planner ($6/month), and Premium Automation ($19/month) plans for Rupees Finance Tracker.{% endblock %}
-{% block canonical %}<link rel="canonical" href="{{ site_base_url }}/pricing">{% endblock %}
+{% block title %}Select Your Plan — Rupees Finance Tracker{% endblock %}
+{% block robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
 
 {% block content %}
 <header class="public-topbar">
     <div class="public-topbar-inner">
-        <a href="/" class="brand-link">
+        <a href="{% if entitlements.plan_selection_completed %}/dashboard{% else %}/pricing{% endif %}" class="brand-link">
             <img src="{{ url_for('static', filename='img/logo-light.svg') }}" alt="Rupees Finance Tracker" height="36">
         </a>
         <nav class="public-nav">
-            {% if is_authenticated %}
-            <a href="/dashboard" class="btn btn-primary btn-sm">Open Dashboard</a>
-            {% else %}
-            <a href="/login" class="btn btn-secondary btn-sm">Sign in</a>
-            <a href="/login#register" class="btn btn-primary btn-sm">Get Started — Free</a>
+            {% if entitlements.plan_selection_completed %}
+            <a href="/dashboard" class="btn btn-secondary btn-sm">Back to Dashboard</a>
             {% endif %}
+            <button type="button" class="btn btn-secondary btn-sm" onclick="logoutPricing()">Sign out</button>
         </nav>
     </div>
 </header>
 
 <main class="container pricing-page-main">
     <section class="pricing-header">
-        <div class="eyebrow-pill">Transparent Monthly Plans</div>
-        <h1>Choose the plan that fits your financial workflow</h1>
-        <p>Start free with full manual INR tracking, calculators, and analytics. Upgrade anytime for AI-powered budgeting or automated bank connectivity.</p>
+        <div class="eyebrow-pill">
+            {% if is_initial_selection %}Step 2 of 2 · Choose Your Plan{% else %}Subscription Management{% endif %}
+        </div>
+        <h1>Select your Rupees Finance Tracker plan</h1>
+        <p>
+            {% if is_initial_selection %}
+            Choose how you want to manage your finances to activate your workspace. Free is ready immediately; Pro and Premium unlock after verified payment.
+            {% else %}
+            Upgrade, downgrade, or review plan differences below. Paid changes take effect after verified backend payment.
+            {% endif %}
+        </p>
     </section>
 
+    <div id="pricingError" class="alert-banner error" role="alert" style="max-width: 780px; margin: 0 auto 20px;">
+        <i data-lucide="alert-circle" class="icon-sm"></i>
+        <span id="pricingErrorText"></span>
+    </div>
+
+    <div id="pricingSuccess" class="alert-banner success" role="status" style="max-width: 780px; margin: 0 auto 20px;">
+        <i data-lucide="check-circle-2" class="icon-sm"></i>
+        <span id="pricingSuccessText"></span>
+    </div>
+
     <section class="pricing-grid" aria-label="Subscription plans">
-        {% set current_plan = entitlements.plan_id if entitlements else '' %}
-        {% set is_admin = entitlements.is_admin if entitlements else false %}
+        {% set current_plan = entitlements.plan_id %}
+        {% set is_admin = entitlements.is_admin %}
 
         <!-- FREE -->
         <article class="card pricing-card {% if current_plan == 'free' and not is_admin %}current{% endif %}">
@@ -42,7 +57,7 @@
                     {% endif %}
                 </div>
                 <div class="plan-price tabular-nums">$0<span>/month</span></div>
-                <p class="plan-tagline">Manual financial management.</p>
+                <p class="plan-tagline">Personal financial management.</p>
             </div>
             <ul class="plan-features">
                 <li><i data-lucide="check" class="icon-sm text-success"></i> Income &amp; expense tracking (add, edit, delete)</li>
@@ -51,15 +66,9 @@
                 <li><i data-lucide="check" class="icon-sm text-success"></i> Currency converter, Loan EMI &amp; affordability tools</li>
             </ul>
             <div class="pricing-cta">
-                {% if is_authenticated %}
-                    {% if current_plan == 'free' or is_admin %}
-                    <a href="/dashboard" class="btn btn-secondary btn-full">Go to Dashboard</a>
-                    {% else %}
-                    <a href="/dashboard#subscription" class="btn btn-secondary btn-full">Manage Plan</a>
-                    {% endif %}
-                {% else %}
-                <a href="/login#register" class="btn btn-secondary btn-full">Get Started — Free</a>
-                {% endif %}
+                <button type="button" id="btnFreePlan" class="btn btn-secondary btn-full" onclick="selectFreePlan()">
+                    Get Started — Free
+                </button>
             </div>
         </article>
 
@@ -73,7 +82,7 @@
                     {% endif %}
                 </div>
                 <div class="plan-price tabular-nums">$6<span>/month</span></div>
-                <p class="plan-tagline">Intelligent budgeting and personalized financial insights.</p>
+                <p class="plan-tagline">Intelligent AI-powered budgeting &amp; insights.</p>
             </div>
             <ul class="plan-features">
                 <li><i data-lucide="check" class="icon-sm text-success"></i> Everything in Free</li>
@@ -82,12 +91,12 @@
                 <li><i data-lucide="check" class="icon-sm text-success"></i> Savings optimization &amp; planned vs actual reports</li>
             </ul>
             <div class="pricing-cta">
-                {% if is_authenticated %}
-                <a href="/dashboard#subscription" class="btn btn-primary btn-full">
-                    {% if is_admin %}Included (Admin){% elif current_plan == 'pro' %}Current Plan{% else %}Upgrade to Pro — $6/month{% endif %}
-                </a>
+                {% if is_admin %}
+                <a href="/dashboard" class="btn btn-primary btn-full">Included (Admin)</a>
                 {% else %}
-                <a href="/login#register" class="btn btn-primary btn-full">Upgrade to Pro — $6/month</a>
+                <button type="button" id="btnProPlan" class="btn btn-primary btn-full" onclick="selectPaidPlan('pro')">
+                    Subscribe to Pro — $6/month
+                </button>
                 {% endif %}
             </div>
         </article>
@@ -102,7 +111,7 @@
                     {% endif %}
                 </div>
                 <div class="plan-price tabular-nums">$19<span>/month</span></div>
-                <p class="plan-tagline">Advanced AI budgeting and automated financial tracking.</p>
+                <p class="plan-tagline">Automated financial management.</p>
             </div>
             <ul class="plan-features">
                 <li><i data-lucide="check" class="icon-sm text-success"></i> Everything in Free &amp; Pro AI Planner</li>
@@ -111,22 +120,39 @@
                 <li><i data-lucide="check" class="icon-sm text-success"></i> Duplicate detection, sync audit logs &amp; auto-categorization</li>
             </ul>
             <div class="pricing-cta">
-                {% if is_authenticated %}
-                <a href="/dashboard#subscription" class="btn btn-navy btn-full">
-                    {% if is_admin %}Included (Admin){% elif current_plan == 'premium' %}Current Plan{% else %}Get Premium — $19/month{% endif %}
-                </a>
+                {% if is_admin %}
+                <a href="/dashboard" class="btn btn-navy btn-full">Included (Admin)</a>
                 {% else %}
-                <a href="/login#register" class="btn btn-navy btn-full">Get Premium — $19/month</a>
+                <button type="button" id="btnPremiumPlan" class="btn btn-navy btn-full" onclick="selectPaidPlan('premium')">
+                    Subscribe to Premium — $19/month
+                </button>
                 {% endif %}
             </div>
         </article>
     </section>
 
-    <!-- Detailed Comparison Matrix -->
+    <!-- Payment Provider Selector -->
+    <section class="card" style="margin-top: 24px;">
+        <div class="card-header">
+            <h2 class="card-title">Payment Method for Paid Plans</h2>
+            <span class="muted-note">Paid entitlements activate only after backend payment verification</span>
+        </div>
+        <div class="gateway-row">
+            <label class="gateway-option">
+                <input type="radio" name="pricingProvider" value="razorpay" checked>
+                <span><strong>Razorpay (India)</strong> — UPI, Cards, NetBanking (INR) · {{ 'Configured' if gateways.razorpay.configured else 'Credentials pending' }}</span>
+            </label>
+            <label class="gateway-option">
+                <input type="radio" name="pricingProvider" value="stripe">
+                <span><strong>Stripe (International)</strong> — Cards (USD) · {{ 'Configured' if gateways.stripe.configured else 'Credentials pending' }}</span>
+            </label>
+        </div>
+    </section>
+
+    <!-- Feature Comparison Matrix -->
     <section class="card comparison-card" aria-label="Feature comparison matrix">
         <div class="card-header">
-            <h2 class="card-title">Feature Comparison</h2>
-            <span class="muted-note">All paid plans are billed monthly in INR (via Razorpay) or USD (via Stripe)</span>
+            <h2 class="card-title">Plan Differences &amp; Feature Comparison</h2>
         </div>
         <div class="table-scroll">
             <table class="data-table">
@@ -152,4 +178,124 @@
         </div>
     </section>
 </main>
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+<script>
+const CSRF_TOKEN = document.querySelector('meta[name="csrf-token"]')?.content || '';
+
+function showPricingError(msg) {
+    document.getElementById('pricingSuccess').classList.remove('show');
+    document.getElementById('pricingErrorText').textContent = msg;
+    document.getElementById('pricingError').classList.add('show');
+}
+
+function showPricingSuccess(msg) {
+    document.getElementById('pricingError').classList.remove('show');
+    document.getElementById('pricingSuccessText').textContent = msg;
+    document.getElementById('pricingSuccess').classList.add('show');
+}
+
+async function logoutPricing() {
+    await fetch('/api/logout', { method: 'POST', headers: { 'X-CSRF-Token': CSRF_TOKEN } });
+    window.location.href = '/login';
+}
+
+async function selectFreePlan() {
+    const btn = document.getElementById('btnFreePlan');
+    btn.disabled = true;
+    btn.textContent = 'Activating Free plan...';
+    try {
+        const res = await fetch('/api/subscription/activate-free', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF_TOKEN }
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+            showPricingSuccess('Free plan activated. Loading your dashboard...');
+            window.location.href = data.redirect_url || '/dashboard';
+        } else {
+            showPricingError(data.error || 'Could not activate Free plan.');
+        }
+    } catch (e) {
+        showPricingError('Network error while activating Free plan. Please retry.');
+    } finally {
+        btn.disabled = false;
+        btn.textContent = 'Get Started — Free';
+    }
+}
+
+async function selectPaidPlan(planId) {
+    const provider = document.querySelector('input[name="pricingProvider"]:checked')?.value || 'razorpay';
+    const btnId = planId === 'pro' ? 'btnProPlan' : 'btnPremiumPlan';
+    const defaultLabel = planId === 'pro' ? 'Subscribe to Pro — $6/month' : 'Subscribe to Premium — $19/month';
+    const btn = document.getElementById(btnId);
+    btn.disabled = true;
+    btn.textContent = 'Starting checkout...';
+
+    try {
+        const res = await fetch('/api/subscription/checkout', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF_TOKEN },
+            body: JSON.stringify({
+                plan_id: planId,
+                provider,
+                success_url: window.location.origin + '/dashboard',
+                cancel_url: window.location.origin + '/pricing'
+            })
+        });
+        const data = await res.json();
+
+        if (!res.ok || !data.success) {
+            showPricingError((data.error || 'Checkout unavailable.') + ' You can retry payment or select Free.');
+            return;
+        }
+
+        if (data.provider === 'stripe' && data.checkout_url) {
+            window.location.href = data.checkout_url;
+            return;
+        }
+
+        if (data.provider === 'razorpay' && window.Razorpay && data.order_id && data.key_id) {
+            const rzp = new window.Razorpay({
+                key: data.key_id,
+                amount: data.amount,
+                currency: data.currency,
+                name: 'Rupees Finance Tracker',
+                description: planId === 'pro' ? 'Pro AI Planner ($6/month)' : 'Premium Automation ($19/month)',
+                order_id: data.order_id,
+                handler: async function(response) {
+                    const verifyRes = await fetch('/api/subscription/verify-razorpay', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF_TOKEN },
+                        body: JSON.stringify(response)
+                    });
+                    const verifyData = await verifyRes.json();
+                    if (verifyRes.ok && verifyData.success) {
+                        showPricingSuccess('Payment verified. Redirecting to your dashboard...');
+                        window.location.href = '/dashboard';
+                    } else {
+                        showPricingError(verifyData.error || 'Payment verification failed. Please retry or select Free.');
+                    }
+                },
+                modal: {
+                    ondismiss: function() {
+                        showPricingError('Payment was cancelled before completion. Retry payment or select Free.');
+                    }
+                }
+            });
+            rzp.open();
+            return;
+        }
+
+        showPricingError('Payment checkout could not be opened in browser. Please retry or select Free.');
+    } catch (e) {
+        showPricingError('Network error during checkout. Please retry or select Free.');
+    } finally {
+        btn.disabled = false;
+        btn.textContent = defaultLabel;
+    }
+}
+</script>
 {% endblock %}

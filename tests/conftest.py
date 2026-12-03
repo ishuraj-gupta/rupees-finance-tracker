@@ -37,4 +37,7 @@ def auth_client(client):
     resp = client.post('/api/login', json={'username': 'testuser', 'password': 'password123'})
     assert resp.status_code == 200
     assert resp.get_json()['success'] is True
+    act = client.post('/api/subscription/activate-free')
+    assert act.status_code == 200
+    assert act.get_json()['entitlements']['plan_id'] == 'free'
     return client

@@ -34,6 +34,7 @@ def test_transaction_crud_and_user_isolation(app, auth_client):
     other = app.test_client()
     other.post('/api/register', json={'username': 'otheruser', 'email': 'other@example.in', 'password': 'password123'})
     other.post('/api/login', json={'username': 'otheruser', 'password': 'password123'})
+    assert other.post('/api/subscription/activate-free').status_code == 200
     assert other.get('/api/transactions').get_json()['transactions'] == []
     assert other.put(f'/api/transaction/{edit_id}', json={'amount': 1}).status_code == 404
     assert other.delete(f'/api/transaction/{edit_id}').status_code == 404

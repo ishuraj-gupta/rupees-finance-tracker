@@ -17,30 +17,75 @@ def test_login_page_has_no_demo_account_and_has_intro(client):
 
 
 def test_unauthenticated_routes_protected(client):
-    assert client.get('/dashboard').status_code == 302
-    assert '/login' in client.get('/dashboard').location
-    assert client.get('/onboarding').status_code == 302
-    assert client.get('/admin').status_code == 302
+    for route in ['/dashboard', '/pricing', '/select-plan', '/transactions', '/analytics', '/budgets', '/ai-budget-planner', '/automation', '/settings', '/onboarding', '/admin']:
+        resp = client.get(route)
+        assert resp.status_code == 302, f'Expected 302 for {route}, got {resp.status_code}'
+        assert '/login' in resp.location
 
     resp_api = client.get('/api/user')
     assert resp_api.status_code == 401
     assert resp_api.headers.get('X-Robots-Tag') == 'noindex, nofollow'
 
 
-def test_register_onboarding_login_forgot_reset_and_logout(client):
+def test_mandatory_auth_first_subscription_first_and_returning_user_journey(client):
     assert client.post('/api/login', json={'username': 'demo', 'password': 'demo123'}).status_code == 401
 
+    # Public routes serve auth screen without sidebar/financial dashboard
+    for pub in ['/', '/login', '/register', '/forgot-password']:
+        r = client.get(pub)
+        assert r.status_code == 200
+        h = r.get_data(as_text=True)
+        assert 'class="sidebar"' not in h
+
+    # 1. Register -> pending plan selection, redirected to /pricing
     reg = client.post('/api/register', json={
         'username': 'raj',
         'email': 'raj@example.in',
         'password': 'password123'
     })
     assert reg.status_code == 200
-    assert reg.get_json()['plan_id'] == 'free'
+    reg_json = reg.get_json()
+    assert reg_json['plan_selection_completed'] is False
+    assert reg_json['redirect_url'] == '/pricing'
 
     login = client.post('/api/login', json={'username': 'raj', 'password': 'password123'})
     assert login.status_code == 200
+    assert login.get_json()['redirect_url'] == '/pricing'
     assert login.get_json()['onboarding_completed'] is False
+
+    # Cannot jump to dashboard or private APIs before plan selection
+    dash_before = client.get('/dashboard')
+    assert dash_before.status_code == 302
+    assert dash_before.location in ('/pricing', '/select-plan')
+    tx_before = client.get('/api/transactions')
+    assert tx_before.status_code == 403
+    assert tx_before.get_json()['code'] == 'PLAN_SELECTION_REQUIRED'
+
+    # 2. Authenticated /pricing shows all 3 plans & exact CTA buttons
+    pricing = client.get('/pricing')
+    assert pricing.status_code == 200
+    phtml = pricing.get_data(as_text=True)
+    assert 'Get Started — Free' in phtml
+    assert 'Subscribe to Pro — $6/month' in phtml
+    assert 'Subscribe to Premium — $19/month' in phtml
+
+    # Attempting Pro checkout when gateway isn't configured fails safely and keeps user pending on /pricing
+    bad_checkout = client.post('/api/subscription/checkout', json={'plan_id': 'pro', 'provider': 'razorpay'})
+    assert bad_checkout.status_code == 503
+    assert client.get('/api/entitlements').get_json()['entitlements']['plan_id'] == 'pending'
+
+    # 3. Selecting Free activates Free immediately and allows dashboard access
+    act = client.post('/api/subscription/activate-free')
+    assert act.status_code == 200
+    assert act.get_json()['entitlements']['plan_id'] == 'free'
+    assert act.get_json()['redirect_url'] == '/dashboard'
+
+    assert client.get('/dashboard').status_code == 200
+    assert client.get('/transactions').status_code == 200
+    # Restricted Pro / Premium / Admin routes must return HTTP 403 via direct URL navigation
+    assert client.get('/ai-budget-planner').status_code == 403
+    assert client.get('/automation').status_code == 403
+    assert client.get('/admin').status_code == 403
 
     # Complete onboarding
     ob = client.post('/api/onboarding', json={
@@ -50,10 +95,17 @@ def test_register_onboarding_login_forgot_reset_and_logout(client):
     assert ob.status_code == 200
     assert ob.get_json()['user']['onboarding_completed'] is True
 
-    # Logout and test password recovery
+    # Logout and verify returning user skips /pricing directly to /dashboard
     assert client.post('/api/logout').status_code == 200
     assert client.get('/api/user').status_code == 401
 
+    ret_login = client.post('/api/login', json={'username': 'raj', 'password': 'password123'})
+    assert ret_login.status_code == 200
+    assert ret_login.get_json()['redirect_url'] == '/dashboard'
+    assert ret_login.get_json()['plan_selection_completed'] is True
+    assert client.post('/api/logout').status_code == 200
+
+    # Password recovery flow
     forgot = client.post('/api/auth/forgot-password', json={'email': 'raj@example.in'})
     assert forgot.status_code == 200
     token = forgot.get_json()['reset_token']
@@ -72,9 +124,10 @@ def test_register_onboarding_login_forgot_reset_and_logout(client):
     })
     assert reuse.status_code == 400
 
-    # Login with new password succeeds
+    # Login with new password succeeds and redirects to /dashboard
     login2 = client.post('/api/login', json={'username': 'raj@example.in', 'password': 'newpassword456'})
     assert login2.status_code == 200
+    assert login2.get_json()['redirect_url'] == '/dashboard'
 
 
 def test_legacy_json_migration_preserves_existing_records(tmp_path):

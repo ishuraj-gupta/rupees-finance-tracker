@@ -43,9 +43,9 @@
         <a href="/" class="brand-link" aria-label="Rupees Finance Tracker home">
             <img src="{{ url_for('static', filename='img/logo-light.svg') }}" alt="Rupees Finance Tracker" height="36">
         </a>
-        <nav class="public-nav" aria-label="Public navigation">
-            <a href="/pricing" class="btn btn-secondary btn-sm">Pricing</a>
-            <a href="#authCard" class="btn btn-primary btn-sm" onclick="switchAuthTab('register')">Get Started — Free</a>
+        <nav class="public-nav" aria-label="Authentication navigation">
+            <a href="/login" class="btn btn-secondary btn-sm">Sign in</a>
+            <a href="/register" class="btn btn-primary btn-sm">Create Account</a>
         </nav>
     </div>
 </header>
@@ -72,9 +72,7 @@
         </div>
 
         <div class="showcase-links">
-            <a href="/pricing" class="text-link">
-                Compare all plan features <i data-lucide="arrow-right" class="icon-inline"></i>
-            </a>
+            <span class="muted-note">Create an account or sign in to select a plan and open your workspace.</span>
         </div>
     </section>
 
@@ -272,7 +270,7 @@ async function handleLogin(event) {
         });
         const data = await response.json();
         if (response.ok && data.success) {
-            window.location.href = data.onboarding_completed ? '/dashboard' : '/onboarding';
+            window.location.href = data.redirect_url || '/dashboard';
         } else {
             showAuthError(data.error || 'Invalid credentials.');
         }
@@ -311,14 +309,15 @@ async function handleRegister(event) {
         });
         const data = await response.json();
         if (response.ok && data.success) {
-            showAuthSuccess('Free account created. Signing you in...');
+            showAuthSuccess('Account created. Proceeding to plan selection...');
             const loginRes = await fetch('/api/login', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ username, password })
             });
             if (loginRes.ok) {
-                window.location.href = '/onboarding';
+                const loginData = await loginRes.json();
+                window.location.href = loginData.redirect_url || '/pricing';
                 return;
             }
             document.getElementById('loginUsername').value = username;
@@ -399,8 +398,10 @@ async function handleResetConfirm(event) {
 }
 
 window.addEventListener('DOMContentLoaded', () => {
-    if (window.location.hash === '#register') switchAuthTab('register');
-    if (window.location.hash === '#forgot') switchAuthTab('forgot');
+    const serverTab = {{ (auth_tab or 'login') | tojson }};
+    if (window.location.hash === '#register' || serverTab === 'register') switchAuthTab('register');
+    else if (window.location.hash === '#forgot' || serverTab === 'forgot') switchAuthTab('forgot');
+    else switchAuthTab('login');
 });
 </script>
 {% endblock %}
