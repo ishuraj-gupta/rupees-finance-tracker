@@ -107,3 +107,13 @@ def api_complete_onboarding():
         payload['default_monthly_income'] = data.get('default_monthly_income')
     result = auth_service.update_profile(user, payload)
     return jsonify(result), (200 if result.get('success') else 400)
+
+
+@auth_bp.route('/account/delete', methods=['POST'])
+@require_auth
+@csrf_protect
+def api_delete_account():
+    user = get_authenticated_user()
+    data = request.get_json(silent=True) or {}
+    result = auth_service.delete_account(user, data.get('password', ''))
+    return jsonify(result), (200 if result.get('success') else 400)

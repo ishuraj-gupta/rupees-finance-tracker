@@ -70,6 +70,22 @@ def api_verify_razorpay():
     return jsonify(payload), status
 
 
+@subscription_bp.route('/subscription/verify-google-play', methods=['POST'])
+@subscription_bp.route('/subscription/restore-google-play', methods=['POST'])
+@require_auth
+@csrf_protect
+def api_verify_google_play():
+    user = get_authenticated_user()
+    data = request.get_json(silent=True) or {}
+    payload, status = PaymentService.verify_google_play_purchase(
+        user,
+        product_id=str(data.get('product_id', '')),
+        purchase_token=str(data.get('purchase_token', '')),
+        order_id=str(data.get('order_id', '')),
+    )
+    return jsonify(payload), status
+
+
 @subscription_bp.route('/subscription/cancel', methods=['POST'])
 @require_auth
 @csrf_protect

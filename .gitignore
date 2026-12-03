@@ -35,3 +35,12 @@ user_data/
 .vscode/
 .idea/
 *.log
+node_modules/
+*.jks
+*.keystore
+keystore.properties
+google-services.json
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties

@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+
+{% block title %}Account & Data Deletion — Rupees Finance Tracker{% endblock %}
+{% block meta_description %}Instructions and self-service flow to permanently delete your Rupees Finance Tracker account and personal financial records.{% endblock %}
+{% block canonical %}<link rel="canonical" href="{{ site_base_url }}/account-deletion">{% endblock %}
+
+{% block content %}
+<header class="public-topbar">
+    <div class="public-topbar-inner">
+        <a href="/" class="brand-link">
+            <img src="{{ url_for('static', filename='img/logo-light.svg') }}" alt="Rupees Finance Tracker" height="36">
+        </a>
+        <nav class="public-nav">
+            <a href="/" class="btn btn-secondary btn-sm">Sign in to Delete</a>
+        </nav>
+    </div>
+</header>
+
+<main class="container" style="max-width: 820px;">
+    <article class="card">
+        <h1 class="page-title" style="margin-bottom: 8px;">Account &amp; Data Deletion</h1>
+        <p class="page-subtitle" style="margin-bottom: 20px;">Rupees Finance Tracker (`com.istaron.rupeesfinance`) supports full, self-service permanent deletion of your user profile and personal finance data.</p>
+
+        <section style="margin-bottom: 18px;">
+            <h2 class="card-title" style="margin-bottom: 6px;">Option A: Delete Directly Inside the App (Immediate)</h2>
+            <ol style="padding-left: 20px; color: var(--text-secondary); line-height: 1.7;">
+                <li>Open Rupees Finance on Android or Web and sign in to your account.</li>
+                <li>Open <strong>Settings</strong> from the profile menu or mobile navigation drawer.</li>
+                <li>Scroll to <strong>Delete Account Permanently</strong>, confirm your password, and submit.</li>
+            </ol>
+        </section>
+
+        <section style="margin-bottom: 18px;">
+            <h2 class="card-title" style="margin-bottom: 6px;">What Gets Deleted vs. Active Subscriptions</h2>
+            <p class="page-subtitle">Deleting your account immediately erases your profile, login credentials, transactions, budgets, AI budget plans, and linked AA handles. Please remember to cancel any active recurring subscription in <strong>Google Play &rarr; Payments &amp; subscriptions</strong> (or web billing) before deleting your account to avoid renewal charges.</p>
+        </section>
+
+        <section>
+            <h2 class="card-title" style="margin-bottom: 6px;">Option B: Email Request (If You Already Uninstalled)</h2>
+            <p class="page-subtitle">Email <a href="mailto:ishurajgupta618@gmail.com?subject=Rupees%20Finance%20Account%20Deletion%20Request">ishurajgupta618@gmail.com</a> from your registered email address with the subject <em>"Rupees Finance Account Deletion Request"</em>. Requests are completed within 7 business days.</p>
+        </section>
+    </article>
+</main>
+{% include "partials/footer.html" %}
+{% endblock %}

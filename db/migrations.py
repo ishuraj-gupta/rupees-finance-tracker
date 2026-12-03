@@ -253,10 +253,20 @@ def _migration_003_add_plan_selection_completed(app):
         db.session.commit()
 
 
+def _migration_004_add_transaction_client_request_id(app):
+    """Add idempotency key column on transactions for offline mobile sync deduplication."""
+    inspector = inspect(db.engine)
+    cols = {c['name'] for c in inspector.get_columns('transactions')}
+    if 'client_request_id' not in cols:
+        db.session.execute(text('ALTER TABLE transactions ADD COLUMN client_request_id VARCHAR(64)'))
+        db.session.commit()
+
+
 MIGRATIONS = [
     ('001_seed_roles_and_plans', 'Seed roles, Free/Pro/Premium plans, and feature entitlements', _migration_001_seed_roles_and_plans),
     ('002_import_legacy_json', 'Non-destructive import of legacy users.json and user_data JSON files', _migration_002_import_legacy_json),
     ('003_add_plan_selection_completed', 'Add plan_selection_completed flag to users table safely', _migration_003_add_plan_selection_completed),
+    ('004_add_transaction_client_request_id', 'Add client_request_id column for offline transaction idempotency', _migration_004_add_transaction_client_request_id),
 ]
 
 

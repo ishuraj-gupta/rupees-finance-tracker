@@ -145,6 +145,7 @@ class Transaction(db.Model):
     gst_amount = db.Column(db.Float, nullable=True)
     gst_rate = db.Column(db.Float, nullable=True)
     source = db.Column(db.String(32), nullable=False, default='manual')
+    client_request_id = db.Column(db.String(64), nullable=True, index=True)
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at = db.Column(db.DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
 

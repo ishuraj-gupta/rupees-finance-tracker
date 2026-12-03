@@ -55,3 +55,22 @@ def test_invalid_transaction_rejected(auth_client):
     })
     assert resp.status_code == 400
     assert resp.get_json()['success'] is False
+
+
+def test_offline_sync_client_request_id_deduplicates(auth_client):
+    payload = {
+        'type': 'expense',
+        'amount': 250,
+        'category': 'Groceries',
+        'date': '2026-12-03',
+        'description': 'Offline entry',
+        'client_request_id': 'req_offline_12345',
+    }
+    first = auth_client.post('/api/transaction', json=payload)
+    assert first.status_code == 200
+    assert first.get_json().get('deduplicated') is not True
+
+    second = auth_client.post('/api/transaction', json=payload)
+    assert second.status_code == 200
+    assert second.get_json()['deduplicated'] is True
+    assert len(auth_client.get('/api/transactions').get_json()['transactions']) == 1

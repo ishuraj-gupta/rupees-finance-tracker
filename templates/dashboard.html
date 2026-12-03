@@ -11,6 +11,14 @@
 <div class="saas-shell">
     {% include "partials/header.html" %}
 
+    <!-- Offline & Pending Sync Indicator -->
+    <div id="offlineStatusBanner" class="offline-banner" role="status" aria-live="polite" style="display: none;">
+        <div class="offline-banner-inner">
+            <span id="offlineStatusText">Offline — Showing cached data.</span>
+            <button type="button" class="btn btn-secondary btn-xs" onclick="retryConnectivitySync()">Retry</button>
+        </div>
+    </div>
+
     <div class="saas-main-wrap">
         <main class="saas-content">
             <!-- 1. OVERVIEW VIEW -->
@@ -260,6 +268,32 @@
                 <button type="submit" id="saveEditTxBtn" class="btn btn-primary">Save Changes</button>
             </div>
         </form>
+    </div>
+</div>
+
+<!-- Mobile / Android Quick Bottom Dock -->
+<nav class="mobile-bottom-dock" id="mobileBottomDock" aria-label="Quick mobile navigation">
+    <a href="/dashboard" class="dock-item {% if initial_view == 'overview' %}active{% endif %}" data-view="overview" onclick="return navigateView(event, 'overview', '/dashboard')">
+        <i data-lucide="layout-dashboard" class="icon-sm"></i><span>Overview</span>
+    </a>
+    <a href="/transactions" class="dock-item {% if initial_view == 'transactions' %}active{% endif %}" data-view="transactions" onclick="return navigateView(event, 'transactions', '/transactions')">
+        <i data-lucide="receipt" class="icon-sm"></i><span>Transactions</span>
+    </a>
+    <a href="/budgets" class="dock-item {% if initial_view == 'budgets' %}active{% endif %}" data-view="budgets" onclick="return navigateView(event, 'budgets', '/budgets')">
+        <i data-lucide="sliders" class="icon-sm"></i><span>Budgets</span>
+    </a>
+    <button type="button" class="dock-item" onclick="toggleMobileNav(true)">
+        <i data-lucide="grid" class="icon-sm"></i><span>More</span>
+    </button>
+</nav>
+
+<!-- Android Biometric Unlock Gate Overlay -->
+<div id="biometricLockOverlay" class="biometric-overlay" role="dialog" aria-modal="true" style="display: none;">
+    <div class="card biometric-card">
+        <img src="{{ url_for('static', filename='img/logo-mark.svg') }}" alt="" width="44" height="44" style="margin: 0 auto 12px; display: block;">
+        <h2 style="font-size: 1.05rem; margin-bottom: 6px;">Unlock Rupees Finance</h2>
+        <p class="muted-note" style="margin-bottom: 16px;">Verify with fingerprint or device security to view your finances.</p>
+        <button type="button" class="btn btn-primary btn-full" onclick="promptBiometricUnlock()">Unlock with Biometrics</button>
     </div>
 </div>
 

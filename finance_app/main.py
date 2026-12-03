@@ -214,6 +214,8 @@ def robots_txt():
     lines = [
         'User-agent: *',
         'Allow: /',
+        'Allow: /privacy-policy',
+        'Allow: /account-deletion',
         'Disallow: /login',
         'Disallow: /register',
         'Disallow: /forgot-password',
@@ -240,6 +242,34 @@ def robots_txt():
     return Response('\n'.join(lines) + '\n', mimetype='text/plain; charset=utf-8')
 
 
+@main_bp.route('/privacy-policy')
+def privacy_policy():
+    return render_template('privacy_policy.html')
+
+
+@main_bp.route('/account-deletion')
+def account_deletion():
+    return render_template('account_deletion.html')
+
+
+@main_bp.route('/.well-known/assetlinks.json')
+def android_asset_links():
+    """Android App Links verification manifest for com.istaron.rupeesfinance."""
+    import os
+    raw = os.getenv('ANDROID_APP_LINKS_SHA256', '').strip()
+    fingerprints = [fp.strip() for fp in raw.split(',') if fp.strip()]
+    if not fingerprints:
+        return jsonify([]), 200
+    return jsonify([{
+        'relation': ['delegate_permission/common.handle_all_urls'],
+        'target': {
+            'namespace': 'android_app',
+            'package_name': os.getenv('GOOGLE_PLAY_PACKAGE_NAME', 'com.istaron.rupeesfinance'),
+            'sha256_cert_fingerprints': fingerprints,
+        },
+    }]), 200
+
+
 @main_bp.route('/sitemap.xml')
 def sitemap_xml():
     base_url = get_site_base_url(current_app.config)
@@ -252,6 +282,18 @@ def sitemap_xml():
         f'    <lastmod>{today}</lastmod>\n'
         '    <changefreq>weekly</changefreq>\n'
         '    <priority>1.0</priority>\n'
+        '  </url>\n'
+        '  <url>\n'
+        f'    <loc>{base_url}/privacy-policy</loc>\n'
+        f'    <lastmod>{today}</lastmod>\n'
+        '    <changefreq>monthly</changefreq>\n'
+        '    <priority>0.5</priority>\n'
+        '  </url>\n'
+        '  <url>\n'
+        f'    <loc>{base_url}/account-deletion</loc>\n'
+        f'    <lastmod>{today}</lastmod>\n'
+        '    <changefreq>monthly</changefreq>\n'
+        '    <priority>0.5</priority>\n'
         '  </url>\n'
         '</urlset>\n'
     )

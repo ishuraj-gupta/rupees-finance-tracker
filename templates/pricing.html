@@ -132,12 +132,12 @@
     </section>
 
     <!-- Payment Provider Selector -->
-    <section class="card" style="margin-top: 24px;">
+    <section class="card" style="margin-top: 24px;" id="pricingGatewayCard">
         <div class="card-header">
             <h2 class="card-title">Payment Method for Paid Plans</h2>
             <span class="muted-note">Paid entitlements activate only after backend payment verification</span>
         </div>
-        <div class="gateway-row">
+        <div class="gateway-row" id="webGatewaysRow">
             <label class="gateway-option">
                 <input type="radio" name="pricingProvider" value="razorpay" checked>
                 <span><strong>Razorpay (India)</strong> — UPI, Cards, NetBanking (INR) · {{ 'Configured' if gateways.razorpay.configured else 'Credentials pending' }}</span>
@@ -146,6 +146,10 @@
                 <input type="radio" name="pricingProvider" value="stripe">
                 <span><strong>Stripe (International)</strong> — Cards (USD) · {{ 'Configured' if gateways.stripe.configured else 'Credentials pending' }}</span>
             </label>
+        </div>
+        <div id="androidPlayBillingBox" style="display: none;">
+            <p class="muted-note" style="margin-bottom: 10px;">Android subscriptions are billed securely through <strong>Google Play Billing</strong> and verified on our backend before activating.</p>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="restorePlayPurchases()">Restore Google Play Purchases</button>
         </div>
     </section>
 
@@ -234,6 +238,36 @@ async function selectPaidPlan(planId) {
     btn.disabled = true;
     btn.textContent = 'Starting checkout...';
 
+    const playPlugin = window.Capacitor?.Plugins?.RupeesNative;
+    if (window.Capacitor?.isNativePlatform?.() && playPlugin?.purchaseSubscription) {
+        try {
+            const productId = planId === 'pro' ? 'rupees_pro_monthly' : 'rupees_premium_monthly';
+            const playResult = await playPlugin.purchaseSubscription({ productId });
+            const verifyRes = await fetch('/api/subscription/verify-google-play', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF_TOKEN },
+                body: JSON.stringify({
+                    product_id: productId,
+                    purchase_token: playResult.purchaseToken || '',
+                    order_id: playResult.orderId || ''
+                })
+            });
+            const verifyData = await verifyRes.json();
+            if (verifyRes.ok && verifyData.success) {
+                showPricingSuccess('Google Play subscription verified. Redirecting...');
+                window.location.href = verifyData.redirect_url || '/dashboard';
+            } else {
+                showPricingError((verifyData.error || 'Google Play verification failed.') + ' You can retry or select Free.');
+            }
+        } catch (err) {
+            showPricingError((err?.message || 'Google Play checkout cancelled or unavailable.') + ' Retry or select Free.');
+        } finally {
+            btn.disabled = false;
+            btn.textContent = defaultLabel;
+        }
+        return;
+    }
+
     try {
         const res = await fetch('/api/subscription/checkout', {
             method: 'POST',
@@ -297,5 +331,50 @@ async function selectPaidPlan(planId) {
         btn.textContent = defaultLabel;
     }
 }
+
+async function restorePlayPurchases() {
+    const playPlugin = window.Capacitor?.Plugins?.RupeesNative;
+    if (!playPlugin?.restorePurchases) {
+        showPricingError('Google Play restore is available inside the Android app.');
+        return;
+    }
+    try {
+        const restored = await playPlugin.restorePurchases();
+        const items = restored?.purchases || [];
+        if (!items.length) {
+            showPricingError('No active Google Play subscriptions found on this Google account.');
+            return;
+        }
+        for (const item of items) {
+            const verifyRes = await fetch('/api/subscription/restore-google-play', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF_TOKEN },
+                body: JSON.stringify({
+                    product_id: item.productId,
+                    purchase_token: item.purchaseToken,
+                    order_id: item.orderId || ''
+                })
+            });
+            const verifyData = await verifyRes.json();
+            if (verifyRes.ok && verifyData.success) {
+                showPricingSuccess('Subscription restored and verified! Redirecting...');
+                window.location.href = '/dashboard';
+                return;
+            }
+        }
+        showPricingError('Found Play purchases could not be verified.');
+    } catch (err) {
+        showPricingError(err?.message || 'Could not restore Google Play purchases.');
+    }
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+    if (window.Capacitor?.isNativePlatform?.()) {
+        const webRow = document.getElementById('webGatewaysRow');
+        const playBox = document.getElementById('androidPlayBillingBox');
+        if (webRow) webRow.style.display = 'none';
+        if (playBox) playBox.style.display = 'block';
+    }
+});
 </script>
 {% endblock %}

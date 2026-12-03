@@ -1,0 +1,38 @@
+{
+  "appId": "com.istaron.rupeesfinance",
+  "appName": "Rupees Finance",
+  "webDir": "www",
+  "server": {
+    "url": "https://rupees-finance-tracker.onrender.com",
+    "androidScheme": "https",
+    "cleartext": false,
+    "errorPath": "offline.html",
+    "allowNavigation": [
+      "rupees-finance-tracker.onrender.com",
+      "*.razorpay.com",
+      "checkout.stripe.com"
+    ]
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1600,
+      "launchAutoHide": true,
+      "backgroundColor": "#000078",
+      "androidSplashResourceName": "splash",
+      "showSpinner": false
+    },
+    "StatusBar": {
+      "overlaysWebView": false,
+      "backgroundColor": "#FFFFFF",
+      "style": "DARK"
+    },
+    "CapacitorCookies": {
+      "enabled": true
+    }
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  }
+}

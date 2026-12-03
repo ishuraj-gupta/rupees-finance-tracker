@@ -332,6 +332,33 @@ async function activateFreePlan() {
 }
 
 async function startCheckout(planId) {
+    const playPlugin = window.Capacitor?.Plugins?.RupeesNative;
+    if (window.Capacitor?.isNativePlatform?.() && playPlugin?.purchaseSubscription) {
+        const feedback = document.getElementById('gatewayFeedback');
+        try {
+            const productId = planId === 'pro' ? 'rupees_pro_monthly' : 'rupees_premium_monthly';
+            const playResult = await playPlugin.purchaseSubscription({ productId });
+            const { ok, data } = await apiFetch('/api/subscription/verify-google-play', {
+                method: 'POST',
+                body: JSON.stringify({
+                    product_id: productId,
+                    purchase_token: playResult.purchaseToken || '',
+                    order_id: playResult.orderId || '',
+                }),
+            });
+            if (ok && data.success) {
+                showNotification('Google Play subscription verified!');
+                await checkAuth();
+                await loadSubscriptionView();
+            } else if (feedback) {
+                feedback.innerHTML = `<div class="inline-alert warning">${escapeHtml(data.error || 'Verification failed')}</div>`;
+            }
+        } catch (err) {
+            showNotification(err?.message || 'Google Play billing cancelled.', 'error');
+        }
+        return;
+    }
+
     const provider = document.querySelector('input[name="billingProvider"]:checked')?.value || 'razorpay';
     const feedback = document.getElementById('gatewayFeedback');
     const { ok, data } = await apiFetch('/api/subscription/checkout', {
@@ -517,5 +544,53 @@ async function adminSetUserPlan(publicId, planId) {
         await loadAdminDashboard();
     } else {
         showNotification(data.error || 'Could not update plan.', 'error');
+    }
+}
+
+function toggleBiometricPreference(enabled) {
+    try {
+        localStorage.setItem('rf_android_biometric_lock', enabled ? '1' : '0');
+        showNotification(enabled ? 'Biometric app lock enabled.' : 'Biometric app lock disabled.');
+    } catch {}
+}
+
+async function shareSummaryNative() {
+    const plugin = window.Capacitor?.Plugins?.RupeesNative;
+    const summaryText = `Rupees Finance Summary — Income: ${document.getElementById('total-income')?.textContent || '₹0'}, Expenses: ${document.getElementById('total-expense')?.textContent || '₹0'}, Net Savings: ${document.getElementById('total-savings')?.textContent || '₹0'}.`;
+    if (plugin?.shareText) {
+        await plugin.shareText({ title: 'Rupees Finance Summary', text: summaryText });
+        return;
+    }
+    if (navigator.share) {
+        await navigator.share({ title: 'Rupees Finance Summary', text: summaryText });
+        return;
+    }
+    showNotification('Report summary copied/ready.', 'success');
+}
+
+async function deleteUserAccount(event) {
+    event.preventDefault();
+    const pw = document.getElementById('deleteAccountPassword')?.value || '';
+    if (!pw) {
+        showNotification('Enter your password to confirm permanent deletion.', 'error');
+        return;
+    }
+    if (!confirm('This will permanently erase your account, transactions, budgets, and plans. Continue?')) return;
+    const btn = document.getElementById('deleteAccountBtn');
+    if (btn) btn.disabled = true;
+    try {
+        const { ok, data } = await apiFetch('/api/account/delete', {
+            method: 'POST',
+            body: JSON.stringify({ password: pw }),
+        });
+        if (ok && data.success) {
+            localStorage.clear();
+            sessionStorage.clear();
+            window.location.href = '/login';
+        } else {
+            showNotification(data.error || 'Could not delete account.', 'error');
+        }
+    } finally {
+        if (btn) btn.disabled = false;
     }
 }

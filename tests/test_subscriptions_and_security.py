@@ -171,3 +171,28 @@ def test_csrf_and_rate_limiting_enforced_when_enabled(tmp_path):
                        json={'type': 'income', 'amount': 100, 'category': 'Salary', 'date': '2026-12-01'},
                        headers={'X-CSRF-Token': me['csrf_token']})
     assert with_csrf.status_code == 200
+
+
+def test_google_play_verification_fail_closed_and_account_deletion(auth_client):
+    # Invalid / unconfigured Google Play verification must never unlock paid plans
+    bad_prod = auth_client.post('/api/subscription/verify-google-play', json={
+        'product_id': 'fake_sku', 'purchase_token': 'tok_123456789012'
+    })
+    assert bad_prod.status_code == 400
+
+    unconf = auth_client.post('/api/subscription/verify-google-play', json={
+        'product_id': 'rupees_pro_monthly', 'purchase_token': 'tok_valid_len_123456'
+    })
+    assert unconf.status_code == 503
+    assert unconf.get_json()['code'] == 'PLAY_BILLING_NOT_CONFIGURED'
+    assert auth_client.get('/api/entitlements').get_json()['entitlements']['plan_id'] == 'free'
+
+    # Wrong password rejected for account deletion
+    bad_del = auth_client.post('/api/account/delete', json={'password': 'wrong'})
+    assert bad_del.status_code == 400
+
+    # Correct password permanently deletes account & clears session
+    good_del = auth_client.post('/api/account/delete', json={'password': 'password123'})
+    assert good_del.status_code == 200
+    assert good_del.get_json()['success'] is True
+    assert auth_client.get('/api/user').status_code == 401

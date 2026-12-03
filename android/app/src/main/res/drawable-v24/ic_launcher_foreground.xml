@@ -1,0 +1,16 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Saffron subtle accent arc + White ₹ emblem for clear adaptive icon legibility -->
+    <path
+        android:fillColor="#F49437"
+        android:pathData="M28,24h52c2.2,0 4,1.8 4,4v2.5c0,2.2 -1.8,4 -4,4H28c-2.2,0 -4,-1.8 -4,-4V28C24,25.8 25.8,24 28,24z" />
+    <path
+        android:fillColor="#1B9B0C"
+        android:pathData="M28,77.5h52c2.2,0 4,1.8 4,4V84c0,2.2 -1.8,4 -4,4H28c-2.2,0 -4,-1.8 -4,-4v-2.5C24,79.3 25.8,77.5 28,77.5z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M37,39h33v5.5H59.2c2.4,2.2 3.8,5.1 4.1,8.5H70v5.5h-6.8c-0.9,6.6 -5.8,11.3 -13.2,12.5L63.5,73.5H55l-13,-13.5V54.5h9c5.2,0 8.5,-2.5 9.1,-6H37V43h22.5c-0.7,-2.9 -3.6,-5 -8.5,-5H37V39z" />
+</vector>

@@ -301,7 +301,7 @@ function showView(viewName, skipHash = false) {
     activeView = viewName;
 
     document.querySelectorAll('.saas-view').forEach(v => v.classList.remove('active'));
-    document.querySelectorAll('.fnav-link[data-view], .glass-menu-item[data-view], .mobile-nav-item[data-view]').forEach(el => {
+    document.querySelectorAll('.fnav-link[data-view], .glass-menu-item[data-view], .mobile-nav-item[data-view], .dock-item[data-view]').forEach(el => {
         el.classList.toggle('active', el.dataset.view === viewName);
     });
     const toolsBtn = document.getElementById('toolsDropdownBtn');
@@ -381,6 +381,79 @@ function showNotification(message, type = 'success', duration = 3200) {
     notificationTimer = setTimeout(() => notification.classList.remove('show'), duration);
 }
 
+const OFFLINE_CACHE_KEY = 'rf_offline_snapshot_v1';
+const PENDING_TX_KEY = 'rf_pending_transactions_v1';
+const BIOMETRIC_PREF_KEY = 'rf_android_biometric_lock';
+
+function createClientRequestId() {
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+        return window.crypto.randomUUID();
+    }
+    return 'rf_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+}
+
+function getPendingTransactions() {
+    try { return JSON.parse(localStorage.getItem(PENDING_TX_KEY) || '[]'); } catch { return []; }
+}
+
+function savePendingTransactions(items) {
+    try { localStorage.setItem(PENDING_TX_KEY, JSON.stringify(items || [])); } catch {}
+}
+
+function updateOfflineBanner(isOffline, messageOverride = '') {
+    const banner = document.getElementById('offlineStatusBanner');
+    const textEl = document.getElementById('offlineStatusText');
+    if (!banner || !textEl) return;
+    const pendingCount = getPendingTransactions().length;
+    if (!isOffline && pendingCount === 0) {
+        banner.style.display = 'none';
+        return;
+    }
+    if (messageOverride) {
+        textEl.textContent = messageOverride;
+    } else if (isOffline) {
+        let lastSync = 'previously saved';
+        try {
+            const snap = JSON.parse(localStorage.getItem(OFFLINE_CACHE_KEY) || '{}');
+            if (snap.syncedAt) lastSync = new Date(snap.syncedAt).toLocaleString('en-IN');
+        } catch {}
+        textEl.textContent = `Offline — Showing cached data (${lastSync})${pendingCount ? ` · ${pendingCount} pending sync` : ''}`;
+    } else if (pendingCount > 0) {
+        textEl.textContent = `${pendingCount} offline transaction(s) pending synchronization.`;
+    }
+    banner.style.display = 'block';
+}
+
+async function flushPendingTransactions() {
+    if (!navigator.onLine) return;
+    const pending = getPendingTransactions();
+    if (!pending.length) return;
+    const remaining = [];
+    for (const item of pending) {
+        try {
+            const { ok, data } = await apiFetch('/api/transaction', {
+                method: 'POST',
+                body: JSON.stringify(item),
+            });
+            if (!(ok && data.success)) remaining.push(item);
+        } catch {
+            remaining.push(item);
+        }
+    }
+    savePendingTransactions(remaining);
+    if (remaining.length < pending.length) {
+        showNotification(`Synchronized ${pending.length - remaining.length} offline entry(s).`);
+        await loadAllData();
+    }
+    updateOfflineBanner(!navigator.onLine);
+}
+
+async function retryConnectivitySync() {
+    updateOfflineBanner(!navigator.onLine);
+    await flushPendingTransactions();
+    await loadAllData();
+}
+
 async function addTransaction() {
     const amountInput = document.getElementById('amount');
     const amount = parseFloat(amountInput.value);
@@ -399,12 +472,25 @@ async function addTransaction() {
         return;
     }
 
+    const payload = { type, amount, category, date, description, client_request_id: createClientRequestId() };
+
+    if (!navigator.onLine) {
+        const pending = getPendingTransactions();
+        pending.push({ ...payload, pending_sync: true });
+        savePendingTransactions(pending);
+        amountInput.value = '';
+        document.getElementById('description').value = '';
+        updateOfflineBanner(true);
+        showNotification('Offline: saved to pending sync queue (not yet confirmed on server).', 'warning');
+        return;
+    }
+
     const btn = document.getElementById('addTxBtn');
     if (btn) btn.disabled = true;
     try {
         const { ok, data } = await apiFetch('/api/transaction', {
             method: 'POST',
-            body: JSON.stringify({ type, amount, category, date, description })
+            body: JSON.stringify(payload)
         });
         if (ok && data.success) {
             amountInput.value = '';
@@ -414,6 +500,12 @@ async function addTransaction() {
         } else {
             showNotification(data.error || 'Could not save transaction.', 'error');
         }
+    } catch {
+        const pending = getPendingTransactions();
+        pending.push({ ...payload, pending_sync: true });
+        savePendingTransactions(pending);
+        updateOfflineBanner(true);
+        showNotification('Network unavailable: queued transaction cleanly for idempotent retry.', 'warning');
     } finally {
         if (btn) btn.disabled = false;
     }
@@ -496,16 +588,91 @@ async function loadAllData() {
             apiFetch('/api/monthly'),
         ]);
         allTransactions = txRes.data.transactions || [];
+        try {
+            localStorage.setItem(OFFLINE_CACHE_KEY, JSON.stringify({
+                syncedAt: new Date().toISOString(),
+                transactions: allTransactions,
+                stats: statsRes.data,
+                monthly: monthlyRes.data,
+            }));
+        } catch {}
+        updateOfflineBanner(false);
         updateStats(statsRes.data);
         updateCharts(statsRes.data, monthlyRes.data);
         filterTransactions(currentFilter);
         if (activeView === 'transactions') renderFullTransactions();
     } catch (error) {
         if (error.message !== 'unauthorized') {
+            try {
+                const snap = JSON.parse(localStorage.getItem(OFFLINE_CACHE_KEY) || 'null');
+                if (snap && snap.stats) {
+                    allTransactions = snap.transactions || [];
+                    updateStats(snap.stats);
+                    updateCharts(snap.stats, snap.monthly || {});
+                    filterTransactions(currentFilter);
+                    updateOfflineBanner(true);
+                    return;
+                }
+            } catch {}
             showNotification('Unable to load financial data.', 'error');
         }
     }
 }
+
+window.addEventListener('online', () => {
+    updateOfflineBanner(false);
+    flushPendingTransactions();
+});
+window.addEventListener('offline', () => updateOfflineBanner(true));
+
+async function promptBiometricUnlock() {
+    const overlay = document.getElementById('biometricLockOverlay');
+    const plugin = window.Capacitor?.Plugins?.RupeesNative;
+    if (!plugin?.authenticateBiometric) {
+        if (overlay) overlay.style.display = 'none';
+        return;
+    }
+    try {
+        const res = await plugin.authenticateBiometric({
+            title: 'Unlock Rupees Finance',
+            subtitle: 'Confirm your identity to access your private financial workspace',
+        });
+        if (res && res.authenticated && overlay) {
+            overlay.style.display = 'none';
+            sessionStorage.setItem('rf_biometric_unlocked', '1');
+        }
+    } catch {
+        showNotification('Biometric verification cancelled or failed.', 'error');
+    }
+}
+
+async function initAndroidEnhancements() {
+    const nativePlugin = window.Capacitor?.Plugins?.RupeesNative;
+    if (!window.Capacitor?.isNativePlatform?.() || !nativePlugin) return;
+    document.body.classList.add('is-android-app');
+    const shareBtn = document.getElementById('shareReportBtn');
+    if (shareBtn) shareBtn.style.display = 'inline-flex';
+    const bioRow = document.getElementById('biometricSettingRow');
+    const bioToggle = document.getElementById('biometricLockToggle');
+    try {
+        const bioAvail = await nativePlugin.isBiometricAvailable();
+        if (bioAvail && bioAvail.available && bioRow) {
+            bioRow.style.display = 'block';
+            const enabled = localStorage.getItem(BIOMETRIC_PREF_KEY) === '1';
+            if (bioToggle) bioToggle.checked = enabled;
+            if (enabled && sessionStorage.getItem('rf_biometric_unlocked') !== '1') {
+                const overlay = document.getElementById('biometricLockOverlay');
+                if (overlay) overlay.style.display = 'flex';
+                promptBiometricUnlock();
+            }
+        }
+    } catch {}
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+    initAndroidEnhancements();
+    updateOfflineBanner(!navigator.onLine);
+});
 
 function updateStats(stats) {
     if (!stats || !stats.totals) return;

@@ -1,10 +1,15 @@
-"""Payment gateway integration service (Razorpay for India + Stripe for international)"""
+"""Payment gateway integration service (Razorpay, Stripe, and Google Play Billing verification)"""
+import base64
 import hashlib
 import hmac
 import json
+import os
 import secrets
+import time
 import httpx
 import stripe
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding
 from flask import current_app
 
 from core.audit import log_audit
@@ -12,6 +17,36 @@ from db.database import db
 from db.models import Payment, SubscriptionPlan, User, WebhookEvent
 from services.entitlement_service import EntitlementService
 from services.subscription_service import SubscriptionService
+
+GOOGLE_PLAY_PRODUCTS = {
+    'rupees_pro_monthly': 'pro',
+    'rupees_premium_monthly': 'premium',
+}
+
+
+def _b64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b'=').decode('ascii')
+
+
+def _load_play_service_account() -> dict | None:
+    raw = (current_app.config.get('GOOGLE_PLAY_SERVICE_ACCOUNT_JSON') or os.getenv('GOOGLE_PLAY_SERVICE_ACCOUNT_JSON', '')).strip()
+    if raw:
+        try:
+            if raw.startswith('{'):
+                return json.loads(raw)
+            if os.path.isfile(raw):
+                with open(raw, 'r', encoding='utf-8') as f:
+                    return json.load(f)
+        except Exception:
+            return None
+    cred_path = (os.getenv('GOOGLE_APPLICATION_CREDENTIALS', '') or '').strip()
+    if cred_path and os.path.isfile(cred_path):
+        try:
+            with open(cred_path, 'r', encoding='utf-8') as f:
+                return json.load(f)
+        except Exception:
+            return None
+    return None
 
 
 class PaymentService:
@@ -21,6 +56,7 @@ class PaymentService:
     def gateway_status() -> dict:
         rzp_ready = bool(current_app.config.get('RAZORPAY_KEY_ID') and current_app.config.get('RAZORPAY_KEY_SECRET'))
         stripe_ready = bool(current_app.config.get('STRIPE_SECRET_KEY'))
+        play_ready = bool(_load_play_service_account())
         return {
             'razorpay': {
                 'configured': rzp_ready,
@@ -31,6 +67,11 @@ class PaymentService:
                 'configured': stripe_ready,
                 'supported_currencies': ['USD', 'INR'],
                 'methods': ['Cards'],
+            },
+            'google_play': {
+                'configured': play_ready,
+                'package_name': os.getenv('GOOGLE_PLAY_PACKAGE_NAME', 'com.istaron.rupeesfinance'),
+                'products': GOOGLE_PLAY_PRODUCTS,
             },
         }
 
@@ -258,6 +299,114 @@ class PaymentService:
         return {'success': True}, 200
 
     @staticmethod
+    def verify_google_play_purchase(user: User, product_id: str, purchase_token: str, order_id: str = '') -> tuple[dict, int]:
+        """Verify Google Play Billing Library 8 subscription purchase token server-side via AndroidPublisher API."""
+        product_id = (product_id or '').strip()
+        purchase_token = (purchase_token or '').strip()
+        order_id = (order_id or '').strip()
+
+        plan_id = GOOGLE_PLAY_PRODUCTS.get(product_id)
+        if not plan_id:
+            return {'success': False, 'error': 'Invalid Google Play subscription product ID'}, 400
+        if not purchase_token or len(purchase_token) < 12:
+            return {'success': False, 'error': 'Valid Google Play purchase token is required'}, 400
+
+        existing_payment = Payment.query.filter_by(provider='google_play', provider_payment_id=purchase_token).first()
+        if existing_payment:
+            if existing_payment.user_id != user.id:
+                return {'success': False, 'error': 'Purchase token is already linked to another account'}, 403
+            if existing_payment.status == 'verified':
+                return {
+                    'success': True,
+                    'duplicate': True,
+                    'redirect_url': '/dashboard',
+                    'entitlements': EntitlementService.resolve_user_entitlements(user),
+                }, 200
+
+        sa_info = _load_play_service_account()
+        if not sa_info or not sa_info.get('private_key') or not sa_info.get('client_email'):
+            return {
+                'success': False,
+                'error': 'Google Play Developer verification credentials are not configured on the server.',
+                'code': 'PLAY_BILLING_NOT_CONFIGURED',
+                'missing_env': ['GOOGLE_PLAY_SERVICE_ACCOUNT_JSON'],
+            }, 503
+
+        package_name = (os.getenv('GOOGLE_PLAY_PACKAGE_NAME') or 'com.istaron.rupeesfinance').strip()
+        try:
+            now_ts = int(time.time())
+            header = _b64url(json.dumps({'alg': 'RS256', 'typ': 'JWT'}).encode('utf-8'))
+            claims = _b64url(json.dumps({
+                'iss': sa_info['client_email'],
+                'scope': 'https://www.googleapis.com/auth/androidpublisher',
+                'aud': 'https://oauth2.googleapis.com/token',
+                'iat': now_ts,
+                'exp': now_ts + 3600,
+            }).encode('utf-8'))
+            signing_input = f'{header}.{claims}'.encode('ascii')
+            private_key = serialization.load_pem_private_key(sa_info['private_key'].encode('utf-8'), password=None)
+            sig = private_key.sign(signing_input, padding.PKCS1v15(), hashes.SHA256())
+            assertion = f'{header}.{claims}.{_b64url(sig)}'
+
+            token_resp = httpx.post(
+                'https://oauth2.googleapis.com/token',
+                data={'grant_type': 'urn:ietf:params:oauth:grant-type:jwt-bearer', 'assertion': assertion},
+                timeout=15.0,
+            )
+            access_token = (token_resp.json() or {}).get('access_token')
+            if token_resp.status_code >= 400 or not access_token:
+                return {'success': False, 'error': 'Unable to authenticate with Google Play Developer API'}, 502
+
+            play_url = f'https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{package_name}/purchases/subscriptionsv2/tokens/{purchase_token}'
+            play_resp = httpx.get(
+                play_url,
+                headers={'Authorization': f'Bearer {access_token}'},
+                timeout=15.0,
+            )
+            if play_resp.status_code >= 400:
+                return {'success': False, 'error': 'Google Play purchase verification rejected'}, 400
+
+            sub_data = play_resp.json() or {}
+            state = sub_data.get('subscriptionState', '')
+            if state not in ('SUBSCRIPTION_STATE_ACTIVE', 'SUBSCRIPTION_STATE_IN_GRACE_PERIOD'):
+                return {'success': False, 'error': f'Subscription is not active ({state or "unknown"})'}, 400
+
+            line_items = sub_data.get('lineItems') or []
+            matched_product = any(item.get('productId') == product_id for item in line_items) if line_items else True
+            if not matched_product:
+                return {'success': False, 'error': 'Verified product does not match requested plan'}, 400
+
+            plan = db.session.get(SubscriptionPlan, plan_id)
+            payment = Payment(
+                payment_uid=f"pay_{secrets.token_hex(10)}",
+                user_id=user.id,
+                plan_id=plan_id,
+                amount_cents=(plan.price_usd * 100) if plan else (600 if plan_id == 'pro' else 1900),
+                currency='USD',
+                status='verified',
+                provider='google_play',
+                provider_order_id=order_id or sub_data.get('latestOrderId') or product_id,
+                provider_payment_id=purchase_token,
+                invoice_number=f"INV-{secrets.token_hex(4).upper()}",
+            )
+            db.session.add(payment)
+            sub = SubscriptionService.activate_paid_plan(user, plan_id, 'google_play', purchase_token)
+            payment.subscription_id = sub.subscription_id
+            db.session.commit()
+
+            log_audit('GOOGLE_PLAY_VERIFIED', user_id=user.id, actor_email=user.email,
+                      resource_type='payment', resource_id=payment.payment_uid,
+                      details={'product_id': product_id, 'plan_id': plan_id})
+            return {
+                'success': True,
+                'redirect_url': '/dashboard',
+                'entitlements': EntitlementService.resolve_user_entitlements(user),
+            }, 200
+        except Exception as e:
+            db.session.rollback()
+            return {'success': False, 'error': f'Google Play verification failed: {str(e)}'}, 502
+
+    @staticmethod
     def handle_stripe_webhook(raw_body: bytes, sig_header: str) -> tuple[dict, int]:
         webhook_secret = current_app.config.get('STRIPE_WEBHOOK_SECRET')
         if not webhook_secret:
@@ -301,3 +450,111 @@ class PaymentService:
 
         db.session.commit()
         return {'success': True}, 200
+
+    @staticmethod
+    def verify_google_play_purchase(user: User, product_id: str, purchase_token: str, order_id: str = '') -> tuple[dict, int]:
+        """Verify Google Play Billing Library 8 subscription purchase token server-side via AndroidPublisher API."""
+        product_id = (product_id or '').strip()
+        purchase_token = (purchase_token or '').strip()
+        order_id = (order_id or '').strip()
+
+        plan_id = GOOGLE_PLAY_PRODUCTS.get(product_id)
+        if not plan_id:
+            return {'success': False, 'error': 'Invalid Google Play subscription product ID'}, 400
+        if not purchase_token or len(purchase_token) < 12:
+            return {'success': False, 'error': 'Valid Google Play purchase token is required'}, 400
+
+        existing_payment = Payment.query.filter_by(provider='google_play', provider_payment_id=purchase_token).first()
+        if existing_payment:
+            if existing_payment.user_id != user.id:
+                return {'success': False, 'error': 'Purchase token is already linked to another account'}, 403
+            if existing_payment.status == 'verified':
+                return {
+                    'success': True,
+                    'duplicate': True,
+                    'redirect_url': '/dashboard',
+                    'entitlements': EntitlementService.resolve_user_entitlements(user),
+                }, 200
+
+        sa_info = _load_play_service_account()
+        if not sa_info or not sa_info.get('private_key') or not sa_info.get('client_email'):
+            return {
+                'success': False,
+                'error': 'Google Play Developer verification credentials are not configured on the server.',
+                'code': 'PLAY_BILLING_NOT_CONFIGURED',
+                'missing_env': ['GOOGLE_PLAY_SERVICE_ACCOUNT_JSON'],
+            }, 503
+
+        package_name = (os.getenv('GOOGLE_PLAY_PACKAGE_NAME') or 'com.istaron.rupeesfinance').strip()
+        try:
+            now_ts = int(time.time())
+            header = _b64url(json.dumps({'alg': 'RS256', 'typ': 'JWT'}).encode('utf-8'))
+            claims = _b64url(json.dumps({
+                'iss': sa_info['client_email'],
+                'scope': 'https://www.googleapis.com/auth/androidpublisher',
+                'aud': 'https://oauth2.googleapis.com/token',
+                'iat': now_ts,
+                'exp': now_ts + 3600,
+            }).encode('utf-8'))
+            signing_input = f'{header}.{claims}'.encode('ascii')
+            private_key = serialization.load_pem_private_key(sa_info['private_key'].encode('utf-8'), password=None)
+            sig = private_key.sign(signing_input, padding.PKCS1v15(), hashes.SHA256())
+            assertion = f'{header}.{claims}.{_b64url(sig)}'
+
+            token_resp = httpx.post(
+                'https://oauth2.googleapis.com/token',
+                data={'grant_type': 'urn:ietf:params:oauth:grant-type:jwt-bearer', 'assertion': assertion},
+                timeout=15.0,
+            )
+            access_token = (token_resp.json() or {}).get('access_token')
+            if token_resp.status_code >= 400 or not access_token:
+                return {'success': False, 'error': 'Unable to authenticate with Google Play Developer API'}, 502
+
+            play_url = f'https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{package_name}/purchases/subscriptionsv2/tokens/{purchase_token}'
+            play_resp = httpx.get(
+                play_url,
+                headers={'Authorization': f'Bearer {access_token}'},
+                timeout=15.0,
+            )
+            if play_resp.status_code >= 400:
+                return {'success': False, 'error': 'Google Play purchase verification rejected'}, 400
+
+            sub_data = play_resp.json() or {}
+            state = sub_data.get('subscriptionState', '')
+            if state not in ('SUBSCRIPTION_STATE_ACTIVE', 'SUBSCRIPTION_STATE_IN_GRACE_PERIOD'):
+                return {'success': False, 'error': f'Subscription is not active ({state or "unknown"})'}, 400
+
+            line_items = sub_data.get('lineItems') or []
+            matched_product = any(item.get('productId') == product_id for item in line_items) if line_items else True
+            if not matched_product:
+                return {'success': False, 'error': 'Verified product does not match requested plan'}, 400
+
+            plan = db.session.get(SubscriptionPlan, plan_id)
+            payment = Payment(
+                payment_uid=f"pay_{secrets.token_hex(10)}",
+                user_id=user.id,
+                plan_id=plan_id,
+                amount_cents=(plan.price_usd * 100) if plan else (600 if plan_id == 'pro' else 1900),
+                currency='USD',
+                status='verified',
+                provider='google_play',
+                provider_order_id=order_id or sub_data.get('latestOrderId') or product_id,
+                provider_payment_id=purchase_token,
+                invoice_number=f"INV-{secrets.token_hex(4).upper()}",
+            )
+            db.session.add(payment)
+            sub = SubscriptionService.activate_paid_plan(user, plan_id, 'google_play', purchase_token)
+            payment.subscription_id = sub.subscription_id
+            db.session.commit()
+
+            log_audit('GOOGLE_PLAY_VERIFIED', user_id=user.id, actor_email=user.email,
+                      resource_type='payment', resource_id=payment.payment_uid,
+                      details={'product_id': product_id, 'plan_id': plan_id})
+            return {
+                'success': True,
+                'redirect_url': '/dashboard',
+                'entitlements': EntitlementService.resolve_user_entitlements(user),
+            }, 200
+        except Exception as e:
+            db.session.rollback()
+            return {'success': False, 'error': f'Google Play verification failed: {str(e)}'}, 502

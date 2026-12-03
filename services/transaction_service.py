@@ -57,6 +57,12 @@ class TransactionService:
             date_str = str(data.get('date') or datetime.now().strftime('%Y-%m-%d')).strip()
             parsed_date = datetime.strptime(date_str[:10], '%Y-%m-%d')
 
+            client_request_id = str(data.get('client_request_id') or '').strip()[:64] or None
+            if client_request_id:
+                existing = Transaction.query.filter_by(user_id=user.id, client_request_id=client_request_id).first()
+                if existing:
+                    return {'success': True, 'transaction': _tx_to_dict(existing), 'deduplicated': True}
+
             gst_amount = None
             gst_rate = None
             if tx_type == 'expense':
@@ -78,6 +84,7 @@ class TransactionService:
                 gst_amount=gst_amount,
                 gst_rate=gst_rate,
                 source=source,
+                client_request_id=client_request_id,
             )
             db.session.add(tx)
             db.session.commit()

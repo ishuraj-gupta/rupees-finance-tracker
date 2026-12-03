@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+
+{% block title %}Privacy Policy — Rupees Finance Tracker{% endblock %}
+{% block meta_description %}Privacy Policy explaining how Rupees Finance Tracker collects, protects, and deletes personal financial data across web and Android.{% endblock %}
+{% block canonical %}<link rel="canonical" href="{{ site_base_url }}/privacy-policy">{% endblock %}
+
+{% block content %}
+<header class="public-topbar">
+    <div class="public-topbar-inner">
+        <a href="/" class="brand-link">
+            <img src="{{ url_for('static', filename='img/logo-light.svg') }}" alt="Rupees Finance Tracker" height="36">
+        </a>
+        <nav class="public-nav">
+            <a href="/" class="btn btn-secondary btn-sm">Back to App</a>
+        </nav>
+    </div>
+</header>
+
+<main class="container" style="max-width: 860px;">
+    <article class="card">
+        <h1 class="page-title" style="margin-bottom: 6px;">Privacy Policy — Rupees Finance Tracker</h1>
+        <p class="muted-note" style="margin-bottom: 20px;">Effective Date: December 3, 2026 · Package ID: com.istaron.rupeesfinance</p>
+
+        <section style="margin-bottom: 18px;">
+            <h2 class="card-title" style="margin-bottom: 6px;">1. Information We Collect</h2>
+            <p class="page-subtitle">When you create an account, we store your username, email address, securely hashed password (bcrypt), financial goals, and transactions/budgets you explicitly enter in Indian Rupees (INR). On Android, optional biometric unlock uses Android's hardware Keystore (`BiometricPrompt`) strictly on-device; biometric templates never leave your phone.</p>
+        </section>
+
+        <section style="margin-bottom: 18px;">
+            <h2 class="card-title" style="margin-bottom: 6px;">2. Sensitive Credentials Never Collected or Stored</h2>
+            <p class="page-subtitle">Rupees Finance Tracker never asks for, collects, or stores banking passwords, ATM PINs, UPI PINs, card CVVs, or one-time passwords (OTPs). For Premium automated tracking, you manage authorized RBI Account Aggregator handles explicitly and can revoke consent anytime.</p>
+        </section>
+
+        <section style="margin-bottom: 18px;">
+            <h2 class="card-title" style="margin-bottom: 6px;">3. Subscription Billing &amp; Verification</h2>
+            <p class="page-subtitle">Paid plans ($6/month Pro AI Planner and $19/month Premium Automation) on Google Play are processed via Google Play Billing and verified server-side via Google Play Developer APIs before unlocking features. Web checkout uses Razorpay or Stripe.</p>
+        </section>
+
+        <section style="margin-bottom: 18px;">
+            <h2 class="card-title" style="margin-bottom: 6px;">4. Account &amp; Data Deletion</h2>
+            <p class="page-subtitle">You can permanently delete your account and associated financial records at any time from <strong>Settings &rarr; Delete Account</strong> inside the app or via our <a href="/account-deletion">Account Deletion Request page</a>. If you hold an active Google Play or external recurring subscription, please cancel auto-renewal in Google Play Subscriptions to stop future charges.</p>
+        </section>
+
+        <section>
+            <h2 class="card-title" style="margin-bottom: 6px;">5. Contact</h2>
+            <p class="page-subtitle">For privacy inquiries or data deletion assistance, contact <a href="mailto:ishurajgupta618@gmail.com">ishurajgupta618@gmail.com</a>.</p>
+        </section>
+    </article>
+</main>
+{% include "partials/footer.html" %}
+{% endblock %}

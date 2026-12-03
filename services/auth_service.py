@@ -13,7 +13,18 @@ from core.security import (
     verify_password,
 )
 from db.database import db
-from db.models import PasswordResetToken, Role, User, UserSubscription
+from db.models import (
+    AIBudgetPlan,
+    AuditLog,
+    Budget,
+    FinancialAccount,
+    PasswordResetToken,
+    Payment,
+    Role,
+    Transaction,
+    User,
+    UserSubscription,
+)
 from services.entitlement_service import EntitlementService, get_configured_admin_emails
 
 USERNAME_PATTERN = re.compile(r'^[A-Za-z0-9_.-]{2,32}$')
@@ -261,3 +272,30 @@ class AuthService:
         db.session.commit()
         log_audit('PASSWORD_CHANGED', user_id=user.id, actor_email=user.email, resource_type='auth')
         return {'success': True, 'message': 'Password updated successfully'}
+
+    def delete_account(self, user: User, password: str) -> dict:
+        """Permanently delete a user account and associated financial records (Google Play compliant)."""
+        if EntitlementService.is_admin_user(user):
+            return {'success': False, 'error': 'Primary administrator account cannot be self-deleted.'}
+        if not verify_password(user.password_hash, password or ''):
+            return {'success': False, 'error': 'Incorrect password confirmation.'}
+
+        uid = user.id
+        pub_id = user.public_id
+        try:
+            PasswordResetToken.query.filter_by(user_id=uid).delete()
+            AIBudgetPlan.query.filter_by(user_id=uid).delete()
+            Budget.query.filter_by(user_id=uid).delete()
+            Transaction.query.filter_by(user_id=uid).delete()
+            FinancialAccount.query.filter_by(user_id=uid).delete()
+            Payment.query.filter_by(user_id=uid).delete()
+            UserSubscription.query.filter_by(user_id=uid).delete()
+            AuditLog.query.filter_by(user_id=uid).delete()
+            db.session.delete(user)
+            db.session.commit()
+            log_audit('ACCOUNT_DELETED', resource_type='user', resource_id=pub_id)
+            session.clear()
+            return {'success': True, 'message': 'Your account and associated personal financial data have been permanently deleted.'}
+        except Exception as e:
+            db.session.rollback()
+            return {'success': False, 'error': f'Unable to delete account: {str(e)}'}

@@ -44,7 +44,13 @@ def test_robots_txt_and_sitemap_xml(tmp_path):
 
     sitemap = c.get('/sitemap.xml').get_data(as_text=True)
     assert '<loc>https://rupees.example.in/</loc>' in sitemap
+    assert '<loc>https://rupees.example.in/privacy-policy</loc>' in sitemap
+    assert '<loc>https://rupees.example.in/account-deletion</loc>' in sitemap
     assert '<loc>https://rupees.example.in/pricing</loc>' not in sitemap
+
+    assert c.get('/privacy-policy').status_code == 200
+    assert c.get('/account-deletion').status_code == 200
+    assert c.get('/.well-known/assetlinks.json').status_code == 200
 
     health = c.get('/health')
     assert health.status_code == 200
