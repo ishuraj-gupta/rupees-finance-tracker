@@ -35,7 +35,7 @@
 </script>
 {% endif %}
 {% endblock %}
-{% block body_class %}auth-page{% endblock %}
+{% block body_class %}auth-page{% if auth_tab == 'forgot' %} auth-page-reset{% endif %}{% endblock %}
 
 {% block content %}
 <header class="public-topbar">
@@ -44,8 +44,8 @@
             <img src="{{ url_for('static', filename='img/logo-light.svg') }}" alt="Rupees Finance Tracker" height="36">
         </a>
         <nav class="public-nav" aria-label="Authentication navigation">
-            <a href="/login" class="btn btn-secondary btn-sm">Sign in</a>
-            <a href="/register" class="btn btn-primary btn-sm">Create Account</a>
+            <a href="/login" class="btn btn-primary btn-sm" data-top-auth="login" onclick="return handleTopNavAuth(event, 'login')">Sign in</a>
+            <a href="/register" class="btn btn-secondary btn-sm" data-top-auth="register" onclick="return handleTopNavAuth(event, 'register')">Create Account</a>
         </nav>
     </div>
 </header>
@@ -217,9 +217,24 @@ function switchAuthTab(tabName) {
         btn.classList.toggle('active', isActive);
         btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
     });
+    document.querySelectorAll('[data-top-auth]').forEach(link => {
+        const isActive = link.dataset.topAuth === tabName;
+        link.classList.toggle('btn-primary', isActive);
+        link.classList.toggle('btn-secondary', !isActive);
+    });
     document.getElementById('loginTab').classList.toggle('active', tabName === 'login');
     document.getElementById('registerTab').classList.toggle('active', tabName === 'register');
     document.getElementById('forgotTab').classList.toggle('active', tabName === 'forgot');
+}
+
+function handleTopNavAuth(event, tabName) {
+    event.preventDefault();
+    switchAuthTab(tabName);
+    const card = document.getElementById('authCard');
+    if (card && typeof card.scrollIntoView === 'function') {
+        card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    return false;
 }
 
 function showAuthError(message) {

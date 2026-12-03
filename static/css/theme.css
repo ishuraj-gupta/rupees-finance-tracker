@@ -171,7 +171,13 @@ body.auth-page {
 .onboarding-actions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
 .two-col-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
+.auth-page .public-nav { display: none; }
+
 @media (max-width: 960px) {
+    .auth-page .public-nav { display: flex; }
+    .auth-page .segmented-tabs { display: none; }
+    .auth-page:not(.auth-page-reset) .inline-link-btn,
+    .auth-page:not(.auth-page-reset) #forgotTab { display: none !important; }
     .auth-layout { grid-template-columns: 1fr; padding: 28px 16px; }
     .auth-card-wrap { justify-self: stretch; max-width: 100%; }
     .mini-plans-grid { grid-template-columns: 1fr; }
