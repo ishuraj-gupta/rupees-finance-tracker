@@ -1,27 +1,18 @@
-"""Loan API endpoints"""
-from flask import Blueprint, request, jsonify
+"""Loan EMI & affordability API endpoints (Free & above)"""
+from flask import Blueprint, jsonify, request
+
+from core.security import csrf_protect
+from services.entitlement_service import require_feature
 from services.loan_service import LoanService
-from services.auth_service import AuthService
 
 loan_bp = Blueprint('loan', __name__)
 loan_service = LoanService()
-auth_service = AuthService()
-
-
-def require_auth():
-    """Check authentication"""
-    if not auth_service.is_authenticated():
-        return jsonify({'error': 'Not authenticated'}), 401
-    return None
 
 
 @loan_bp.route('/loan/calculate-emi', methods=['POST'])
+@require_feature('loan_emi_calculator', 'free')
+@csrf_protect
 def api_calculate_emi():
-    """Calculate loan EMI"""
-    auth_check = require_auth()
-    if auth_check:
-        return auth_check
-
     data = request.get_json(silent=True) or {}
     try:
         principal = float(data.get('principal', 0))
@@ -31,32 +22,23 @@ def api_calculate_emi():
         return jsonify({'success': False, 'error': 'Invalid loan input values'}), 400
 
     result = loan_service.calculate_emi(principal, annual_rate, tenure_years)
-    status = 200 if result.get('success') else 400
-    return jsonify(result), status
+    return jsonify(result), (200 if result.get('success') else 400)
 
 
 @loan_bp.route('/loan/compare', methods=['POST'])
+@require_feature('loan_emi_calculator', 'free')
+@csrf_protect
 def api_compare_loans():
-    """Compare multiple loan options"""
-    auth_check = require_auth()
-    if auth_check:
-        return auth_check
-
     data = request.get_json(silent=True) or {}
     loans = data.get('loans', [])
-
     result = loan_service.compare_loans(loans)
-    status = 200 if result.get('success') else 400
-    return jsonify(result), status
+    return jsonify(result), (200 if result.get('success') else 400)
 
 
 @loan_bp.route('/loan/affordability', methods=['POST'])
+@require_feature('loan_affordability', 'free')
+@csrf_protect
 def api_check_affordability():
-    """Check loan affordability based on income"""
-    auth_check = require_auth()
-    if auth_check:
-        return auth_check
-
     data = request.get_json(silent=True) or {}
     try:
         monthly_income = float(data.get('monthly_income', 0))
@@ -70,5 +52,4 @@ def api_check_affordability():
     result = loan_service.check_affordability(
         monthly_income, existing_emis, loan_amount, tenure_years, interest_rate
     )
-    status = 200 if result.get('success') else 400
-    return jsonify(result), status
+    return jsonify(result), (200 if result.get('success') else 400)

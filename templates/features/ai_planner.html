@@ -1,0 +1,87 @@
+<!-- Pro AI Budget Planner View -->
+<div id="ai-plannerView" class="saas-view">
+    <div class="page-header">
+        <div>
+            <h1 class="page-title">AI Budget Planner</h1>
+            <p class="page-subtitle">Daily, weekly, and monthly spending limits generated from your real data and savings goals</p>
+        </div>
+        <span class="plan-pill pro">Pro Feature · $6/month</span>
+    </div>
+
+    {% if not entitlements.features.ai_monthly_planner %}
+    <section class="card upgrade-gate-card">
+        <div class="upgrade-gate-icon"><i data-lucide="lock" class="icon-lg"></i></div>
+        <h2>Unlock AI Daily, Weekly &amp; Monthly Budgeting</h2>
+        <p>
+            Upgrade to <strong>Pro AI Planner ($6/month)</strong> for intelligent category allocations, daily spending allowances, overspending alerts, and planned-vs-actual utilization tracking.
+        </p>
+        <div class="upgrade-gate-actions">
+            <button type="button" class="btn btn-primary" onclick="showView('subscription')">Upgrade to Pro — $6/month</button>
+            <a href="/pricing" class="btn btn-secondary">Compare Plans</a>
+        </div>
+    </section>
+    {% else %}
+    <section class="card">
+        <div class="card-header">
+            <h2 class="card-title">Planning Inputs</h2>
+            <span class="muted-note">Loan &amp; EMI calculations stay in Calculators</span>
+        </div>
+
+        <form onsubmit="generateAIBudget(event)" class="form-grid ai-grid">
+            <div class="field-group">
+                <label for="aiPeriod">Period Focus</label>
+                <select id="aiPeriod">
+                    <option value="monthly">Monthly Budget</option>
+                    <option value="weekly">Weekly Targets</option>
+                    <option value="daily">Daily Allowance</option>
+                </select>
+            </div>
+            <div class="field-group">
+                <label for="aiMonthYear">Target Month</label>
+                <input type="month" id="aiMonthYear" required>
+            </div>
+            <div class="field-group">
+                <label for="aiIncome">Monthly Income (₹)</label>
+                <input type="number" id="aiIncome" placeholder="80000" min="1" required>
+            </div>
+            <div class="field-group">
+                <label for="aiFixed">Fixed Expenses (₹)</label>
+                <input type="number" id="aiFixed" placeholder="25000" min="0" value="0">
+            </div>
+            <div class="field-group">
+                <label for="aiVariable">Variable Expenses (₹)</label>
+                <input type="number" id="aiVariable" placeholder="15000" min="0" value="0">
+            </div>
+            <div class="field-group">
+                <label for="aiSavingsTarget">Savings Target (%)</label>
+                <input type="number" id="aiSavingsTarget" min="0" max="90" value="25" required>
+            </div>
+            <div class="field-group ai-goals-field">
+                <label for="aiGoals">Financial Goals</label>
+                <input type="text" id="aiGoals" placeholder="e.g. Build emergency fund and control dining out spend">
+            </div>
+            <div class="field-group btn-action-group">
+                <button type="submit" id="aiGenerateBtn" class="btn btn-primary">
+                    <i data-lucide="sparkles" class="icon-xs"></i>
+                    Generate AI Budget
+                </button>
+            </div>
+        </form>
+    </section>
+
+    <div id="aiBudgetResult"></div>
+
+    <section class="card" style="margin-top: 20px;">
+        <div class="card-header">
+            <h2 class="card-title">Saved AI Budget Plans</h2>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="loadAIBudgetHistory()">Refresh</button>
+        </div>
+        <div id="aiBudgetHistory">
+            <div class="skeleton-table">
+                <div class="skeleton skeleton-row"></div>
+                <div class="skeleton skeleton-row"></div>
+            </div>
+        </div>
+    </section>
+    {% endif %}
+</div>

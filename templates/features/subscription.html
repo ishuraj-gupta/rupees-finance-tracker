@@ -1,0 +1,68 @@
+<!-- Subscription & Billing View -->
+<div id="subscriptionView" class="saas-view">
+    <div class="page-header">
+        <div>
+            <h1 class="page-title">Subscription &amp; Billing</h1>
+            <p class="page-subtitle">Manage your monthly plan, payment method, and invoice history</p>
+        </div>
+    </div>
+
+    <section class="card" id="currentSubCard">
+        <div class="skeleton-table">
+            <div class="skeleton skeleton-row"></div>
+        </div>
+    </section>
+
+    <section class="pricing-grid" id="dashboardPlansGrid" style="margin-bottom: 20px;">
+        {% for plan in plans %}
+        <article class="card pricing-card {% if plan.id == 'pro' %}featured{% endif %}">
+            <div class="pricing-card-top">
+                <div class="plan-label-row">
+                    <h2>{{ plan.name | upper }}</h2>
+                </div>
+                <div class="plan-price tabular-nums">${{ plan.price_usd }}<span>/month</span></div>
+                <p class="plan-tagline">{{ plan.description }}</p>
+            </div>
+            <div class="pricing-cta">
+                {% if plan.id == 'free' %}
+                <button type="button" class="btn btn-secondary btn-full" onclick="activateFreePlan()">Get Started — Free</button>
+                {% elif plan.id == 'pro' %}
+                <button type="button" class="btn btn-primary btn-full" onclick="startCheckout('pro')">Upgrade to Pro — $6/month</button>
+                {% else %}
+                <button type="button" class="btn btn-navy btn-full" onclick="startCheckout('premium')">Get Premium — $19/month</button>
+                {% endif %}
+            </div>
+        </article>
+        {% endfor %}
+    </section>
+
+    <section class="card">
+        <div class="card-header">
+            <h2 class="card-title">Payment Gateway Selection</h2>
+        </div>
+        <div class="gateway-row">
+            <label class="gateway-option">
+                <input type="radio" name="billingProvider" value="razorpay" checked>
+                <span><strong>Razorpay (India)</strong> — UPI, Cards, NetBanking (INR)</span>
+            </label>
+            <label class="gateway-option">
+                <input type="radio" name="billingProvider" value="stripe">
+                <span><strong>Stripe (International)</strong> — Cards (USD)</span>
+            </label>
+        </div>
+        <div id="gatewayFeedback" style="margin-top: 12px;"></div>
+    </section>
+
+    <section class="card">
+        <div class="card-header">
+            <h2 class="card-title">Billing History &amp; Invoices</h2>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="loadBillingHistory()">Refresh</button>
+        </div>
+        <div id="billingHistoryContainer">
+            <div class="skeleton-table">
+                <div class="skeleton skeleton-row"></div>
+                <div class="skeleton skeleton-row"></div>
+            </div>
+        </div>
+    </section>
+</div>

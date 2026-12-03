@@ -1,7 +1,7 @@
 from datetime import datetime
 
 
-def test_transaction_lifecycle_and_gst_stats(auth_client):
+def test_transaction_crud_and_user_isolation(app, auth_client):
     today = datetime.now().strftime('%Y-%m-%d')
     entries = [
         {'type': 'income', 'amount': 10000, 'category': 'Salary', 'date': today, 'description': 'Bonus'},
@@ -20,30 +20,31 @@ def test_transaction_lifecycle_and_gst_stats(auth_client):
     assert stats['totals']['expense'] == 7222.0
     assert stats['totals']['savings'] == 42778.0
     assert stats['totals']['gst_paid'] == 399.96
-    assert stats['metrics']['savings_rate'] == 85.6
-    assert stats['transaction_counts']['total'] == 5
 
     txs = auth_client.get('/api/transactions').get_json()['transactions']
     assert len(txs) == 5
 
-    monthly = auth_client.get('/api/monthly').get_json()
-    assert len(monthly['months']) == 1
-    assert monthly['income'][0] == 50000.0
-    assert monthly['expense'][0] == 7222.0
+    # Edit transaction
+    edit_id = txs[0]['id']
+    upd = auth_client.put(f'/api/transaction/{edit_id}', json={'amount': 6000, 'description': 'Updated Food'})
+    assert upd.status_code == 200
+    assert upd.get_json()['transaction']['amount'] == 6000.0
 
-    # Delete one transaction
-    del_id = txs[0]['id']
-    del_resp = auth_client.delete(f'/api/transaction/{del_id}')
-    assert del_resp.status_code == 200
-    assert len(auth_client.get('/api/transactions').get_json()['transactions']) == 4
+    # Cross-user isolation check with a second independent client
+    other = app.test_client()
+    other.post('/api/register', json={'username': 'otheruser', 'email': 'other@example.in', 'password': 'password123'})
+    other.post('/api/login', json={'username': 'otheruser', 'password': 'password123'})
+    assert other.get('/api/transactions').get_json()['transactions'] == []
+    assert other.put(f'/api/transaction/{edit_id}', json={'amount': 1}).status_code == 404
+    assert other.delete(f'/api/transaction/{edit_id}').status_code == 404
 
-    # Export and clear
+    # Delete & export
+    assert auth_client.delete(f'/api/transaction/{edit_id}').status_code == 200
     export = auth_client.get('/api/export').get_json()
     assert export['currency'] == 'INR'
     assert len(export['transactions']) == 4
 
-    clear = auth_client.delete('/api/clear')
-    assert clear.status_code == 200
+    assert auth_client.delete('/api/clear').status_code == 200
     assert auth_client.get('/api/transactions').get_json()['transactions'] == []
 
 

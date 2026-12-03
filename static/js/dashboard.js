@@ -1,9 +1,84 @@
-// Dashboard state
+// Centralized SaaS Dashboard State, Request Deduplication, CSRF & Retry
 let charts = {};
 let allTransactions = [];
 let currentUser = {};
 let currentFilter = 'all';
+let activeView = 'overview';
 let notificationTimer = null;
+
+const inFlightGets = new Map();
+const responseCache = new Map();
+const CACHE_TTL_MS = 10000;
+
+const VIEW_TITLES = {
+    overview: 'Overview',
+    transactions: 'Transactions Ledger',
+    analytics: 'Financial Analytics',
+    budgets: 'Monthly Budget Planner',
+    'ai-planner': 'AI Budget Planner',
+    reports: 'Financial Reports',
+    calculators: 'Loan Calculators',
+    currency: 'Currency Converter',
+    automation: 'Automated Tracking',
+    subscription: 'Subscription & Billing',
+    settings: 'Account Settings',
+    admin: 'Administrator Console',
+};
+
+function getCsrfToken() {
+    if (currentUser && currentUser.csrf_token) return currentUser.csrf_token;
+    return document.querySelector('meta[name="csrf-token"]')?.content || '';
+}
+
+async function apiFetch(url, options = {}) {
+    const method = (options.method || 'GET').toUpperCase();
+    const headers = new Headers(options.headers || {});
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+        headers.set('X-CSRF-Token', getCsrfToken());
+        if (!headers.has('Content-Type') && options.body && typeof options.body === 'string') {
+            headers.set('Content-Type', 'application/json');
+        }
+    }
+
+    if (method === 'GET' && !options.skipDedupe) {
+        if (inFlightGets.has(url)) {
+            return inFlightGets.get(url);
+        }
+    }
+
+    const exec = async (attempt = 0) => {
+        try {
+            const res = await fetch(url, { ...options, method, headers, credentials: 'same-origin' });
+            if (res.status === 401 && !options.allowUnauthorized) {
+                window.location.href = '/login';
+                throw new Error('unauthorized');
+            }
+            if (method === 'GET' && res.status >= 500 && attempt < 1) {
+                await new Promise(r => setTimeout(r, 350));
+                return exec(attempt + 1);
+            }
+            const data = await res.json().catch(() => ({}));
+            if (method === 'GET' && res.ok) {
+                responseCache.set(url, { ts: Date.now(), data });
+            }
+            return { ok: res.ok, status: res.status, data };
+        } catch (err) {
+            if (method === 'GET' && err.message !== 'unauthorized' && attempt < 1) {
+                await new Promise(r => setTimeout(r, 350));
+                return exec(attempt + 1);
+            }
+            throw err;
+        } finally {
+            if (method === 'GET') inFlightGets.delete(url);
+        }
+    };
+
+    const promise = exec(0);
+    if (method === 'GET' && !options.skipDedupe) {
+        inFlightGets.set(url, promise);
+    }
+    return promise;
+}
 
 function escapeHtml(text) {
     const div = document.createElement('div');
@@ -15,22 +90,15 @@ function formatRupees(amount) {
     const num = Number(amount) || 0;
     const abs = Math.abs(num);
     const sign = num < 0 ? '-' : '';
-    if (abs >= 10000000) {
-        return sign + '₹' + (abs / 10000000).toFixed(2) + ' Cr';
-    } else if (abs >= 100000) {
-        return sign + '₹' + (abs / 100000).toFixed(2) + ' L';
-    } else if (abs >= 1000) {
-        return sign + '₹' + abs.toLocaleString('en-IN', { maximumFractionDigits: 2 });
-    }
+    if (abs >= 10000000) return sign + '₹' + (abs / 10000000).toFixed(2) + ' Cr';
+    if (abs >= 100000) return sign + '₹' + (abs / 100000).toFixed(2) + ' L';
+    if (abs >= 1000) return sign + '₹' + abs.toLocaleString('en-IN', { maximumFractionDigits: 2 });
     return sign + '₹' + abs.toFixed(2);
 }
 
 function getLocalTodayISO() {
     const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, '0');
-    const d = String(now.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
 
 function formatLocalDateLabel(dateStr) {
@@ -41,25 +109,35 @@ function formatLocalDateLabel(dateStr) {
     return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' });
 }
 
+function refreshIcons() {
+    if (window.lucide) window.lucide.createIcons();
+}
+
+function toggleMobileSidebar(open) {
+    const sb = document.getElementById('saasSidebar');
+    const bd = document.getElementById('sidebarBackdrop');
+    if (sb) sb.classList.toggle('open', open);
+    if (bd) bd.classList.toggle('open', open);
+}
+
 async function init() {
     const dateInput = document.getElementById('date');
-    if (dateInput && !dateInput.value) {
-        dateInput.value = getLocalTodayISO();
-    }
+    if (dateInput && !dateInput.value) dateInput.value = getLocalTodayISO();
 
     const budgetMonthInput = document.getElementById('budgetMonth');
-    if (budgetMonthInput && !budgetMonthInput.value) {
-        budgetMonthInput.value = getLocalTodayISO().slice(0, 7);
-    }
+    if (budgetMonthInput && !budgetMonthInput.value) budgetMonthInput.value = getLocalTodayISO().slice(0, 7);
+
+    const aiMonthInput = document.getElementById('aiMonthYear');
+    if (aiMonthInput && !aiMonthInput.value) aiMonthInput.value = getLocalTodayISO().slice(0, 7);
 
     await checkAuth();
     updateCategories();
-    await loadAllData();
-    if (typeof loadExchangeRates === 'function') {
-        loadExchangeRates();
-    }
 
-    setInterval(loadAllData, 30000);
+    const hashView = (window.location.hash || '').replace('#', '').trim();
+    const startView = hashView && VIEW_TITLES[hashView] ? hashView : (typeof INITIAL_VIEW !== 'undefined' ? INITIAL_VIEW : 'overview');
+    showView(startView, true);
+
+    await loadAllData();
 
     if (typeof Chart !== 'undefined') {
         Chart.defaults.font.family = "'Inter', -apple-system, BlinkMacSystemFont, sans-serif";
@@ -72,56 +150,110 @@ async function init() {
             return label + formatRupees(value);
         };
     }
+    refreshIcons();
 }
 
 async function checkAuth() {
     try {
-        const response = await fetch('/api/user');
-        if (response.status === 401) {
+        const res = await apiFetch('/api/auth/me', { skipDedupe: true });
+        if (!res.ok) {
             window.location.href = '/login';
             return;
         }
-        const userData = await response.json();
+        const userData = res.data;
         currentUser = userData;
+        if (userData.entitlements) currentEntitlements = userData.entitlements;
+
+        const metaTag = document.querySelector('meta[name="csrf-token"]');
+        if (metaTag && userData.csrf_token) metaTag.content = userData.csrf_token;
+
         document.getElementById('userName').textContent = userData.username;
         document.getElementById('userEmail').textContent = userData.email || '';
         document.getElementById('userAvatar').textContent = (userData.username || 'U').charAt(0).toUpperCase();
+
+        // Populate settings inputs if present
+        const su = document.getElementById('settingsUsername');
+        const se = document.getElementById('settingsEmail');
+        const si = document.getElementById('settingsIncome');
+        const sg = document.getElementById('settingsGoal');
+        if (su) su.value = userData.username || '';
+        if (se) se.value = userData.email || '';
+        if (si && userData.default_monthly_income != null) si.value = userData.default_monthly_income;
+        if (sg) sg.value = userData.financial_goal || '';
+
+        const aiInc = document.getElementById('aiIncome');
+        if (aiInc && !aiInc.value && userData.default_monthly_income) {
+            aiInc.value = userData.default_monthly_income;
+        }
     } catch (error) {
-        window.location.href = '/login';
+        if (error.message !== 'unauthorized') window.location.href = '/login';
     }
 }
 
 async function logout() {
     try {
-        await fetch('/api/logout', { method: 'POST' });
+        await apiFetch('/api/logout', { method: 'POST', allowUnauthorized: true });
+    } finally {
         window.location.href = '/login';
-    } catch (error) {
-        showNotification('Unable to sign out right now.', 'error');
     }
 }
 
-function showFeature(featureName) {
-    document.querySelectorAll('.feature-content').forEach(section => {
-        section.classList.remove('active');
-    });
-    document.querySelectorAll('.nav-tab').forEach(tab => {
-        const isActive = tab.dataset.feature === featureName;
-        tab.classList.toggle('active', isActive);
-        tab.setAttribute('aria-selected', isActive ? 'true' : 'false');
+function showView(viewName, skipHash = false) {
+    if (!document.getElementById(viewName + 'View')) viewName = 'overview';
+    activeView = viewName;
+
+    document.querySelectorAll('.saas-view').forEach(v => v.classList.remove('active'));
+    document.querySelectorAll('.side-nav-item').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.view === viewName);
     });
 
-    const target = document.getElementById(featureName + 'Feature');
-    if (target) {
-        target.classList.add('active');
+    const target = document.getElementById(viewName + 'View');
+    if (target) target.classList.add('active');
+
+    const titleEl = document.getElementById('topbarViewTitle');
+    if (titleEl) titleEl.textContent = VIEW_TITLES[viewName] || 'Overview';
+
+    if (!skipHash && window.location.hash !== '#' + viewName) {
+        history.replaceState(null, '', '#' + viewName);
     }
 
-    if (featureName === 'currency' && typeof loadExchangeRates === 'function') {
-        loadExchangeRates();
-    } else if (featureName === 'budget' && typeof loadBudgetProgress === 'function') {
-        loadBudgetProgress();
-    } else if (featureName === 'main') {
+    toggleMobileSidebar(false);
+
+    if (viewName === 'overview') {
         if (charts.monthly) charts.monthly.resize();
         if (charts.category) charts.category.resize();
+    } else if (viewName === 'transactions') {
+        renderFullTransactions();
+    } else if (viewName === 'analytics' && typeof loadAnalyticsView === 'function') {
+        loadAnalyticsView();
+    } else if (viewName === 'currency' && typeof loadExchangeRates === 'function') {
+        loadExchangeRates();
+    } else if (viewName === 'budgets' && typeof loadBudgetProgress === 'function') {
+        loadBudgetProgress();
+    } else if (viewName === 'ai-planner' && typeof loadAIBudgetHistory === 'function') {
+        loadAIBudgetHistory();
+    } else if (viewName === 'reports' && typeof loadReportsView === 'function') {
+        loadReportsView();
+    } else if (viewName === 'automation' && typeof loadAutomationOverview === 'function') {
+        loadAutomationOverview();
+    } else if (viewName === 'subscription' && typeof loadSubscriptionView === 'function') {
+        loadSubscriptionView();
+    } else if (viewName === 'admin' && typeof loadAdminDashboard === 'function') {
+        loadAdminDashboard();
+    }
+    refreshIcons();
+}
+
+async function refreshActiveView() {
+    const btn = document.getElementById('refreshBtn');
+    if (btn) btn.disabled = true;
+    try {
+        await checkAuth();
+        await loadAllData();
+        showView(activeView, true);
+        showNotification('Workspace refreshed.');
+    } finally {
+        if (btn) btn.disabled = false;
     }
 }
 
@@ -130,29 +262,19 @@ function updateCategories() {
     const categorySelect = document.getElementById('category');
     categorySelect.innerHTML = '';
     (categories[type] || []).forEach(cat => {
-        const option = document.createElement('option');
-        option.value = cat;
-        option.textContent = cat;
-        categorySelect.appendChild(option);
+        const opt = document.createElement('option');
+        opt.value = cat;
+        opt.textContent = cat;
+        categorySelect.appendChild(opt);
     });
 }
 
-function showNotification(message, type = 'success', duration = 3000) {
+function showNotification(message, type = 'success', duration = 3200) {
     const notification = document.getElementById('notification');
     const text = document.getElementById('notification-text');
     if (!notification || !text) return;
-
     text.textContent = message;
     notification.className = `notification ${type} show`;
-    const icon = notification.querySelector('i');
-    if (icon) {
-        icon.className = type === 'success'
-            ? 'fas fa-check-circle'
-            : type === 'error'
-                ? 'fas fa-exclamation-circle'
-                : 'fas fa-info-circle';
-    }
-
     if (notificationTimer) clearTimeout(notificationTimer);
     notificationTimer = setTimeout(() => notification.classList.remove('show'), duration);
 }
@@ -175,62 +297,111 @@ async function addTransaction() {
         return;
     }
 
+    const btn = document.getElementById('addTxBtn');
+    if (btn) btn.disabled = true;
     try {
-        const response = await fetch('/api/transaction', {
+        const { ok, data } = await apiFetch('/api/transaction', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ type, amount, category, date, description })
         });
-        const data = await response.json();
-        if (response.ok && data.success) {
+        if (ok && data.success) {
             amountInput.value = '';
             document.getElementById('description').value = '';
-            showNotification(`Added ${type} of ₹${amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.`);
+            showNotification(`Added ${type} of ₹${amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}.`);
             await loadAllData();
         } else {
             showNotification(data.error || 'Could not save transaction.', 'error');
         }
-    } catch (error) {
-        showNotification('Network error. Please try again.', 'error');
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+function openEditModal(id) {
+    const tx = allTransactions.find(t => Number(t.id) === Number(id));
+    if (!tx) return;
+    document.getElementById('editTxId').value = tx.id;
+    document.getElementById('editTxType').value = tx.type;
+    populateEditCategories(tx.category);
+    document.getElementById('editTxAmount').value = tx.amount;
+    document.getElementById('editTxDate').value = tx.date;
+    document.getElementById('editTxDesc').value = tx.description || '';
+    document.getElementById('editTxModal').classList.add('open');
+}
+
+function populateEditCategories(selectedCategory = null) {
+    const type = document.getElementById('editTxType').value;
+    const sel = document.getElementById('editTxCategory');
+    sel.innerHTML = '';
+    (categories[type] || []).forEach(cat => {
+        const opt = document.createElement('option');
+        opt.value = cat;
+        opt.textContent = cat;
+        if (selectedCategory && cat === selectedCategory) opt.selected = true;
+        sel.appendChild(opt);
+    });
+}
+
+function closeEditModal() {
+    document.getElementById('editTxModal').classList.remove('open');
+}
+
+async function saveTransactionEdit(event) {
+    event.preventDefault();
+    const id = document.getElementById('editTxId').value;
+    const btn = document.getElementById('saveEditTxBtn');
+    btn.disabled = true;
+    try {
+        const payload = {
+            type: document.getElementById('editTxType').value,
+            amount: parseFloat(document.getElementById('editTxAmount').value),
+            category: document.getElementById('editTxCategory').value,
+            date: document.getElementById('editTxDate').value,
+            description: document.getElementById('editTxDesc').value.trim(),
+        };
+        const { ok, data } = await apiFetch(`/api/transaction/${id}`, {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+        });
+        if (ok && data.success) {
+            closeEditModal();
+            showNotification('Transaction updated.');
+            await loadAllData();
+        } else {
+            showNotification(data.error || 'Update failed.', 'error');
+        }
+    } finally {
+        btn.disabled = false;
     }
 }
 
 async function deleteTransaction(id) {
     if (!confirm('Delete this transaction?')) return;
-    try {
-        const response = await fetch(`/api/transaction/${id}`, { method: 'DELETE' });
-        const data = await response.json();
-        if (response.ok && data.success) {
-            showNotification('Transaction deleted.');
-            await loadAllData();
-        } else {
-            showNotification(data.error || 'Could not delete transaction.', 'error');
-        }
-    } catch (error) {
-        showNotification('Error deleting transaction.', 'error');
+    const { ok, data } = await apiFetch(`/api/transaction/${id}`, { method: 'DELETE' });
+    if (ok && data.success) {
+        showNotification('Transaction deleted.');
+        await loadAllData();
+    } else {
+        showNotification(data.error || 'Could not delete transaction.', 'error');
     }
 }
 
 async function loadAllData() {
     try {
-        const [transactionsRes, statsRes, monthlyRes] = await Promise.all([
-            fetch('/api/transactions').then(r => {
-                if (r.status === 401) throw new Error('unauthorized');
-                return r.json();
-            }),
-            fetch('/api/stats').then(r => r.json()),
-            fetch('/api/monthly').then(r => r.json())
+        const [txRes, statsRes, monthlyRes] = await Promise.all([
+            apiFetch('/api/transactions'),
+            apiFetch('/api/stats'),
+            apiFetch('/api/monthly'),
         ]);
-        allTransactions = transactionsRes.transactions || [];
-        updateStats(statsRes);
-        updateCharts(statsRes, monthlyRes);
+        allTransactions = txRes.data.transactions || [];
+        updateStats(statsRes.data);
+        updateCharts(statsRes.data, monthlyRes.data);
         filterTransactions(currentFilter);
+        if (activeView === 'transactions') renderFullTransactions();
     } catch (error) {
-        if (error.message === 'unauthorized') {
-            window.location.href = '/login';
-            return;
+        if (error.message !== 'unauthorized') {
+            showNotification('Unable to load financial data.', 'error');
         }
-        showNotification('Unable to refresh dashboard data.', 'error');
     }
 }
 
@@ -247,9 +418,7 @@ function updateStats(stats) {
     const fyText = 'FY ' + (stats.financial_year.year || '');
     document.getElementById('fy-year').textContent = fyText;
     const headerFy = document.getElementById('headerFyBadge');
-    if (headerFy && stats.financial_year.year) {
-        headerFy.textContent = `${fyText} · INR`;
-    }
+    if (headerFy && stats.financial_year.year) headerFy.textContent = `${fyText} · INR`;
 
     document.getElementById('emergency-fund').textContent = Number(stats.metrics.emergency_fund_months).toFixed(1);
     document.getElementById('savings-ratio').textContent = Math.max(0, stats.metrics.savings_ratio * 100).toFixed(0) + '%';
@@ -262,108 +431,67 @@ function updateStats(stats) {
 
 function updateCharts(stats, monthlyData) {
     if (typeof Chart === 'undefined') return;
-    updateMonthlyChart(monthlyData);
-    updateCategoryChart(stats);
-}
-
-function updateMonthlyChart(monthlyData) {
-    const canvas = document.getElementById('monthlyChart');
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (charts.monthly) charts.monthly.destroy();
-
-    charts.monthly = new Chart(ctx, {
-        type: 'bar',
-        data: {
-            labels: monthlyData.months || [],
-            datasets: [
-                {
-                    label: 'Income',
-                    data: monthlyData.income || [],
-                    backgroundColor: '#059669',
-                    borderRadius: 4,
-                    barPercentage: 0.6
-                },
-                {
-                    label: 'Expenses',
-                    data: monthlyData.expense || [],
-                    backgroundColor: '#DC2626',
-                    borderRadius: 4,
-                    barPercentage: 0.6
-                }
-            ]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-                legend: { position: 'top', align: 'end', labels: { boxWidth: 10, padding: 14, usePointStyle: true } }
+    const mCanvas = document.getElementById('monthlyChart');
+    if (mCanvas) {
+        if (charts.monthly) charts.monthly.destroy();
+        charts.monthly = new Chart(mCanvas.getContext('2d'), {
+            type: 'bar',
+            data: {
+                labels: monthlyData.months || [],
+                datasets: [
+                    { label: 'Income', data: monthlyData.income || [], backgroundColor: '#1B9B0C', borderRadius: 4, barPercentage: 0.6 },
+                    { label: 'Expenses', data: monthlyData.expense || [], backgroundColor: '#CB1127', borderRadius: 4, barPercentage: 0.6 },
+                ],
             },
-            scales: {
-                x: { grid: { display: false }, border: { display: false } },
-                y: {
-                    beginAtZero: true,
-                    border: { display: false },
-                    grid: { color: '#F1F5F9' },
-                    ticks: { callback: value => formatRupees(value) }
-                }
-            }
-        }
-    });
-}
-
-function updateCategoryChart(stats) {
-    const canvas = document.getElementById('categoryChart');
-    const emptyOverlay = document.getElementById('categoryChartEmpty');
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (charts.category) charts.category.destroy();
-
-    const expenseCategories = (stats && stats.categories && stats.categories.expense) || {};
-    const labels = Object.keys(expenseCategories).slice(0, 8);
-    const data = labels.map(label => expenseCategories[label]);
-
-    if (emptyOverlay) {
-        emptyOverlay.style.display = labels.length === 0 ? 'flex' : 'none';
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { position: 'top', align: 'end', labels: { boxWidth: 10, padding: 14, usePointStyle: true } } },
+                scales: {
+                    x: { grid: { display: false }, border: { display: false } },
+                    y: { beginAtZero: true, border: { display: false }, grid: { color: '#F1F5F9' }, ticks: { callback: v => formatRupees(v) } },
+                },
+            },
+        });
     }
 
-    charts.category = new Chart(ctx, {
-        type: 'doughnut',
-        data: {
-            labels: labels,
-            datasets: [{
-                data: data,
-                backgroundColor: [
-                    '#1D4ED8', '#059669', '#D97706', '#0D9488',
-                    '#6366F1', '#64748B', '#DC2626', '#0284C7'
-                ],
-                borderWidth: 2,
-                borderColor: '#FFFFFF'
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-                legend: { position: 'right', labels: { boxWidth: 10, padding: 14, usePointStyle: true } }
+    const cCanvas = document.getElementById('categoryChart');
+    const emptyOverlay = document.getElementById('categoryChartEmpty');
+    if (cCanvas) {
+        if (charts.category) charts.category.destroy();
+        const expenseCategories = (stats && stats.categories && stats.categories.expense) || {};
+        const labels = Object.keys(expenseCategories).slice(0, 8);
+        const data = labels.map(l => expenseCategories[l]);
+        if (emptyOverlay) emptyOverlay.style.display = labels.length === 0 ? 'flex' : 'none';
+        charts.category = new Chart(cCanvas.getContext('2d'), {
+            type: 'doughnut',
+            data: {
+                labels,
+                datasets: [{
+                    data,
+                    backgroundColor: ['#000078', '#F49437', '#1B9B0C', '#CB1127', '#1D4ED8', '#0D9488', '#64748B', '#6366F1'],
+                    borderWidth: 2,
+                    borderColor: '#FFFFFF',
+                }],
             },
-            cutout: '64%'
-        }
-    });
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { position: 'right', labels: { boxWidth: 10, padding: 12, usePointStyle: true } } },
+                cutout: '64%',
+            },
+        });
+    }
 }
 
-function displayTransactions(transactions) {
-    const container = document.getElementById('transactions-container');
-    if (!container) return;
-
+function buildTransactionTableHtml(transactions) {
     if (!transactions || transactions.length === 0) {
-        container.innerHTML = `
+        return `
             <div class="empty-state">
-                <i class="fas fa-receipt" aria-hidden="true"></i>
+                <i data-lucide="receipt" class="icon-lg"></i>
                 <h3>No transactions recorded</h3>
-                <p>Add an income or expense entry above to populate your ledger.</p>
+                <p>Add an income or expense entry to populate your ledger.</p>
             </div>`;
-        return;
     }
 
     let rowsHtml = '';
@@ -372,10 +500,7 @@ function displayTransactions(transactions) {
         const safeDesc = escapeHtml(t.description || '—');
         const safeCategory = escapeHtml(t.category);
         const isIncome = t.type === 'income';
-        const formattedAmt = Number(t.amount || 0).toLocaleString('en-IN', {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2
-        });
+        const formattedAmt = Number(t.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
         rowsHtml += `
             <tr>
@@ -385,14 +510,17 @@ function displayTransactions(transactions) {
                 <td><span class="type-badge ${isIncome ? 'income' : 'expense'}">${isIncome ? 'Income' : 'Expense'}</span></td>
                 <td class="col-right amount-cell ${isIncome ? 'income' : 'expense'}">${isIncome ? '+' : '−'}₹${formattedAmt}</td>
                 <td class="col-actions">
-                    <button type="button" class="icon-delete-btn" onclick="deleteTransaction(${Number(t.id)})" title="Delete entry" aria-label="Delete transaction">
-                        <i class="fas fa-trash-alt" aria-hidden="true"></i>
+                    <button type="button" class="icon-edit-btn" onclick="openEditModal(${Number(t.id)})" title="Edit" aria-label="Edit transaction">
+                        <i data-lucide="pencil" class="icon-xs"></i>
+                    </button>
+                    <button type="button" class="icon-delete-btn" onclick="deleteTransaction(${Number(t.id)})" title="Delete" aria-label="Delete transaction">
+                        <i data-lucide="trash-2" class="icon-xs"></i>
                     </button>
                 </td>
             </tr>`;
     });
 
-    container.innerHTML = `
+    return `
         <div class="table-scroll">
             <table class="data-table">
                 <thead>
@@ -414,54 +542,59 @@ function filterTransactions(filter) {
     currentFilter = filter || 'all';
     let filtered = [...allTransactions];
     const currentMonthPrefix = getLocalTodayISO().slice(0, 7);
+    if (currentFilter === 'income') filtered = filtered.filter(t => t.type === 'income');
+    else if (currentFilter === 'expense') filtered = filtered.filter(t => t.type === 'expense');
+    else if (currentFilter === 'month') filtered = filtered.filter(t => (t.date || '').startsWith(currentMonthPrefix));
 
-    switch (currentFilter) {
-        case 'income':
-            filtered = filtered.filter(t => t.type === 'income');
-            break;
-        case 'expense':
-            filtered = filtered.filter(t => t.type === 'expense');
-            break;
-        case 'month':
-            filtered = filtered.filter(t => (t.date || '').startsWith(currentMonthPrefix));
-            break;
+    const container = document.getElementById('transactions-container');
+    if (container) {
+        container.innerHTML = buildTransactionTableHtml(filtered.slice(0, 15));
+        refreshIcons();
     }
+}
 
-    displayTransactions(filtered.slice(0, 20));
+function renderFullTransactions() {
+    const container = document.getElementById('fullTransactionsContainer');
+    if (!container) return;
+    const search = (document.getElementById('txSearchInput')?.value || '').trim().toLowerCase();
+    const typeFilter = document.getElementById('txTypeFilter')?.value || 'all';
+    let rows = [...allTransactions];
+    if (typeFilter !== 'all') rows = rows.filter(t => t.type === typeFilter);
+    if (search) {
+        rows = rows.filter(t =>
+            (t.description || '').toLowerCase().includes(search) ||
+            (t.category || '').toLowerCase().includes(search)
+        );
+    }
+    container.innerHTML = buildTransactionTableHtml(rows);
+    refreshIcons();
 }
 
 async function exportData() {
-    try {
-        const response = await fetch('/api/export');
-        const data = await response.json();
-        const dataStr = JSON.stringify(data, null, 2);
-        const blob = new Blob([dataStr], { type: 'application/json;charset=utf-8' });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = `rupees-finance-${getLocalTodayISO()}.json`;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        URL.revokeObjectURL(url);
-        showNotification('JSON export downloaded.');
-    } catch (error) {
+    const { ok, data } = await apiFetch('/api/export');
+    if (!ok) {
         showNotification('Error exporting data.', 'error');
+        return;
     }
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `rupees-finance-${getLocalTodayISO()}.json`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    showNotification('JSON export downloaded.');
 }
 
 async function clearAllData() {
     if (!confirm('Delete all recorded transactions? This cannot be undone.')) return;
-    try {
-        const response = await fetch('/api/clear', { method: 'DELETE' });
-        const data = await response.json();
-        if (response.ok && data.success) {
-            showNotification('All transactions cleared.');
-            await loadAllData();
-        } else {
-            showNotification(data.error || 'Could not clear data.', 'error');
-        }
-    } catch (error) {
-        showNotification('Error clearing data.', 'error');
+    const { ok, data } = await apiFetch('/api/clear', { method: 'DELETE' });
+    if (ok && data.success) {
+        showNotification('All transactions cleared.');
+        await loadAllData();
+    } else {
+        showNotification(data.error || 'Could not clear data.', 'error');
     }
 }

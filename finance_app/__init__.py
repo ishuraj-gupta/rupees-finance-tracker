@@ -39,27 +39,32 @@ def create_app(test_config=None):
     # Trust reverse proxy headers (HTTPS, Host) in cloud hosting environments
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
-    CORS(app)
+    CORS(app, supports_credentials=True)
     os.makedirs(app.config['USER_DATA_DIR'], exist_ok=True)
 
+    # Initialize SQLAlchemy database & run safe migrations
+    from db.database import init_db
+    init_db(app)
+
     @app.context_processor
-    def inject_seo_context():
+    def inject_global_context():
+        from core.security import get_or_create_csrf_token
         return {
             'site_base_url': get_site_base_url(app.config),
             'google_site_verification': app.config.get('GOOGLE_SITE_VERIFICATION', ''),
+            'csrf_token_value': get_or_create_csrf_token(),
         }
 
     @app.after_request
     def apply_security_and_robots_headers(response):
         path = request.path or ''
-        if path.startswith('/api/') or path in ('/login', '/dashboard'):
+        if path.startswith('/api/') or path in ('/login', '/dashboard', '/onboarding', '/admin', '/ai-planner'):
             response.headers['X-Robots-Tag'] = 'noindex, nofollow'
         response.headers.setdefault('X-Content-Type-Options', 'nosniff')
         response.headers.setdefault('X-Frame-Options', 'SAMEORIGIN')
         response.headers.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
         return response
 
-    # Register blueprints
     from api.router import api_bp
     app.register_blueprint(api_bp)
 

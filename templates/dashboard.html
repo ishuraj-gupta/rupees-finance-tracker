@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Overview - Rupees Finance Tracker{% endblock %}
+{% block title %}Workspace — Rupees Finance Tracker{% endblock %}
 {% block robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
 
 {% block extra_css %}
@@ -8,125 +8,254 @@
 {% endblock %}
 
 {% block content %}
-{% include "partials/header.html" %}
+<div class="saas-shell">
+    {% include "partials/sidebar.html" %}
 
-<main class="container">
-    <!-- Overview Tab -->
-    <div id="mainFeature" class="feature-content active">
-        <div class="page-header">
-            <div>
-                <h1 class="page-title">Financial Overview</h1>
-                <p class="page-subtitle">Cash flow, category distribution, and transaction ledger in Indian Rupees</p>
-            </div>
-            <span class="header-tag" id="headerFyBadge">FY 2026-27 &middot; INR</span>
-        </div>
+    <div class="saas-main-wrap">
+        {% include "partials/header.html" %}
 
-        {% include "partials/stats_cards.html" %}
-
-        <!-- Record Transaction -->
-        <section class="card" aria-label="Record transaction">
-            <div class="card-header">
-                <h2 class="card-title">
-                    <i class="fas fa-plus" aria-hidden="true"></i>
-                    Record Transaction
-                </h2>
-            </div>
-            <div class="form-grid transaction-grid">
-                <div class="field-group">
-                    <label for="type">Type</label>
-                    <select id="type" onchange="updateCategories()">
-                        <option value="income">Income</option>
-                        <option value="expense">Expense</option>
-                    </select>
-                </div>
-                <div class="field-group">
-                    <label for="amount">Amount (₹)</label>
-                    <input type="number" id="amount" placeholder="0.00" step="0.01" min="0.01">
-                </div>
-                <div class="field-group">
-                    <label for="category">Category</label>
-                    <select id="category"></select>
-                </div>
-                <div class="field-group">
-                    <label for="date">Date</label>
-                    <input type="date" id="date">
-                </div>
-                <div class="field-group">
-                    <label for="description">Description</label>
-                    <input type="text" id="description" placeholder="Optional note">
-                </div>
-                <div class="field-group btn-action-group">
-                    <button type="button" class="btn btn-primary" onclick="addTransaction()">
-                        Add Entry
-                    </button>
-                </div>
-            </div>
-        </section>
-
-        <!-- Charts -->
-        <div class="charts-grid">
-            <section class="card">
-                <div class="card-header">
-                    <h2 class="card-title">
-                        <i class="fas fa-chart-bar" aria-hidden="true"></i>
-                        Monthly Cash Flow (₹)
-                    </h2>
-                </div>
-                <div class="chart-container">
-                    <canvas id="monthlyChart"></canvas>
-                </div>
-            </section>
-
-            <section class="card">
-                <div class="card-header">
-                    <h2 class="card-title">
-                        <i class="fas fa-chart-pie" aria-hidden="true"></i>
-                        Expense Breakdown (₹)
-                    </h2>
-                </div>
-                <div class="chart-container">
-                    <canvas id="categoryChart"></canvas>
-                    <div id="categoryChartEmpty" class="chart-empty-state" style="display: none;">
-                        <i class="fas fa-chart-pie" aria-hidden="true"></i>
-                        <span>No expense entries recorded yet</span>
+        <main class="saas-content">
+            <!-- 1. OVERVIEW VIEW -->
+            <div id="overviewView" class="saas-view active">
+                <div class="page-header">
+                    <div>
+                        <h1 class="page-title">Financial Overview</h1>
+                        <p class="page-subtitle">Real-time cash flow, savings rate, and financial year performance in INR</p>
                     </div>
                 </div>
-            </section>
-        </div>
 
-        <!-- Secondary Financial Metrics -->
-        <section class="metrics-grid" aria-label="Financial indicators">
-            <div class="metric-card">
-                <div class="metric-label">Emergency Runway</div>
-                <div class="metric-value" id="emergency-fund">0.0</div>
-                <div class="metric-sublabel">Months of expenses covered</div>
-                <div class="progress-track"><div class="progress-fill" id="emergency-fund-bar" style="width: 0%"></div></div>
-            </div>
-            <div class="metric-card">
-                <div class="metric-label">Savings Ratio</div>
-                <div class="metric-value" id="savings-ratio">0%</div>
-                <div class="metric-sublabel">Share of income retained</div>
-                <div class="progress-track"><div class="progress-fill" id="savings-ratio-bar" style="width: 0%"></div></div>
-            </div>
-            <div class="metric-card">
-                <div class="metric-label">Estimated GST</div>
-                <div class="metric-value" id="gst-paid">₹0.00</div>
-                <div class="metric-sublabel">Computed on expense categories</div>
-            </div>
-            <div class="metric-card">
-                <div class="metric-label">Total Entries</div>
-                <div class="metric-value" id="transaction-count">0</div>
-                <div class="metric-sublabel">Transactions recorded</div>
-            </div>
-        </section>
+                {% include "partials/stats_cards.html" %}
 
-        {% include "partials/transaction_list.html" %}
+                <!-- Quick Record Transaction -->
+                <section class="card" aria-label="Record transaction">
+                    <div class="card-header">
+                        <h2 class="card-title">Record Transaction</h2>
+                    </div>
+                    <div class="form-grid transaction-grid">
+                        <div class="field-group">
+                            <label for="type">Type</label>
+                            <select id="type" onchange="updateCategories()">
+                                <option value="income">Income</option>
+                                <option value="expense">Expense</option>
+                            </select>
+                        </div>
+                        <div class="field-group">
+                            <label for="amount">Amount (₹)</label>
+                            <input type="number" id="amount" placeholder="0.00" step="0.01" min="0.01">
+                        </div>
+                        <div class="field-group">
+                            <label for="category">Category</label>
+                            <select id="category"></select>
+                        </div>
+                        <div class="field-group">
+                            <label for="date">Date</label>
+                            <input type="date" id="date">
+                        </div>
+                        <div class="field-group">
+                            <label for="description">Description</label>
+                            <input type="text" id="description" placeholder="Optional note">
+                        </div>
+                        <div class="field-group btn-action-group">
+                            <button type="button" id="addTxBtn" class="btn btn-primary" onclick="addTransaction()">Add Entry</button>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Charts -->
+                <div class="charts-grid">
+                    <section class="card">
+                        <div class="card-header">
+                            <h2 class="card-title">Monthly Income vs Expenses (₹)</h2>
+                        </div>
+                        <div class="chart-container" id="monthlyChartBox">
+                            <canvas id="monthlyChart"></canvas>
+                        </div>
+                    </section>
+
+                    <section class="card">
+                        <div class="card-header">
+                            <h2 class="card-title">Expense Category Distribution (₹)</h2>
+                        </div>
+                        <div class="chart-container" id="categoryChartBox">
+                            <canvas id="categoryChart"></canvas>
+                            <div id="categoryChartEmpty" class="chart-empty-state" style="display: none;">
+                                <i data-lucide="pie-chart" class="icon-lg"></i>
+                                <span>No expense entries recorded yet</span>
+                            </div>
+                        </div>
+                    </section>
+                </div>
+
+                <!-- Feature Discovery Strip -->
+                <section class="card" aria-label="Platform capabilities">
+                    <div class="card-header">
+                        <h2 class="card-title">Feature Workspace</h2>
+                    </div>
+                    <div class="discovery-grid">
+                        <button type="button" class="discovery-tile" onclick="showView('budgets')">
+                            <span class="discovery-title">Monthly Budget Planning</span>
+                            <span class="discovery-meta">Free · Plan &amp; track targets</span>
+                        </button>
+                        <button type="button" class="discovery-tile" onclick="showView('calculators')">
+                            <span class="discovery-title">Loan EMI &amp; Affordability</span>
+                            <span class="discovery-meta">Free · Sec 24 &amp; 80C estimates</span>
+                        </button>
+                        <button type="button" class="discovery-tile" onclick="showView('currency')">
+                            <span class="discovery-title">Currency Converter</span>
+                            <span class="discovery-meta">Free · 9 currencies to INR</span>
+                        </button>
+                        <button type="button" class="discovery-tile {% if not entitlements.features.ai_monthly_planner %}locked{% endif %}" onclick="showView('ai-planner')">
+                            <span class="discovery-title">
+                                AI Budget Planner
+                                {% if not entitlements.features.ai_monthly_planner %}<i data-lucide="lock" class="icon-xs"></i>{% endif %}
+                            </span>
+                            <span class="discovery-meta">Pro ($6/mo) · Daily, Weekly, Monthly</span>
+                        </button>
+                        <button type="button" class="discovery-tile {% if not entitlements.features.automatic_transaction_tracking %}locked{% endif %}" onclick="showView('automation')">
+                            <span class="discovery-title">
+                                Automated Tracking
+                                {% if not entitlements.features.automatic_transaction_tracking %}<i data-lucide="lock" class="icon-xs"></i>{% endif %}
+                            </span>
+                            <span class="discovery-meta">Premium ($19/mo) · RBI AA Sync</span>
+                        </button>
+                    </div>
+                </section>
+
+                <!-- Secondary Financial Indicators -->
+                <section class="metrics-grid" aria-label="Financial indicators">
+                    <div class="metric-card">
+                        <div class="metric-label">Emergency Runway</div>
+                        <div class="metric-value" id="emergency-fund">0.0</div>
+                        <div class="metric-sublabel">Months of expenses covered</div>
+                        <div class="progress-track"><div class="progress-fill" id="emergency-fund-bar" style="width: 0%"></div></div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-label">Savings Ratio</div>
+                        <div class="metric-value" id="savings-ratio">0%</div>
+                        <div class="metric-sublabel">Share of income retained</div>
+                        <div class="progress-track"><div class="progress-fill" id="savings-ratio-bar" style="width: 0%"></div></div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-label">Estimated GST</div>
+                        <div class="metric-value" id="gst-paid">₹0.00</div>
+                        <div class="metric-sublabel">Computed on expense categories</div>
+                    </div>
+                    <div class="metric-card">
+                        <div class="metric-label">Total Entries</div>
+                        <div class="metric-value" id="transaction-count">0</div>
+                        <div class="metric-sublabel">Transactions recorded</div>
+                    </div>
+                </section>
+
+                {% include "partials/transaction_list.html" %}
+            </div>
+
+            <!-- 2. FULL TRANSACTIONS VIEW (Add, Edit, Delete, Search, Paginate) -->
+            <div id="transactionsView" class="saas-view">
+                <div class="page-header">
+                    <div>
+                        <h1 class="page-title">Transactions Ledger</h1>
+                        <p class="page-subtitle">Search, filter, edit, delete, and export your complete INR transaction history</p>
+                    </div>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="exportData()">
+                        <i data-lucide="download" class="icon-xs"></i> Export JSON
+                    </button>
+                </div>
+
+                <section class="card">
+                    <div class="form-grid" style="margin-bottom: 16px;">
+                        <div class="field-group">
+                            <label for="txSearchInput">Search</label>
+                            <input type="text" id="txSearchInput" placeholder="Search description or category" oninput="renderFullTransactions()">
+                        </div>
+                        <div class="field-group">
+                            <label for="txTypeFilter">Type</label>
+                            <select id="txTypeFilter" onchange="renderFullTransactions()">
+                                <option value="all">All types</option>
+                                <option value="income">Income</option>
+                                <option value="expense">Expense</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div id="fullTransactionsContainer">
+                        <div class="skeleton-table">
+                            <div class="skeleton skeleton-row"></div>
+                            <div class="skeleton skeleton-row"></div>
+                            <div class="skeleton skeleton-row"></div>
+                        </div>
+                    </div>
+                </section>
+            </div>
+
+            <!-- 3. ANALYTICS VIEW -->
+            <div id="analyticsView" class="saas-view">
+                <div class="page-header">
+                    <div>
+                        <h1 class="page-title">Financial Analytics</h1>
+                        <p class="page-subtitle">30-day running balance curve and category spend distribution</p>
+                    </div>
+                </div>
+                <section class="card">
+                    <div class="card-header"><h2 class="card-title">30-Day Running Balance (₹)</h2></div>
+                    <div class="chart-container"><canvas id="dailyChart"></canvas></div>
+                </section>
+                <div id="analyticsSummaryCards"></div>
+            </div>
+
+            <!-- 4..11 FEATURE VIEWS -->
+            {% include "features/budget.html" %}
+            {% include "features/ai_planner.html" %}
+            {% include "features/reports_settings.html" %}
+            {% include "features/loan.html" %}
+            {% include "features/currency.html" %}
+            {% include "features/automation.html" %}
+            {% include "features/subscription.html" %}
+            {% include "features/admin.html" %}
+        </main>
     </div>
+</div>
 
-    {% include "features/currency.html" %}
-    {% include "features/budget.html" %}
-    {% include "features/loan.html" %}
-</main>
+<!-- Edit Transaction Modal -->
+<div class="modal-backdrop" id="editTxModal" role="dialog" aria-modal="true" aria-labelledby="editTxTitle">
+    <div class="modal-card">
+        <div class="card-header">
+            <h2 class="card-title" id="editTxTitle">Edit Transaction</h2>
+            <button type="button" class="icon-delete-btn" onclick="closeEditModal()" aria-label="Close modal">
+                <i data-lucide="x" class="icon-sm"></i>
+            </button>
+        </div>
+        <form onsubmit="saveTransactionEdit(event)" class="auth-form-stack">
+            <input type="hidden" id="editTxId">
+            <div class="field-group">
+                <label for="editTxType">Type</label>
+                <select id="editTxType" onchange="populateEditCategories()">
+                    <option value="income">Income</option>
+                    <option value="expense">Expense</option>
+                </select>
+            </div>
+            <div class="field-group">
+                <label for="editTxAmount">Amount (₹)</label>
+                <input type="number" id="editTxAmount" step="0.01" min="0.01" required>
+            </div>
+            <div class="field-group">
+                <label for="editTxCategory">Category</label>
+                <select id="editTxCategory" required></select>
+            </div>
+            <div class="field-group">
+                <label for="editTxDate">Date</label>
+                <input type="date" id="editTxDate" required>
+            </div>
+            <div class="field-group">
+                <label for="editTxDesc">Description</label>
+                <input type="text" id="editTxDesc" maxlength="500">
+            </div>
+            <div class="onboarding-actions">
+                <button type="button" class="btn btn-secondary" onclick="closeEditModal()">Cancel</button>
+                <button type="submit" id="saveEditTxBtn" class="btn btn-primary">Save Changes</button>
+            </div>
+        </form>
+    </div>
+</div>
 
 {% include "partials/footer.html" %}
 {% endblock %}
@@ -134,11 +263,14 @@
 {% block extra_js %}
 <script>
     const categories = {{ categories | tojson }};
+    const INITIAL_VIEW = {{ initial_view | tojson }};
+    let currentEntitlements = {{ entitlements | tojson }};
 </script>
 <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
 <script src="{{ url_for('static', filename='js/currency.js') }}"></script>
 <script src="{{ url_for('static', filename='js/budget.js') }}"></script>
 <script src="{{ url_for('static', filename='js/loan.js') }}"></script>
+<script src="{{ url_for('static', filename='js/saas.js') }}"></script>
 <script>
     window.addEventListener('DOMContentLoaded', init);
 </script>

@@ -1,0 +1,72 @@
+<!-- Financial Reports View -->
+<div id="reportsView" class="saas-view">
+    <div class="page-header">
+        <div>
+            <h1 class="page-title">Financial Reports</h1>
+            <p class="page-subtitle">Monthly cash flow tables, GST breakdown, and exportable statements</p>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="exportData()">
+            <i data-lucide="download" class="icon-xs"></i> Export JSON
+        </button>
+    </div>
+
+    <div id="reportsContent">
+        <div class="card">
+            <div class="skeleton-table">
+                <div class="skeleton skeleton-row"></div>
+                <div class="skeleton skeleton-row"></div>
+                <div class="skeleton skeleton-row"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Account Settings View -->
+<div id="settingsView" class="saas-view">
+    <div class="page-header">
+        <div>
+            <h1 class="page-title">Account Settings</h1>
+            <p class="page-subtitle">Manage your profile details, financial defaults, and password</p>
+        </div>
+    </div>
+
+    <div class="two-col-split">
+        <section class="card">
+            <div class="card-header"><h2 class="card-title">Profile &amp; Preferences</h2></div>
+            <form onsubmit="updateProfileSettings(event)" class="auth-form-stack">
+                <div class="field-group">
+                    <label for="settingsUsername">Username</label>
+                    <input type="text" id="settingsUsername" disabled>
+                </div>
+                <div class="field-group">
+                    <label for="settingsEmail">Email address</label>
+                    <input type="email" id="settingsEmail" required>
+                </div>
+                <div class="field-group">
+                    <label for="settingsIncome">Default Monthly Income (₹)</label>
+                    <input type="number" id="settingsIncome" min="0" step="100">
+                </div>
+                <div class="field-group">
+                    <label for="settingsGoal">Financial Goal</label>
+                    <input type="text" id="settingsGoal" maxlength="255">
+                </div>
+                <button type="submit" id="saveProfileBtn" class="btn btn-primary">Save Profile</button>
+            </form>
+        </section>
+
+        <section class="card">
+            <div class="card-header"><h2 class="card-title">Change Password</h2></div>
+            <form onsubmit="updatePasswordSettings(event)" class="auth-form-stack">
+                <div class="field-group">
+                    <label for="currentPasswordInput">Current Password</label>
+                    <input type="password" id="currentPasswordInput" required>
+                </div>
+                <div class="field-group">
+                    <label for="newPasswordInput">New Password (min 6 chars)</label>
+                    <input type="password" id="newPasswordInput" minlength="6" required>
+                </div>
+                <button type="submit" id="changePwBtn" class="btn btn-secondary">Update Password</button>
+            </form>
+        </section>
+    </div>
+</div>

@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+
+{% block title %}Pricing Plans — Rupees Finance Tracker{% endblock %}
+{% block meta_description %}Compare Free ($0/month), Pro AI Planner ($6/month), and Premium Automation ($19/month) plans for Rupees Finance Tracker.{% endblock %}
+{% block canonical %}<link rel="canonical" href="{{ site_base_url }}/pricing">{% endblock %}
+
+{% block content %}
+<header class="public-topbar">
+    <div class="public-topbar-inner">
+        <a href="/" class="brand-link">
+            <img src="{{ url_for('static', filename='img/logo-light.svg') }}" alt="Rupees Finance Tracker" height="36">
+        </a>
+        <nav class="public-nav">
+            {% if is_authenticated %}
+            <a href="/dashboard" class="btn btn-primary btn-sm">Open Dashboard</a>
+            {% else %}
+            <a href="/login" class="btn btn-secondary btn-sm">Sign in</a>
+            <a href="/login#register" class="btn btn-primary btn-sm">Get Started — Free</a>
+            {% endif %}
+        </nav>
+    </div>
+</header>
+
+<main class="container pricing-page-main">
+    <section class="pricing-header">
+        <div class="eyebrow-pill">Transparent Monthly Plans</div>
+        <h1>Choose the plan that fits your financial workflow</h1>
+        <p>Start free with full manual INR tracking, calculators, and analytics. Upgrade anytime for AI-powered budgeting or automated bank connectivity.</p>
+    </section>
+
+    <section class="pricing-grid" aria-label="Subscription plans">
+        {% set current_plan = entitlements.plan_id if entitlements else '' %}
+        {% set is_admin = entitlements.is_admin if entitlements else false %}
+
+        <!-- FREE -->
+        <article class="card pricing-card {% if current_plan == 'free' and not is_admin %}current{% endif %}">
+            <div class="pricing-card-top">
+                <div class="plan-label-row">
+                    <h2>FREE</h2>
+                    {% if current_plan == 'free' and not is_admin %}
+                    <span class="status-badge neutral">Current Plan</span>
+                    {% endif %}
+                </div>
+                <div class="plan-price tabular-nums">$0<span>/month</span></div>
+                <p class="plan-tagline">Manual financial management.</p>
+            </div>
+            <ul class="plan-features">
+                <li><i data-lucide="check" class="icon-sm text-success"></i> Income &amp; expense tracking (add, edit, delete)</li>
+                <li><i data-lucide="check" class="icon-sm text-success"></i> Financial dashboard, analytics &amp; FY savings</li>
+                <li><i data-lucide="check" class="icon-sm text-success"></i> Basic monthly budget planning &amp; JSON export</li>
+                <li><i data-lucide="check" class="icon-sm text-success"></i> Currency converter, Loan EMI &amp; affordability tools</li>
+            </ul>
+            <div class="pricing-cta">
+                {% if is_authenticated %}
+                    {% if current_plan == 'free' or is_admin %}
+                    <a href="/dashboard" class="btn btn-secondary btn-full">Go to Dashboard</a>
+                    {% else %}
+                    <a href="/dashboard#subscription" class="btn btn-secondary btn-full">Manage Plan</a>
+                    {% endif %}
+                {% else %}
+                <a href="/login#register" class="btn btn-secondary btn-full">Get Started — Free</a>
+                {% endif %}
+            </div>
+        </article>
+
+        <!-- PRO AI PLANNER -->
+        <article class="card pricing-card featured {% if current_plan == 'pro' and not is_admin %}current{% endif %}">
+            <div class="pricing-card-top">
+                <div class="plan-label-row">
+                    <h2>PRO AI PLANNER</h2>
+                    {% if current_plan == 'pro' and not is_admin %}
+                    <span class="status-badge brand">Current Plan</span>
+                    {% endif %}
+                </div>
+                <div class="plan-price tabular-nums">$6<span>/month</span></div>
+                <p class="plan-tagline">Intelligent budgeting and personalized financial insights.</p>
+            </div>
+            <ul class="plan-features">
+                <li><i data-lucide="check" class="icon-sm text-success"></i> Everything in Free</li>
+                <li><i data-lucide="check" class="icon-sm text-success"></i> AI Daily, Weekly &amp; Monthly Budget Planner</li>
+                <li><i data-lucide="check" class="icon-sm text-success"></i> Category spending limits &amp; overspending alerts</li>
+                <li><i data-lucide="check" class="icon-sm text-success"></i> Savings optimization &amp; planned vs actual reports</li>
+            </ul>
+            <div class="pricing-cta">
+                {% if is_authenticated %}
+                <a href="/dashboard#subscription" class="btn btn-primary btn-full">
+                    {% if is_admin %}Included (Admin){% elif current_plan == 'pro' %}Current Plan{% else %}Upgrade to Pro — $6/month{% endif %}
+                </a>
+                {% else %}
+                <a href="/login#register" class="btn btn-primary btn-full">Upgrade to Pro — $6/month</a>
+                {% endif %}
+            </div>
+        </article>
+
+        <!-- PREMIUM AUTOMATION -->
+        <article class="card pricing-card {% if current_plan == 'premium' and not is_admin %}current{% endif %}">
+            <div class="pricing-card-top">
+                <div class="plan-label-row">
+                    <h2>PREMIUM AUTOMATION</h2>
+                    {% if current_plan == 'premium' and not is_admin %}
+                    <span class="status-badge success">Current Plan</span>
+                    {% endif %}
+                </div>
+                <div class="plan-price tabular-nums">$19<span>/month</span></div>
+                <p class="plan-tagline">Advanced AI budgeting and automated financial tracking.</p>
+            </div>
+            <ul class="plan-features">
+                <li><i data-lucide="check" class="icon-sm text-success"></i> Everything in Free &amp; Pro AI Planner</li>
+                <li><i data-lucide="check" class="icon-sm text-success"></i> RBI Account Aggregator consent &amp; bank sync</li>
+                <li><i data-lucide="check" class="icon-sm text-success"></i> Supported UPI &amp; card transaction ingestion</li>
+                <li><i data-lucide="check" class="icon-sm text-success"></i> Duplicate detection, sync audit logs &amp; auto-categorization</li>
+            </ul>
+            <div class="pricing-cta">
+                {% if is_authenticated %}
+                <a href="/dashboard#subscription" class="btn btn-navy btn-full">
+                    {% if is_admin %}Included (Admin){% elif current_plan == 'premium' %}Current Plan{% else %}Get Premium — $19/month{% endif %}
+                </a>
+                {% else %}
+                <a href="/login#register" class="btn btn-navy btn-full">Get Premium — $19/month</a>
+                {% endif %}
+            </div>
+        </article>
+    </section>
+
+    <!-- Detailed Comparison Matrix -->
+    <section class="card comparison-card" aria-label="Feature comparison matrix">
+        <div class="card-header">
+            <h2 class="card-title">Feature Comparison</h2>
+            <span class="muted-note">All paid plans are billed monthly in INR (via Razorpay) or USD (via Stripe)</span>
+        </div>
+        <div class="table-scroll">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Feature</th>
+                        <th>Free ($0/mo)</th>
+                        <th>Pro AI Planner ($6/mo)</th>
+                        <th>Premium Automation ($19/mo)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr><td>Income &amp; expense tracking, edit/delete, JSON export</td><td>Included</td><td>Included</td><td>Included</td></tr>
+                    <tr><td>Financial analytics, FY savings &amp; GST summary</td><td>Included</td><td>Included</td><td>Included</td></tr>
+                    <tr><td>Currency converter, Loan EMI &amp; Affordability</td><td>Included</td><td>Included</td><td>Included</td></tr>
+                    <tr><td>Basic monthly budget planning</td><td>Included</td><td>Included</td><td>Included</td></tr>
+                    <tr><td>AI Daily, Weekly &amp; Monthly Budget Planner</td><td>—</td><td>Included</td><td>Included</td></tr>
+                    <tr><td>AI spending insights &amp; overspending alerts</td><td>—</td><td>Included</td><td>Included</td></tr>
+                    <tr><td>Automated transaction tracking (RBI AA consent)</td><td>—</td><td>—</td><td>Included</td></tr>
+                    <tr><td>Supported bank, UPI &amp; card synchronization</td><td>—</td><td>—</td><td>Included</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+</main>
+{% endblock %}

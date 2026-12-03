@@ -4,14 +4,21 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rupees-finance-tracker"
-version = "1.0.0"
-description = "Personal finance management platform for Indian users in INR"
+version = "2.0.0"
+description = "Subscription-based Indian Rupee personal finance SaaS platform"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "Flask>=3.0.0",
     "Flask-Cors>=4.0.0",
+    "Flask-SQLAlchemy>=3.1.0",
+    "SQLAlchemy>=2.0.0",
     "Werkzeug>=3.0.0",
+    "bcrypt>=4.0.0",
+    "cryptography>=42.0.0",
+    "httpx>=0.27.0",
+    "stripe>=8.0.0",
+    "psycopg2-binary>=2.9.0",
     "gunicorn>=22.0.0",
 ]
 

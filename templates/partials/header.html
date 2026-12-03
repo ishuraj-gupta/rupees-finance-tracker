@@ -1,42 +1,36 @@
-<!-- Top Navigation Bar -->
-<header class="app-navbar">
-    <div class="navbar-inner">
-        <a href="/dashboard" class="brand-lockup" onclick="showFeature('main'); return false;">
-            <span class="brand-mark" aria-hidden="true">₹</span>
-            <span class="brand-name">Rupees Finance</span>
-        </a>
-
-        <nav class="nav-tabs" role="tablist" aria-label="Primary sections">
-            <button type="button" class="nav-tab active" data-feature="main" onclick="showFeature('main')" role="tab" aria-selected="true">
-                <i class="fas fa-chart-line" aria-hidden="true"></i>
-                <span>Overview</span>
-            </button>
-            <button type="button" class="nav-tab" data-feature="currency" onclick="showFeature('currency')" role="tab" aria-selected="false">
-                <i class="fas fa-exchange-alt" aria-hidden="true"></i>
-                <span>Currency</span>
-            </button>
-            <button type="button" class="nav-tab" data-feature="budget" onclick="showFeature('budget')" role="tab" aria-selected="false">
-                <i class="fas fa-sliders-h" aria-hidden="true"></i>
-                <span>Budgets</span>
-            </button>
-            <button type="button" class="nav-tab" data-feature="loan" onclick="showFeature('loan')" role="tab" aria-selected="false">
-                <i class="fas fa-calculator" aria-hidden="true"></i>
-                <span>Loan EMI</span>
-            </button>
-        </nav>
-
-        <div class="navbar-user">
-            <div class="user-pill">
-                <div class="user-avatar" id="userAvatar" aria-hidden="true">U</div>
-                <div class="user-meta">
-                    <span class="user-name" id="userName">Account</span>
-                    <span class="user-email" id="userEmail"></span>
-                </div>
-            </div>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="logout()">
-                <i class="fas fa-sign-out-alt" aria-hidden="true"></i>
-                <span>Sign out</span>
-            </button>
+<!-- SaaS Top Application Bar -->
+<header class="saas-topbar">
+    <div class="topbar-left">
+        <button type="button" class="mobile-menu-btn" onclick="toggleMobileSidebar(true)" aria-label="Open navigation">
+            <i data-lucide="menu" class="icon-md"></i>
+        </button>
+        <div class="topbar-breadcrumb">
+            <span id="topbarViewTitle" class="topbar-title">Overview</span>
+            <span id="headerFyBadge" class="fy-badge">FY 2026-27 · INR</span>
         </div>
+    </div>
+
+    <div class="topbar-right">
+        <button type="button" class="btn btn-secondary btn-sm" id="refreshBtn" onclick="refreshActiveView()" title="Refresh data">
+            <i data-lucide="rotate-cw" class="icon-xs"></i>
+            <span class="hide-sm">Refresh</span>
+        </button>
+
+        <span id="topbarPlanBadge" class="plan-pill {{ entitlements.plan_id }}">
+            {% if entitlements.is_admin %}Admin{% else %}{{ entitlements.plan_id | upper }}{% endif %}
+        </span>
+
+        <div class="user-pill">
+            <div class="user-avatar" id="userAvatar" aria-hidden="true">U</div>
+            <div class="user-meta">
+                <span class="user-name" id="userName">Account</span>
+                <span class="user-email" id="userEmail"></span>
+            </div>
+        </div>
+
+        <button type="button" class="btn btn-secondary btn-sm" onclick="logout()">
+            <i data-lucide="log-out" class="icon-xs"></i>
+            <span class="hide-sm">Sign out</span>
+        </button>
     </div>
 </header>

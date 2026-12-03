@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+
+{% block title %}Welcome — Rupees Finance Tracker{% endblock %}
+{% block robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block body_class %}auth-page{% endblock %}
+
+{% block content %}
+<header class="public-topbar">
+    <div class="public-topbar-inner">
+        <a href="/dashboard" class="brand-link">
+            <img src="{{ url_for('static', filename='img/logo-light.svg') }}" alt="Rupees Finance Tracker" height="36">
+        </a>
+        <a href="/dashboard" class="btn btn-secondary btn-sm">Skip to Dashboard</a>
+    </div>
+</header>
+
+<main class="onboarding-container">
+    <section class="card onboarding-card">
+        <div class="onboarding-head">
+            <span class="status-badge neutral">Plan: {{ entitlements.plan_id | upper }}</span>
+            <h1>Welcome, {{ user.username }}</h1>
+            <p>Your personal finance workspace is ready. Configure your baseline targets below or jump straight to your dashboard.</p>
+        </div>
+
+        <div class="onboarding-highlights">
+            <div class="highlight-item">
+                <i data-lucide="wallet" class="icon-md text-navy"></i>
+                <div>
+                    <strong>INR Ledger &amp; FY Tracking</strong>
+                    <span>Record transactions, track GST estimates, and monitor April–March savings.</span>
+                </div>
+            </div>
+            <div class="highlight-item">
+                <i data-lucide="calculator" class="icon-md text-green"></i>
+                <div>
+                    <strong>Calculators &amp; Monthly Budgets</strong>
+                    <span>Currency converter, home/personal loan EMI tools, and basic monthly budgets included free.</span>
+                </div>
+            </div>
+            <div class="highlight-item">
+                <i data-lucide="sparkles" class="icon-md text-saffron"></i>
+                <div>
+                    <strong>AI Planning &amp; Automation</strong>
+                    <span>Upgrade anytime to unlock Pro AI daily/weekly/monthly budgeting or Premium bank sync.</span>
+                </div>
+            </div>
+        </div>
+
+        <form id="onboardingForm" onsubmit="saveOnboarding(event)" class="auth-form-stack">
+            <div class="form-grid two-col-form">
+                <div class="field-group">
+                    <label for="onboardIncome">Estimated Monthly Income (₹, optional)</label>
+                    <input type="number" id="onboardIncome" placeholder="e.g. 75000" min="0" step="100"
+                           value="{{ user.default_monthly_income or '' }}">
+                </div>
+                <div class="field-group">
+                    <label for="onboardGoal">Primary Financial Goal (optional)</label>
+                    <input type="text" id="onboardGoal" placeholder="e.g. Build 6-month emergency fund"
+                           value="{{ user.financial_goal or '' }}">
+                </div>
+            </div>
+
+            <div class="onboarding-actions">
+                <button type="button" class="btn btn-secondary" onclick="skipOnboarding()">Skip for now</button>
+                <button type="submit" id="onboardSaveBtn" class="btn btn-primary">Save &amp; Open Dashboard</button>
+            </div>
+        </form>
+    </section>
+</main>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const CSRF_TOKEN = document.querySelector('meta[name="csrf-token"]')?.content || '';
+
+async function submitOnboarding(payload) {
+    const res = await fetch('/api/onboarding', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF_TOKEN },
+        body: JSON.stringify(payload)
+    });
+    if (res.ok) window.location.href = '/dashboard';
+}
+
+async function saveOnboarding(event) {
+    event.preventDefault();
+    const btn = document.getElementById('onboardSaveBtn');
+    btn.disabled = true;
+    btn.textContent = 'Saving...';
+    await submitOnboarding({
+        default_monthly_income: document.getElementById('onboardIncome').value,
+        financial_goal: document.getElementById('onboardGoal').value.trim(),
+    });
+}
+
+async function skipOnboarding() {
+    await submitOnboarding({});
+}
+</script>
+{% endblock %}

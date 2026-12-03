@@ -1,19 +1,16 @@
-<!-- Currency Converter -->
-<div id="currencyFeature" class="feature-content">
+<!-- Currency Converter View -->
+<div id="currencyView" class="saas-view">
     <div class="page-header">
         <div>
             <h1 class="page-title">Currency Converter</h1>
-            <p class="page-subtitle">Convert between Indian Rupees and major global currencies</p>
+            <p class="page-subtitle">Convert between Indian Rupees (₹) and major international currencies</p>
         </div>
         <span class="header-tag">Base currency: INR</span>
     </div>
 
     <section class="card">
         <div class="card-header">
-            <h2 class="card-title">
-                <i class="fas fa-exchange-alt" aria-hidden="true"></i>
-                Convert Amount
-            </h2>
+            <h2 class="card-title">Convert Amount</h2>
         </div>
 
         <div class="form-grid currency-grid">
@@ -40,7 +37,7 @@
             <div class="field-group">
                 <label class="sr-only" for="swapCurrenciesBtn">Swap currencies</label>
                 <button type="button" id="swapCurrenciesBtn" class="btn btn-secondary btn-icon" onclick="swapCurrencies()" title="Swap currencies" aria-label="Swap currencies">
-                    <i class="fas fa-exchange-alt" aria-hidden="true"></i>
+                    <i data-lucide="arrow-left-right" class="icon-sm"></i>
                 </button>
             </div>
 
@@ -60,9 +57,7 @@
             </div>
 
             <div class="field-group btn-action-group">
-                <button type="button" class="btn btn-primary" onclick="convertCurrency()">
-                    Convert
-                </button>
+                <button type="button" class="btn btn-primary" onclick="convertCurrency()">Convert</button>
             </div>
         </div>
 
@@ -77,11 +72,12 @@
 
     <section class="card">
         <div class="card-header">
-            <h2 class="card-title">
-                <i class="fas fa-globe" aria-hidden="true"></i>
-                Reference Rates (per 1 unit to INR)
-            </h2>
+            <h2 class="card-title">Reference Rates (per 1 unit to INR)</h2>
         </div>
-        <div id="exchangeRates" class="exchange-rates-grid"></div>
+        <div id="exchangeRates" class="exchange-rates-grid">
+            <div class="skeleton skeleton-row"></div>
+            <div class="skeleton skeleton-row"></div>
+            <div class="skeleton skeleton-row"></div>
+        </div>
     </section>
 </div>

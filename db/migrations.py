@@ -1,0 +1,269 @@
+"""Versioned schema migrations and non-destructive legacy JSON import"""
+import json
+import os
+import re
+import secrets
+from datetime import datetime, timezone
+from db.database import db
+from db.models import (
+    Budget,
+    FeatureEntitlement,
+    Role,
+    SchemaMigration,
+    SubscriptionPlan,
+    Transaction,
+    User,
+    UserSubscription,
+)
+
+FEATURE_MATRIX = {
+    'free': {
+        'income_tracking': True,
+        'expense_tracking': True,
+        'transaction_management': True,
+        'financial_analytics': True,
+        'financial_reports': True,
+        'currency_converter': True,
+        'loan_emi_calculator': True,
+        'loan_affordability': True,
+        'basic_budget_planning': True,
+        'ai_daily_planner': False,
+        'ai_weekly_planner': False,
+        'ai_monthly_planner': False,
+        'ai_financial_insights': False,
+        'automatic_transaction_tracking': False,
+        'bank_synchronization': False,
+        'supported_card_synchronization': False,
+    },
+    'pro': {
+        'income_tracking': True,
+        'expense_tracking': True,
+        'transaction_management': True,
+        'financial_analytics': True,
+        'financial_reports': True,
+        'currency_converter': True,
+        'loan_emi_calculator': True,
+        'loan_affordability': True,
+        'basic_budget_planning': True,
+        'ai_daily_planner': True,
+        'ai_weekly_planner': True,
+        'ai_monthly_planner': True,
+        'ai_financial_insights': True,
+        'automatic_transaction_tracking': False,
+        'bank_synchronization': False,
+        'supported_card_synchronization': False,
+    },
+    'premium': {
+        'income_tracking': True,
+        'expense_tracking': True,
+        'transaction_management': True,
+        'financial_analytics': True,
+        'financial_reports': True,
+        'currency_converter': True,
+        'loan_emi_calculator': True,
+        'loan_affordability': True,
+        'basic_budget_planning': True,
+        'ai_daily_planner': True,
+        'ai_weekly_planner': True,
+        'ai_monthly_planner': True,
+        'ai_financial_insights': True,
+        'automatic_transaction_tracking': True,
+        'bank_synchronization': True,
+        'supported_card_synchronization': True,
+    },
+}
+
+PLAN_CATALOG = [
+    {
+        'id': 'free',
+        'name': 'Free',
+        'price_usd': 0,
+        'price_inr_paise': 0,
+        'billing_cycle': 'monthly',
+        'description': 'Personal financial management with full manual tracking, analytics, calculators, and budgeting.',
+    },
+    {
+        'id': 'pro',
+        'name': 'Pro AI Planner',
+        'price_usd': 6,
+        'price_inr_paise': 49900,
+        'billing_cycle': 'monthly',
+        'description': 'Intelligent AI-powered daily, weekly, and monthly budgeting and personalized financial insights.',
+    },
+    {
+        'id': 'premium',
+        'name': 'Premium Automation',
+        'price_usd': 19,
+        'price_inr_paise': 159900,
+        'billing_cycle': 'monthly',
+        'description': 'Automated financial management with RBI Account Aggregator connectivity and AI budgeting.',
+    },
+]
+
+
+def _parse_iso_dt(value):
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(value))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt
+    except Exception:
+        return None
+
+
+def _migration_001_seed_roles_and_plans(app):
+    """Create baseline roles, subscription plans, and feature entitlements."""
+    for role_name, desc in [('user', 'Standard SaaS user'), ('admin', 'System administrator with unrestricted entitlements')]:
+        if not Role.query.filter_by(name=role_name).first():
+            db.session.add(Role(name=role_name, description=desc))
+    db.session.flush()
+
+    for plan_data in PLAN_CATALOG:
+        plan = db.session.get(SubscriptionPlan, plan_data['id'])
+        if not plan:
+            db.session.add(SubscriptionPlan(**plan_data, is_active=True))
+    db.session.flush()
+
+    for plan_id, features in FEATURE_MATRIX.items():
+        for feature_key, enabled in features.items():
+            ent = FeatureEntitlement.query.filter_by(plan_id=plan_id, feature_key=feature_key).first()
+            if not ent:
+                db.session.add(FeatureEntitlement(plan_id=plan_id, feature_key=feature_key, enabled=enabled))
+            else:
+                ent.enabled = enabled
+    db.session.commit()
+
+
+def _migration_002_import_legacy_json(app):
+    """Non-destructively import existing users.json and user_data/*.json records into SQL."""
+    users_file = app.config.get('USERS_FILE', 'users.json')
+    data_dir = app.config.get('USER_DATA_DIR', 'user_data')
+    admin_email = (app.config.get('ADMIN_EMAIL') or '').strip().lower()
+
+    user_role = Role.query.filter_by(name='user').first()
+    admin_role = Role.query.filter_by(name='admin').first()
+
+    if not os.path.exists(users_file):
+        return
+
+    try:
+        with open(users_file, 'r', encoding='utf-8') as f:
+            content = f.read().strip()
+            raw_users = json.loads(content) if content else {}
+    except Exception:
+        raw_users = {}
+
+    if not isinstance(raw_users, dict):
+        return
+
+    for username, udata in raw_users.items():
+        if not isinstance(udata, dict):
+            continue
+        email = (udata.get('email') or f'{username}@local.invalid').strip().lower()
+        existing = User.query.filter((User.username == username) | (User.email == email)).first()
+        if not existing:
+            is_admin = bool(admin_email and email == admin_email)
+            user = User(
+                public_id=udata.get('id') or secrets.token_hex(8),
+                username=username,
+                email=email,
+                password_hash=udata.get('password', ''),
+                role_id=admin_role.id if is_admin else user_role.id,
+                onboarding_completed=True,
+                created_at=_parse_iso_dt(udata.get('created_at')) or datetime.now(timezone.utc),
+                last_login=_parse_iso_dt(udata.get('last_login')),
+            )
+            db.session.add(user)
+            db.session.flush()
+        else:
+            user = existing
+
+        # Ensure a default Free subscription exists
+        if not UserSubscription.query.filter_by(user_id=user.id).first():
+            db.session.add(UserSubscription(
+                subscription_id=f"sub_{secrets.token_hex(10)}",
+                user_id=user.id,
+                plan_id='free',
+                status='active',
+                billing_cycle='monthly',
+                payment_status='free',
+                payment_provider='none',
+            ))
+
+        safe_key = re.sub(r'[^A-Za-z0-9_.-]', '_', str(username))
+        fin_file = os.path.join(data_dir, f'{safe_key}_finance.json')
+        if os.path.exists(fin_file):
+            try:
+                with open(fin_file, 'r', encoding='utf-8') as f:
+                    fin_data = json.loads(f.read().strip() or '{}')
+                for tx in fin_data.get('transactions', []):
+                    tx_id = tx.get('id')
+                    if tx_id and db.session.get(Transaction, tx_id):
+                        continue
+                    date_val = str(tx.get('date') or datetime.now(timezone.utc).strftime('%Y-%m-%d'))[:10]
+                    db.session.add(Transaction(
+                        id=tx_id if isinstance(tx_id, int) else None,
+                        user_id=user.id,
+                        type=tx.get('type', 'expense'),
+                        amount=float(tx.get('amount', 0)),
+                        category=str(tx.get('category', 'Other Expenses')),
+                        date=date_val,
+                        description=str(tx.get('description', '')),
+                        month=str(tx.get('month') or date_val[:7]),
+                        year=str(tx.get('year') or date_val[:4]),
+                        currency=str(tx.get('currency', 'INR')),
+                        gst_amount=tx.get('gst_amount'),
+                        gst_rate=tx.get('gst_rate'),
+                        source='manual',
+                    ))
+            except Exception:
+                pass
+
+        bud_file = os.path.join(data_dir, f'{safe_key}_budgets.json')
+        if os.path.exists(bud_file):
+            try:
+                with open(bud_file, 'r', encoding='utf-8') as f:
+                    bud_data = json.loads(f.read().strip() or '{}')
+                for month_year, binfo in bud_data.items():
+                    if Budget.query.filter_by(user_id=user.id, month_year=month_year).first():
+                        continue
+                    cats = binfo.get('categories', {})
+                    db.session.add(Budget(
+                        user_id=user.id,
+                        month_year=month_year,
+                        categories_json=json.dumps(cats),
+                        total_budget=float(binfo.get('total_budget', sum(cats.values()))),
+                    ))
+            except Exception:
+                pass
+
+    db.session.commit()
+
+
+MIGRATIONS = [
+    ('001_seed_roles_and_plans', 'Seed roles, Free/Pro/Premium plans, and feature entitlements', _migration_001_seed_roles_and_plans),
+    ('002_import_legacy_json', 'Non-destructive import of legacy users.json and user_data JSON files', _migration_002_import_legacy_json),
+]
+
+
+def run_migrations(app):
+    """Create tables if missing and apply pending versioned migrations idempotently."""
+    db.create_all()
+    for version, description, fn in MIGRATIONS:
+        if not db.session.get(SchemaMigration, version):
+            fn(app)
+            db.session.add(SchemaMigration(version=version, description=description))
+            db.session.commit()
+
+
+def downgrade_last_migration():
+    """Reversible migration marker rollback for controlled administrative use."""
+    last = SchemaMigration.query.order_by(SchemaMigration.applied_at.desc()).first()
+    if not last:
+        return None
+    version = last.version
+    db.session.delete(last)
+    db.session.commit()
+    return version

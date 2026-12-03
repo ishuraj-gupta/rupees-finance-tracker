@@ -1,9 +1,12 @@
-"""Main routes for the application"""
+"""Main page routes, SEO endpoints, and authenticated SaaS views"""
 from datetime import datetime, timezone
 from flask import Blueprint, Response, current_app, jsonify, redirect, render_template, url_for
+
 from core.finance_tracker import IndianFinanceTracker
 from finance_app import get_site_base_url
 from services.auth_service import AuthService
+from services.entitlement_service import EntitlementService
+from services.subscription_service import SubscriptionService
 
 main_bp = Blueprint('main', __name__)
 auth_service = AuthService()
@@ -11,37 +14,114 @@ auth_service = AuthService()
 
 @main_bp.route('/')
 def index():
-    """Public landing page eligible for search indexing"""
-    is_authenticated = bool(auth_service.get_current_user())
-    return render_template('index.html', is_authenticated=is_authenticated)
+    """Entry route: authenticated users go to dashboard/onboarding; visitors see Auth + Plan Overview."""
+    user = auth_service.get_current_user_model()
+    if user:
+        if not user.onboarding_completed:
+            return redirect(url_for('main.onboarding'))
+        return redirect(url_for('main.dashboard'))
+    plans = SubscriptionService.list_plans()
+    return render_template('login.html', plans=plans, is_home=True)
 
 
 @main_bp.route('/login')
 def login_page():
-    """Login and registration page"""
-    if auth_service.get_current_user():
+    """Authentication page (Sign in, Register, Forgot password)."""
+    user = auth_service.get_current_user_model()
+    if user:
         return redirect(url_for('main.dashboard'))
-    return render_template('login.html')
+    plans = SubscriptionService.list_plans()
+    return render_template('login.html', plans=plans, is_home=False)
+
+
+@main_bp.route('/pricing')
+def pricing_page():
+    """Dedicated SaaS pricing & feature comparison page."""
+    user = auth_service.get_current_user_model()
+    ent = EntitlementService.resolve_user_entitlements(user) if user else None
+    plans = SubscriptionService.list_plans()
+    return render_template('pricing.html', plans=plans, entitlements=ent, is_authenticated=bool(user))
+
+
+@main_bp.route('/onboarding')
+def onboarding():
+    """Lightweight first-time welcome and quick-start setup."""
+    user = auth_service.get_current_user_model()
+    if not user:
+        return redirect(url_for('main.login_page'))
+    ent = EntitlementService.resolve_user_entitlements(user)
+    return render_template('onboarding.html', user=user, entitlements=ent)
 
 
 @main_bp.route('/dashboard')
 def dashboard():
-    """Authenticated user dashboard"""
-    if not auth_service.get_current_user():
+    """Authenticated SaaS application shell."""
+    user = auth_service.get_current_user_model()
+    if not user:
         return redirect(url_for('main.login_page'))
     categories = IndianFinanceTracker.get_categories()
-    return render_template('dashboard.html', categories=categories)
+    ent = EntitlementService.resolve_user_entitlements(user)
+    plans = SubscriptionService.list_plans()
+    return render_template(
+        'dashboard.html',
+        categories=categories,
+        entitlements=ent,
+        plans=plans,
+        initial_view='overview',
+    )
+
+
+@main_bp.route('/ai-planner')
+def ai_planner_page():
+    """Direct route to AI Budget Planner view inside dashboard shell."""
+    user = auth_service.get_current_user_model()
+    if not user:
+        return redirect(url_for('main.login_page'))
+    categories = IndianFinanceTracker.get_categories()
+    ent = EntitlementService.resolve_user_entitlements(user)
+    plans = SubscriptionService.list_plans()
+    return render_template(
+        'dashboard.html',
+        categories=categories,
+        entitlements=ent,
+        plans=plans,
+        initial_view='ai-planner',
+    )
+
+
+@main_bp.route('/admin')
+def admin_page():
+    """Administrator dashboard route (strictly backend RBAC enforced)."""
+    user = auth_service.get_current_user_model()
+    if not user:
+        return redirect(url_for('main.login_page'))
+    if not EntitlementService.is_admin_user(user):
+        return redirect(url_for('main.dashboard'))
+    categories = IndianFinanceTracker.get_categories()
+    ent = EntitlementService.resolve_user_entitlements(user)
+    plans = SubscriptionService.list_plans()
+    return render_template(
+        'dashboard.html',
+        categories=categories,
+        entitlements=ent,
+        plans=plans,
+        initial_view='admin',
+    )
 
 
 @main_bp.route('/robots.txt')
 def robots_txt():
-    """Robots directives excluding private and authenticated routes"""
+    """Crawler directives excluding private and authenticated routes."""
     base_url = get_site_base_url(current_app.config)
     lines = [
         'User-agent: *',
         'Allow: /',
+        'Allow: /pricing',
         'Disallow: /login',
         'Disallow: /dashboard',
+        'Disallow: /onboarding',
+        'Disallow: /admin',
+        'Disallow: /ai-planner',
         'Disallow: /api/',
         '',
         f'Sitemap: {base_url}/sitemap.xml',
@@ -51,7 +131,7 @@ def robots_txt():
 
 @main_bp.route('/sitemap.xml')
 def sitemap_xml():
-    """XML Sitemap listing public indexable routes"""
+    """XML Sitemap listing public indexable routes."""
     base_url = get_site_base_url(current_app.config)
     today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
     xml = (
@@ -63,6 +143,12 @@ def sitemap_xml():
         '    <changefreq>weekly</changefreq>\n'
         '    <priority>1.0</priority>\n'
         '  </url>\n'
+        '  <url>\n'
+        f'    <loc>{base_url}/pricing</loc>\n'
+        f'    <lastmod>{today}</lastmod>\n'
+        '    <changefreq>weekly</changefreq>\n'
+        '    <priority>0.8</priority>\n'
+        '  </url>\n'
         '</urlset>\n'
     )
     return Response(xml, mimetype='application/xml; charset=utf-8')
@@ -70,5 +156,8 @@ def sitemap_xml():
 
 @main_bp.route('/health')
 def health():
-    """Health check endpoint for cloud load balancers"""
-    return jsonify({'status': 'ok'})
+    """Health check endpoint verifying database connectivity."""
+    from sqlalchemy import text
+    from db.database import db
+    db.session.execute(text('SELECT 1'))
+    return jsonify({'status': 'ok', 'database': 'connected'})

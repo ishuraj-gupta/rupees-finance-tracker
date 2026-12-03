@@ -1,0 +1,34 @@
+<!-- Premium Automated Transaction Tracking (RBI Account Aggregator) -->
+<div id="automationView" class="saas-view">
+    <div class="page-header">
+        <div>
+            <h1 class="page-title">Automated Financial Tracking</h1>
+            <p class="page-subtitle">Consent-based RBI Account Aggregator integration architecture</p>
+        </div>
+        <span class="plan-pill premium">Premium Feature · $19/month</span>
+    </div>
+
+    {% if not entitlements.features.automatic_transaction_tracking %}
+    <section class="card upgrade-gate-card">
+        <div class="upgrade-gate-icon"><i data-lucide="lock" class="icon-lg"></i></div>
+        <h2>Unlock Automated Account Synchronization</h2>
+        <p>
+            Upgrade to <strong>Premium Automation ($19/month)</strong> for consent-managed bank, UPI, and card transaction synchronization, duplicate detection, and automated audit logs.
+        </p>
+        <div class="upgrade-gate-actions">
+            <button type="button" class="btn btn-navy" onclick="showView('subscription')">Get Premium — $19/month</button>
+            <a href="/pricing" class="btn btn-secondary">Compare Plans</a>
+        </div>
+    </section>
+    {% else %}
+    <div id="automationContent">
+        <div class="card">
+            <div class="skeleton-table">
+                <div class="skeleton skeleton-row"></div>
+                <div class="skeleton skeleton-row"></div>
+                <div class="skeleton skeleton-row"></div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+</div>

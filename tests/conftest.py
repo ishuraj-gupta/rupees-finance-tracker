@@ -1,10 +1,12 @@
 import os
 import pytest
+from core.security import rate_limiter
 from finance_app import create_app
 
 
 @pytest.fixture
 def app(tmp_path):
+    rate_limiter.reset()
     users_file = os.path.join(tmp_path, 'users.json')
     user_data_dir = os.path.join(tmp_path, 'user_data')
     test_app = create_app({
@@ -12,6 +14,9 @@ def app(tmp_path):
         'SECRET_KEY': 'test-secret-key',
         'USERS_FILE': users_file,
         'USER_DATA_DIR': user_data_dir,
+        'CSRF_ENABLED': False,
+        'RATE_LIMIT_ENABLED': False,
+        'ADMIN_EMAIL': 'ishurajgupta618@gamil.com',
     })
     yield test_app
 

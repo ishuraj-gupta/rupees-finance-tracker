@@ -1,0 +1,21 @@
+<!-- Administrator Dashboard View -->
+<div id="adminView" class="saas-view">
+    <div class="page-header">
+        <div>
+            <h1 class="page-title">Administrator Console</h1>
+            <p class="page-subtitle">Platform analytics, subscription oversight, integration status, and audit logs</p>
+        </div>
+        <span class="plan-pill admin">Admin · Unrestricted</span>
+    </div>
+
+    {% if entitlements.is_admin %}
+    <div id="adminDashboardContent">
+        <div class="kpi-grid">
+            <div class="kpi-card"><div class="skeleton skeleton-lg"></div></div>
+            <div class="kpi-card"><div class="skeleton skeleton-lg"></div></div>
+            <div class="kpi-card"><div class="skeleton skeleton-lg"></div></div>
+            <div class="kpi-card"><div class="skeleton skeleton-lg"></div></div>
+        </div>
+    </div>
+    {% endif %}
+</div>

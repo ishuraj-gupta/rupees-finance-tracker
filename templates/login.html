@@ -1,86 +1,203 @@
 {% extends "base.html" %}
 
-{% block title %}Sign In - Rupees Finance Tracker{% endblock %}
-{% block robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block title %}Rupees Finance Tracker — Intelligent Personal Finance in INR{% endblock %}
+{% block meta_description %}Take control of your money with intelligent financial tracking, AI budgeting, currency conversion, and loan calculators in Indian Rupees (INR).{% endblock %}
+{% block robots %}{% if is_home %}<meta name="robots" content="index, follow">{% else %}<meta name="robots" content="noindex, nofollow">{% endif %}{% endblock %}
+{% block canonical %}{% if is_home %}<link rel="canonical" href="{{ site_base_url }}/">{% endif %}{% endblock %}
+{% block open_graph %}
+{% if is_home %}
+<meta property="og:type" content="website">
+<meta property="og:locale" content="en_IN">
+<meta property="og:site_name" content="Rupees Finance Tracker">
+<meta property="og:title" content="Rupees Finance Tracker — Personal Finance SaaS in INR">
+<meta property="og:description" content="Take control of your money with intelligent financial tracking, budgeting, and personalized insights.">
+<meta property="og:url" content="{{ site_base_url }}/">
+{% endif %}
+{% endblock %}
+{% block structured_data %}
+{% if is_home %}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "Rupees Finance Tracker",
+  "url": "{{ site_base_url }}/",
+  "applicationCategory": "FinanceApplication",
+  "operatingSystem": "Web",
+  "inLanguage": "en-IN",
+  "description": "Take control of your money with intelligent financial tracking, budgeting, and personalized insights in Indian Rupees (INR).",
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+  }
+}
+</script>
+{% endif %}
+{% endblock %}
 {% block body_class %}auth-page{% endblock %}
 
 {% block content %}
-<main class="auth-wrapper">
-    <div class="auth-brand">
-        <span class="brand-mark" aria-hidden="true">₹</span>
-        <span class="brand-name">Rupees Finance Tracker</span>
+<header class="public-topbar">
+    <div class="public-topbar-inner">
+        <a href="/" class="brand-link" aria-label="Rupees Finance Tracker home">
+            <img src="{{ url_for('static', filename='img/logo-light.svg') }}" alt="Rupees Finance Tracker" height="36">
+        </a>
+        <nav class="public-nav" aria-label="Public navigation">
+            <a href="/pricing" class="btn btn-secondary btn-sm">Pricing</a>
+            <a href="#authCard" class="btn btn-primary btn-sm" onclick="switchAuthTab('register')">Get Started — Free</a>
+        </nav>
     </div>
+</header>
 
-    <div class="auth-card">
-        <h1 class="auth-title" id="authHeading">Sign in to your account</h1>
-        <p class="auth-subtitle" id="authSubheading">Personal finance management in INR</p>
+<main class="auth-layout">
+    <!-- Left Column: Product Intro & Subscription Overview -->
+    <section class="auth-showcase" aria-label="Platform overview">
+        <div class="eyebrow-pill">Indian Rupee (INR) Finance Platform</div>
+        <h1 class="showcase-title">Take control of your money with intelligent financial tracking, budgeting, and personalized insights.</h1>
+        <p class="showcase-copy">
+            Built for Indian households and professionals. Track cash flow in ₹, monitor April–March financial year savings, plan daily to monthly budgets, convert global currencies, and evaluate loan EMIs.
+        </p>
 
-        <div class="segmented-tabs" role="tablist" aria-label="Authentication mode">
-            <button type="button" class="tab-btn active" data-auth-tab="login" onclick="switchAuthTab('login')" role="tab" aria-selected="true">
-                Sign in
-            </button>
-            <button type="button" class="tab-btn" data-auth-tab="register" onclick="switchAuthTab('register')" role="tab" aria-selected="false">
-                Register
-            </button>
-        </div>
-
-        <div id="authError" class="alert-banner error" role="alert">
-            <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
-            <span id="authErrorText"></span>
-        </div>
-
-        <div id="authSuccess" class="alert-banner success" role="status">
-            <i class="fas fa-check-circle" aria-hidden="true"></i>
-            <span id="authSuccessText"></span>
-        </div>
-
-        <form id="loginTab" class="tab-content active auth-form-stack" onsubmit="handleLogin(event)" novalidate>
-            <div class="field-group">
-                <label for="loginUsername">Username</label>
-                <input type="text" id="loginUsername" name="username" placeholder="Enter your username" autocomplete="username" required>
+        <div class="mini-plans-grid" aria-label="Subscription plans overview">
+            {% for plan in plans %}
+            <div class="mini-plan-card {% if plan.id == 'pro' %}highlighted{% endif %}">
+                <div class="mini-plan-head">
+                    <span class="mini-plan-name">{{ plan.name }}</span>
+                    <span class="mini-plan-price tabular-nums">${{ plan.price_usd }}<span>/mo</span></span>
+                </div>
+                <p class="mini-plan-desc">{{ plan.description }}</p>
             </div>
+            {% endfor %}
+        </div>
 
-            <div class="field-group">
-                <label for="loginPassword">Password</label>
-                <div class="password-field">
-                    <input type="password" id="loginPassword" name="password" placeholder="Enter your password" autocomplete="current-password" required>
-                    <button type="button" class="password-toggle" onclick="togglePassword('loginPassword', this)" aria-label="Show password">
-                        <i class="fas fa-eye" aria-hidden="true"></i>
-                    </button>
+        <div class="showcase-links">
+            <a href="/pricing" class="text-link">
+                Compare all plan features <i data-lucide="arrow-right" class="icon-inline"></i>
+            </a>
+        </div>
+    </section>
+
+    <!-- Right Column: Authentication Card -->
+    <section class="auth-card-wrap" id="authCard">
+        <div class="auth-card">
+            <div class="auth-card-logo">
+                <img src="{{ url_for('static', filename='img/logo-mark.svg') }}" alt="" width="34" height="34">
+                <div>
+                    <h2 class="auth-title" id="authHeading">Sign in to your account</h2>
+                    <p class="auth-subtitle" id="authSubheading">Access your private financial workspace</p>
                 </div>
             </div>
 
-            <button type="submit" id="loginSubmitBtn" class="btn btn-primary btn-full">
-                Sign in
-            </button>
-        </form>
-
-        <form id="registerTab" class="tab-content auth-form-stack" onsubmit="handleRegister(event)" novalidate>
-            <div class="field-group">
-                <label for="regUsername">Username</label>
-                <input type="text" id="regUsername" name="username" placeholder="Choose a username" autocomplete="username" required>
+            <div class="segmented-tabs" role="tablist" aria-label="Authentication mode">
+                <button type="button" class="tab-btn active" data-auth-tab="login" onclick="switchAuthTab('login')" role="tab" aria-selected="true">
+                    Sign in
+                </button>
+                <button type="button" class="tab-btn" data-auth-tab="register" onclick="switchAuthTab('register')" role="tab" aria-selected="false">
+                    Register
+                </button>
+                <button type="button" class="tab-btn" data-auth-tab="forgot" onclick="switchAuthTab('forgot')" role="tab" aria-selected="false">
+                    Reset
+                </button>
             </div>
 
-            <div class="field-group">
-                <label for="regEmail">Email address</label>
-                <input type="email" id="regEmail" name="email" placeholder="name@example.com" autocomplete="email" required>
+            <div id="authError" class="alert-banner error" role="alert">
+                <i data-lucide="alert-circle" class="icon-sm"></i>
+                <span id="authErrorText"></span>
             </div>
 
-            <div class="field-group">
-                <label for="regPassword">Password</label>
-                <div class="password-field">
-                    <input type="password" id="regPassword" name="password" placeholder="Minimum 6 characters" autocomplete="new-password" minlength="6" required>
-                    <button type="button" class="password-toggle" onclick="togglePassword('regPassword', this)" aria-label="Show password">
-                        <i class="fas fa-eye" aria-hidden="true"></i>
-                    </button>
+            <div id="authSuccess" class="alert-banner success" role="status">
+                <i data-lucide="check-circle-2" class="icon-sm"></i>
+                <span id="authSuccessText"></span>
+            </div>
+
+            <!-- Login Form -->
+            <form id="loginTab" class="tab-content active auth-form-stack" onsubmit="handleLogin(event)" novalidate>
+                <div class="field-group">
+                    <label for="loginUsername">Username or Email</label>
+                    <input type="text" id="loginUsername" name="username" placeholder="Enter username or email" autocomplete="username" required>
                 </div>
-            </div>
 
-            <button type="submit" id="registerSubmitBtn" class="btn btn-primary btn-full">
-                Create account
-            </button>
-        </form>
-    </div>
+                <div class="field-group">
+                    <div class="label-row">
+                        <label for="loginPassword">Password</label>
+                        <button type="button" class="inline-link-btn" onclick="switchAuthTab('forgot')">Forgot password?</button>
+                    </div>
+                    <div class="password-field">
+                        <input type="password" id="loginPassword" name="password" placeholder="Enter your password" autocomplete="current-password" required>
+                        <button type="button" class="password-toggle" onclick="togglePassword('loginPassword', this)" aria-label="Show password">
+                            <i data-lucide="eye" class="icon-sm"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <button type="submit" id="loginSubmitBtn" class="btn btn-primary btn-full">
+                    Sign in
+                </button>
+            </form>
+
+            <!-- Register Form -->
+            <form id="registerTab" class="tab-content auth-form-stack" onsubmit="handleRegister(event)" novalidate>
+                <div class="field-group">
+                    <label for="regUsername">Username</label>
+                    <input type="text" id="regUsername" name="username" placeholder="2–32 chars (letters, numbers, _ . -)" autocomplete="username" required>
+                </div>
+
+                <div class="field-group">
+                    <label for="regEmail">Email address</label>
+                    <input type="email" id="regEmail" name="email" placeholder="name@example.com" autocomplete="email" required>
+                </div>
+
+                <div class="field-group">
+                    <label for="regPassword">Password</label>
+                    <div class="password-field">
+                        <input type="password" id="regPassword" name="password" placeholder="Minimum 6 characters" autocomplete="new-password" minlength="6" required>
+                        <button type="button" class="password-toggle" onclick="togglePassword('regPassword', this)" aria-label="Show password">
+                            <i data-lucide="eye" class="icon-sm"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <button type="submit" id="registerSubmitBtn" class="btn btn-primary btn-full">
+                    Get Started — Free
+                </button>
+            </form>
+
+            <!-- Forgot Password / Token Reset Form -->
+            <div id="forgotTab" class="tab-content auth-form-stack">
+                <form onsubmit="handleForgotRequest(event)" class="auth-form-stack" novalidate>
+                    <div class="field-group">
+                        <label for="forgotEmail">Account Email</label>
+                        <input type="email" id="forgotEmail" placeholder="name@example.com" autocomplete="email" required>
+                    </div>
+                    <button type="submit" id="forgotSubmitBtn" class="btn btn-secondary btn-full">
+                        Request Reset Token
+                    </button>
+                </form>
+
+                <hr class="divider">
+
+                <form onsubmit="handleResetConfirm(event)" class="auth-form-stack" novalidate>
+                    <div class="field-group">
+                        <label for="resetToken">Reset Token</label>
+                        <input type="text" id="resetToken" placeholder="Paste your reset token" required>
+                    </div>
+                    <div class="field-group">
+                        <label for="resetNewPassword">New Password</label>
+                        <div class="password-field">
+                            <input type="password" id="resetNewPassword" placeholder="Minimum 6 characters" minlength="6" required>
+                            <button type="button" class="password-toggle" onclick="togglePassword('resetNewPassword', this)" aria-label="Show password">
+                                <i data-lucide="eye" class="icon-sm"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <button type="submit" id="resetConfirmBtn" class="btn btn-primary btn-full">
+                        Update Password
+                    </button>
+                </form>
+            </div>
+        </div>
+    </section>
 </main>
 {% endblock %}
 
@@ -88,31 +205,35 @@
 <script>
 function switchAuthTab(tabName) {
     hideAuthMessages();
-    const isLogin = tabName === 'login';
-    document.getElementById('authHeading').textContent = isLogin ? 'Sign in to your account' : 'Create an account';
-    document.getElementById('authSubheading').textContent = isLogin ? 'Personal finance management in INR' : 'Start tracking income, expenses, and budgets';
+    const titles = {
+        login: ['Sign in to your account', 'Access your private financial workspace'],
+        register: ['Create your Free account', 'Start managing finances in Indian Rupees'],
+        forgot: ['Reset your password', 'Recover access securely with a reset token'],
+    };
+    const [h, sub] = titles[tabName] || titles.login;
+    document.getElementById('authHeading').textContent = h;
+    document.getElementById('authSubheading').textContent = sub;
 
     document.querySelectorAll('.tab-btn').forEach(btn => {
         const isActive = btn.dataset.authTab === tabName;
         btn.classList.toggle('active', isActive);
         btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
     });
-    document.getElementById('loginTab').classList.toggle('active', isLogin);
-    document.getElementById('registerTab').classList.toggle('active', !isLogin);
+    document.getElementById('loginTab').classList.toggle('active', tabName === 'login');
+    document.getElementById('registerTab').classList.toggle('active', tabName === 'register');
+    document.getElementById('forgotTab').classList.toggle('active', tabName === 'forgot');
 }
 
 function showAuthError(message) {
-    const err = document.getElementById('authError');
     document.getElementById('authSuccess').classList.remove('show');
     document.getElementById('authErrorText').textContent = message;
-    err.classList.add('show');
+    document.getElementById('authError').classList.add('show');
 }
 
 function showAuthSuccess(message) {
-    const succ = document.getElementById('authSuccess');
     document.getElementById('authError').classList.remove('show');
     document.getElementById('authSuccessText').textContent = message;
-    succ.classList.add('show');
+    document.getElementById('authSuccess').classList.add('show');
 }
 
 function hideAuthMessages() {
@@ -122,34 +243,27 @@ function hideAuthMessages() {
 
 function togglePassword(inputId, btn) {
     const input = document.getElementById(inputId);
-    const icon = btn.querySelector('i');
-    if (input.type === 'password') {
-        input.type = 'text';
-        icon.className = 'fas fa-eye-slash';
-        btn.setAttribute('aria-label', 'Hide password');
-    } else {
-        input.type = 'password';
-        icon.className = 'fas fa-eye';
-        btn.setAttribute('aria-label', 'Show password');
-    }
+    const isHidden = input.type === 'password';
+    input.type = isHidden ? 'text' : 'password';
+    btn.setAttribute('aria-label', isHidden ? 'Hide password' : 'Show password');
+    btn.innerHTML = `<i data-lucide="${isHidden ? 'eye-off' : 'eye'}" class="icon-sm"></i>`;
+    if (window.lucide) window.lucide.createIcons();
 }
 
 async function handleLogin(event) {
     event.preventDefault();
     hideAuthMessages();
-
     const username = document.getElementById('loginUsername').value.trim();
     const password = document.getElementById('loginPassword').value;
     const btn = document.getElementById('loginSubmitBtn');
 
     if (!username || !password) {
-        showAuthError('Enter both username and password.');
+        showAuthError('Enter both username/email and password.');
         return;
     }
 
     btn.disabled = true;
     btn.textContent = 'Signing in...';
-
     try {
         const response = await fetch('/api/login', {
             method: 'POST',
@@ -157,14 +271,13 @@ async function handleLogin(event) {
             body: JSON.stringify({ username, password })
         });
         const data = await response.json();
-
         if (response.ok && data.success) {
-            window.location.href = '/dashboard';
+            window.location.href = data.onboarding_completed ? '/dashboard' : '/onboarding';
         } else {
-            showAuthError(data.error || 'Invalid username or password.');
+            showAuthError(data.error || 'Invalid credentials.');
         }
-    } catch (error) {
-        showAuthError('Unable to reach server. Please try again.');
+    } catch (e) {
+        showAuthError('Network error. Please try again.');
     } finally {
         btn.disabled = false;
         btn.textContent = 'Sign in';
@@ -174,17 +287,15 @@ async function handleLogin(event) {
 async function handleRegister(event) {
     event.preventDefault();
     hideAuthMessages();
-
     const username = document.getElementById('regUsername').value.trim();
     const email = document.getElementById('regEmail').value.trim();
     const password = document.getElementById('regPassword').value;
     const btn = document.getElementById('registerSubmitBtn');
 
     if (!username || !email || !password) {
-        showAuthError('All fields are required.');
+        showAuthError('All registration fields are required.');
         return;
     }
-
     if (password.length < 6) {
         showAuthError('Password must be at least 6 characters.');
         return;
@@ -192,7 +303,6 @@ async function handleRegister(event) {
 
     btn.disabled = true;
     btn.textContent = 'Creating account...';
-
     try {
         const response = await fetch('/api/register', {
             method: 'POST',
@@ -200,27 +310,97 @@ async function handleRegister(event) {
             body: JSON.stringify({ username, email, password })
         });
         const data = await response.json();
-
         if (response.ok && data.success) {
-            showAuthSuccess('Account created. Sign in with your credentials.');
+            showAuthSuccess('Free account created. Signing you in...');
+            const loginRes = await fetch('/api/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username, password })
+            });
+            if (loginRes.ok) {
+                window.location.href = '/onboarding';
+                return;
+            }
             document.getElementById('loginUsername').value = username;
-            document.getElementById('loginPassword').value = '';
-            setTimeout(() => switchAuthTab('login'), 700);
+            switchAuthTab('login');
         } else {
             showAuthError(data.error || 'Registration failed.');
         }
-    } catch (error) {
-        showAuthError('Unable to reach server. Please try again.');
+    } catch (e) {
+        showAuthError('Network error. Please try again.');
     } finally {
         btn.disabled = false;
-        btn.textContent = 'Create account';
+        btn.textContent = 'Get Started — Free';
+    }
+}
+
+async function handleForgotRequest(event) {
+    event.preventDefault();
+    hideAuthMessages();
+    const email = document.getElementById('forgotEmail').value.trim();
+    const btn = document.getElementById('forgotSubmitBtn');
+    if (!email) {
+        showAuthError('Enter your account email.');
+        return;
+    }
+    btn.disabled = true;
+    btn.textContent = 'Requesting...';
+    try {
+        const res = await fetch('/api/auth/forgot-password', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+            showAuthSuccess(data.message + ' (SMTP delivery must be configured for automated email delivery.)');
+        } else {
+            showAuthError(data.error || 'Could not process reset request.');
+        }
+    } catch (e) {
+        showAuthError('Network error. Please try again.');
+    } finally {
+        btn.disabled = false;
+        btn.textContent = 'Request Reset Token';
+    }
+}
+
+async function handleResetConfirm(event) {
+    event.preventDefault();
+    hideAuthMessages();
+    const token = document.getElementById('resetToken').value.trim();
+    const newPassword = document.getElementById('resetNewPassword').value;
+    const btn = document.getElementById('resetConfirmBtn');
+    if (!token || newPassword.length < 6) {
+        showAuthError('Provide a valid reset token and a new password (min 6 characters).');
+        return;
+    }
+    btn.disabled = true;
+    btn.textContent = 'Updating...';
+    try {
+        const res = await fetch('/api/auth/reset-password', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token, new_password: newPassword })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+            showAuthSuccess(data.message);
+            setTimeout(() => switchAuthTab('login'), 900);
+        } else {
+            showAuthError(data.error || 'Password reset failed.');
+        }
+    } catch (e) {
+        showAuthError('Network error. Please try again.');
+    } finally {
+        btn.disabled = false;
+        btn.textContent = 'Update Password';
     }
 }
 
 window.addEventListener('DOMContentLoaded', () => {
-    if (window.location.hash === '#register') {
-        switchAuthTab('register');
-    }
+    if (window.location.hash === '#register') switchAuthTab('register');
+    if (window.location.hash === '#forgot') switchAuthTab('forgot');
 });
 </script>
 {% endblock %}

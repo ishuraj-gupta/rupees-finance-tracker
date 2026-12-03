@@ -1,18 +1,19 @@
-<!-- Budget Planner -->
-<div id="budgetFeature" class="feature-content">
+<!-- Basic Monthly Budget Planner View (Free & above) -->
+<div id="budgetsView" class="saas-view">
     <div class="page-header">
         <div>
             <h1 class="page-title">Monthly Budget Planner</h1>
-            <p class="page-subtitle">Generate an allocation plan and monitor spending against your monthly targets</p>
+            <p class="page-subtitle">Generate structured household allocations and track monthly spending progress</p>
         </div>
+        <span class="plan-pill free">Included in Free</span>
     </div>
 
     <section class="card">
         <div class="card-header">
-            <h2 class="card-title">
-                <i class="fas fa-sliders-h" aria-hidden="true"></i>
-                Budget Parameters
-            </h2>
+            <h2 class="card-title">Budget Parameters</h2>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="showView('ai-planner')">
+                <i data-lucide="sparkles" class="icon-xs"></i> Open AI Planner
+            </button>
         </div>
 
         <div class="form-grid budget-grid">
@@ -36,9 +37,7 @@
             </div>
 
             <div class="field-group btn-action-group">
-                <button type="button" class="btn btn-primary" onclick="getBudgetSuggestions()">
-                    Generate Plan
-                </button>
+                <button type="button" class="btn btn-primary" onclick="getBudgetSuggestions()">Generate Plan</button>
             </div>
         </div>
     </section>
@@ -47,13 +46,20 @@
         <div id="budgetSuggestions">
             <section class="card">
                 <div class="empty-state">
-                    <i class="fas fa-layer-group" aria-hidden="true"></i>
+                    <i data-lucide="layers" class="icon-lg"></i>
                     <h3>No allocation generated</h3>
                     <p>Set your monthly income and savings target above, then click Generate Plan.</p>
                 </div>
             </section>
         </div>
 
-        <div id="budgetProgress"></div>
+        <div id="budgetProgress">
+            <section class="card">
+                <div class="skeleton-table">
+                    <div class="skeleton skeleton-row"></div>
+                    <div class="skeleton skeleton-row"></div>
+                </div>
+            </section>
+        </div>
     </div>
 </div>

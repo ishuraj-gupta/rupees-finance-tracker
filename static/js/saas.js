@@ -1,0 +1,521 @@
+// SaaS Modules: Analytics, Reports, AI Budget Planner, Automation (AA), Subscription, Settings, Admin
+
+async function loadAnalyticsView() {
+    const { ok, data } = await apiFetch('/api/daily?days=30');
+    const canvas = document.getElementById('dailyChart');
+    if (ok && canvas && typeof Chart !== 'undefined') {
+        if (charts.daily) charts.daily.destroy();
+        charts.daily = new Chart(canvas.getContext('2d'), {
+            type: 'line',
+            data: {
+                labels: data.dates || [],
+                datasets: [{
+                    label: 'Running Balance (₹)',
+                    data: data.balances || [],
+                    borderColor: '#000078',
+                    backgroundColor: 'rgba(29, 78, 216, 0.08)',
+                    fill: true,
+                    tension: 0.25,
+                }],
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    x: { grid: { display: false } },
+                    y: { grid: { color: '#F1F5F9' }, ticks: { callback: v => formatRupees(v) } },
+                },
+            },
+        });
+    }
+}
+
+async function loadReportsView() {
+    const container = document.getElementById('reportsContent');
+    if (!container) return;
+    const { ok, data } = await apiFetch('/api/reports/summary');
+    if (!ok) {
+        container.innerHTML = `<section class="card"><div class="inline-alert warning">Unable to load financial reports.</div></section>`;
+        return;
+    }
+
+    const monthly = data.monthly_series || { raw_months: [], income: [], expense: [], savings: [] };
+    let monthRows = '';
+    (monthly.raw_months || []).forEach((m, idx) => {
+        monthRows += `
+            <tr>
+                <td class="tabular-nums">${escapeHtml(m)}</td>
+                <td class="col-right tabular-nums text-success">₹${Number(monthly.income[idx] || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                <td class="col-right tabular-nums text-danger">₹${Number(monthly.expense[idx] || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                <td class="col-right tabular-nums">₹${Number(monthly.savings[idx] || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+            </tr>`;
+    });
+
+    const gstRows = (data.gst_breakdown || []).map(g => `
+        <tr>
+            <td>${escapeHtml(g.category)}</td>
+            <td class="col-right tabular-nums">₹${Number(g.gst_amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+        </tr>`).join('');
+
+    container.innerHTML = `
+        <div class="two-col-split">
+            <section class="card">
+                <div class="card-header"><h2 class="card-title">Monthly Cash Flow Statement</h2></div>
+                ${monthRows ? `<div class="table-scroll"><table class="data-table"><thead><tr><th>Month</th><th class="col-right">Income</th><th class="col-right">Expenses</th><th class="col-right">Net Savings</th></tr></thead><tbody>${monthRows}</tbody></table></div>` : `<div class="empty-state"><p>No monthly data recorded yet.</p></div>`}
+            </section>
+            <section class="card">
+                <div class="card-header"><h2 class="card-title">Estimated GST by Category</h2></div>
+                ${gstRows ? `<div class="table-scroll"><table class="data-table"><thead><tr><th>Category</th><th class="col-right">Estimated GST</th></tr></thead><tbody>${gstRows}</tbody></table></div>` : `<div class="empty-state"><p>No GST-eligible expenses recorded yet.</p></div>`}
+            </section>
+        </div>`;
+}
+
+// ==========================================================================
+// Pro AI Budget Planner
+// ==========================================================================
+
+async function generateAIBudget(event) {
+    event.preventDefault();
+    const btn = document.getElementById('aiGenerateBtn');
+    const resultDiv = document.getElementById('aiBudgetResult');
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Generating plan...';
+    }
+    if (resultDiv) {
+        resultDiv.innerHTML = `<section class="card"><div class="skeleton-table"><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div></div></section>`;
+    }
+
+    try {
+        const payload = {
+            period_type: document.getElementById('aiPeriod').value,
+            month_year: document.getElementById('aiMonthYear').value,
+            monthly_income: parseFloat(document.getElementById('aiIncome').value),
+            fixed_expenses: parseFloat(document.getElementById('aiFixed').value || 0),
+            variable_expenses: parseFloat(document.getElementById('aiVariable').value || 0),
+            savings_target: parseFloat(document.getElementById('aiSavingsTarget').value || 20),
+            financial_goals: document.getElementById('aiGoals').value.trim(),
+        };
+
+        const { ok, data } = await apiFetch('/api/ai/budget/generate', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+        });
+
+        if (ok && data.success) {
+            renderAIBudgetPlan(data);
+            await loadAIBudgetHistory();
+            showNotification('AI budget plan generated.');
+        } else {
+            resultDiv.innerHTML = `<section class="card"><div class="inline-alert warning"><strong>${escapeHtml(data.code || 'AI Error')}:</strong> ${escapeHtml(data.error || 'Could not generate AI budget.')}</div></section>`;
+        }
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = '<i data-lucide="sparkles" class="icon-xs"></i> Generate AI Budget';
+            refreshIcons();
+        }
+    }
+}
+
+function renderAIBudgetPlan(data) {
+    const plan = data.plan || {};
+    const fmt = v => Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const allocRows = Object.entries(plan.category_allocations || {}).map(([cat, amt]) => `
+        <div class="budget-row">
+            <span class="budget-row-title">${escapeHtml(cat)}</span>
+            <span class="budget-row-amount">₹${fmt(amt)}</span>
+        </div>`).join('');
+
+    const notes = (plan.missing_data_notes || []).map(n => `<li>${escapeHtml(n)}</li>`).join('');
+    const recs = (plan.spending_recommendations || []).concat(plan.improvement_suggestions || [])
+        .map(r => `<li>${escapeHtml(r)}</li>`).join('');
+    const alerts = (plan.deviation_alerts || []).map(a => `<div class="inline-alert warning">${escapeHtml(a)}</div>`).join('');
+
+    document.getElementById('aiBudgetResult').innerHTML = `
+        <section class="card">
+            <div class="card-header">
+                <h2 class="card-title">AI Plan (${escapeHtml(data.period_type)} · ${escapeHtml(data.month_year)})</h2>
+                <button type="button" class="btn btn-primary btn-sm" onclick="applyAIPlan('${escapeHtml(data.plan_uid)}')">Apply to Monthly Budget</button>
+            </div>
+
+            <div class="loan-kpi-grid">
+                <div class="loan-kpi-card"><div class="loan-kpi-label">Monthly Budget</div><div class="loan-kpi-value">₹${fmt(plan.recommended_monthly_budget)}</div></div>
+                <div class="loan-kpi-card"><div class="loan-kpi-label">Weekly Target</div><div class="loan-kpi-value">₹${fmt(plan.weekly_spending_allowance)}</div></div>
+                <div class="loan-kpi-card"><div class="loan-kpi-label">Daily Allowance</div><div class="loan-kpi-value">₹${fmt(plan.daily_spending_allowance)}</div></div>
+                <div class="loan-kpi-card"><div class="loan-kpi-label">Savings Target</div><div class="loan-kpi-value text-success">₹${fmt(plan.recommended_savings_amount)}</div></div>
+            </div>
+
+            ${alerts}
+
+            <div class="two-col-split" style="margin-top: 14px;">
+                <div class="loan-details-box">
+                    <h4>Category Limits (Excluding Loans/EMIs)</h4>
+                    ${allocRows}
+                </div>
+                <div class="loan-details-box">
+                    <h4>Insights &amp; Data Notes</h4>
+                    ${recs ? `<ul style="padding-left: 18px; margin-bottom: 10px; font-size: 0.83rem;">${recs}</ul>` : ''}
+                    ${notes ? `<div class="muted-note"><strong>Data notes:</strong><ul style="padding-left: 18px; margin-top: 4px;">${notes}</ul></div>` : ''}
+                </div>
+            </div>
+
+            <div class="inline-alert info">${escapeHtml(plan.disclaimer || '')}</div>
+        </section>`;
+}
+
+async function applyAIPlan(planUid) {
+    const { ok, data } = await apiFetch(`/api/ai/budget/plans/${encodeURIComponent(planUid)}/apply`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+    });
+    if (ok && data.success) {
+        showNotification('AI budget applied to monthly tracker.');
+        await loadAIBudgetHistory();
+    } else {
+        showNotification(data.error || 'Could not apply budget.', 'error');
+    }
+}
+
+async function loadAIBudgetHistory() {
+    const container = document.getElementById('aiBudgetHistory');
+    if (!container) return;
+    const { ok, data } = await apiFetch('/api/ai/budget/plans');
+    if (!ok) return;
+    const plans = data.plans || [];
+    if (!plans.length) {
+        container.innerHTML = `<div class="empty-state"><p>No AI budget plans generated yet.</p></div>`;
+        return;
+    }
+    container.innerHTML = `
+        <div class="table-scroll">
+            <table class="data-table">
+                <thead><tr><th>Month</th><th>Period</th><th>Income</th><th>Target</th><th>Status</th><th class="col-right">Action</th></tr></thead>
+                <tbody>
+                    ${plans.map(p => `
+                        <tr>
+                            <td class="tabular-nums">${escapeHtml(p.month_year)}</td>
+                            <td>${escapeHtml(p.period_type)}</td>
+                            <td class="tabular-nums">₹${Number(p.monthly_income).toLocaleString('en-IN')}</td>
+                            <td class="tabular-nums">${p.savings_target_percent}%</td>
+                            <td>${p.applied_to_budget ? '<span class="status-badge success">Applied</span>' : '<span class="status-badge neutral">Saved</span>'}</td>
+                            <td class="col-right"><button type="button" class="btn btn-secondary btn-xs" onclick="applyAIPlan('${escapeHtml(p.plan_uid)}')">Apply</button></td>
+                        </tr>`).join('')}
+                </tbody>
+            </table>
+        </div>`;
+}
+
+// ==========================================================================
+// Premium RBI Account Aggregator Automation
+// ==========================================================================
+
+async function loadAutomationOverview() {
+    const container = document.getElementById('automationContent');
+    if (!container) return;
+    const { ok, data } = await apiFetch('/api/automation/overview');
+    if (!ok) return;
+
+    const prov = data.provider || {};
+    const institutions = (data.supported_institutions || []).map(inst => `
+        <option value="${escapeHtml(inst.name)}">${escapeHtml(inst.name)}</option>`).join('');
+
+    const consentRows = (data.consents || []).map(c => `
+        <tr>
+            <td>${escapeHtml(c.institution_name)}</td>
+            <td>${escapeHtml(c.provider)}</td>
+            <td><span class="status-badge neutral">${escapeHtml(c.status)}</span></td>
+            <td class="col-right">${c.status !== 'REVOKED' ? `<button type="button" class="btn btn-danger-outline btn-xs" onclick="revokeConsent('${escapeHtml(c.consent_uid)}')">Revoke</button>` : '—'}</td>
+        </tr>`).join('');
+
+    container.innerHTML = `
+        <section class="card">
+            <div class="card-header">
+                <h2 class="card-title">RBI Account Aggregator Provider Status</h2>
+                <span class="status-badge ${prov.credentials_configured ? 'success' : 'neutral'}">${prov.credentials_configured ? 'Configured' : 'Credentials Pending'}</span>
+            </div>
+            <p class="muted-note">${escapeHtml(prov.note || '')}</p>
+            ${!prov.credentials_configured ? `<div class="inline-alert info">Missing backend environment variables: <code>${escapeHtml((prov.missing_env || []).join(', '))}</code>. No simulated or fake bank data is generated.</div>` : ''}
+        </section>
+
+        <section class="card">
+            <div class="card-header"><h2 class="card-title">Request Account Consent (No Passwords, PINs, OTPs, or CVVs)</h2></div>
+            <form onsubmit="requestAAConsent(event)" class="form-grid">
+                <div class="field-group">
+                    <label for="aaInstitution">Supported Institution</label>
+                    <select id="aaInstitution">${institutions}</select>
+                </div>
+                <div class="field-group">
+                    <label for="aaAccountType">Account Type</label>
+                    <select id="aaAccountType">
+                        <option value="bank">Bank Account</option>
+                        <option value="upi">UPI Statement</option>
+                        <option value="debit_card">Debit Card</option>
+                        <option value="credit_card">Credit Card</option>
+                    </select>
+                </div>
+                <div class="field-group">
+                    <label style="display:flex;align-items:center;gap:8px;height:38px;cursor:pointer;">
+                        <input type="checkbox" id="aaExplicitConsent" style="width:16px;height:16px;">
+                        <span>I grant explicit AA consent</span>
+                    </label>
+                </div>
+                <div class="field-group btn-action-group">
+                    <button type="submit" class="btn btn-navy">Initiate AA Consent</button>
+                </div>
+            </form>
+        </section>
+
+        <section class="card">
+            <div class="card-header"><h2 class="card-title">Consent Records &amp; Sync Logs</h2></div>
+            ${consentRows ? `<div class="table-scroll"><table class="data-table"><thead><tr><th>Institution</th><th>Provider</th><th>Status</th><th class="col-right">Action</th></tr></thead><tbody>${consentRows}</tbody></table></div>` : `<div class="empty-state"><p>No AA consent records initiated yet.</p></div>`}
+        </section>`;
+}
+
+async function requestAAConsent(event) {
+    event.preventDefault();
+    const { ok, data } = await apiFetch('/api/automation/consents', {
+        method: 'POST',
+        body: JSON.stringify({
+            institution_name: document.getElementById('aaInstitution').value,
+            account_type: document.getElementById('aaAccountType').value,
+            explicit_consent: document.getElementById('aaExplicitConsent').checked,
+        }),
+    });
+    if (ok && data.success) {
+        showNotification('Consent initiated.');
+        await loadAutomationOverview();
+    } else {
+        showNotification(data.error || 'Consent request blocked.', 'error');
+    }
+}
+
+async function revokeConsent(consentUid) {
+    const { ok } = await apiFetch(`/api/automation/consents/${encodeURIComponent(consentUid)}/revoke`, { method: 'POST' });
+    if (ok) {
+        showNotification('Consent revoked.');
+        await loadAutomationOverview();
+    }
+}
+
+// ==========================================================================
+// Subscription & Payment Management
+// ==========================================================================
+
+async function loadSubscriptionView() {
+    const res = await apiFetch('/api/subscription');
+    if (res.ok && res.data.entitlements) {
+        currentEntitlements = res.data.entitlements;
+        const sub = currentEntitlements.subscription || {};
+        const card = document.getElementById('currentSubCard');
+        if (card) {
+            card.innerHTML = `
+                <div class="card-header">
+                    <div>
+                        <h2 class="card-title">Active Plan: ${escapeHtml(currentEntitlements.plan_id.toUpperCase())}</h2>
+                        <span class="muted-note">Status: ${escapeHtml(currentEntitlements.subscription_status)} · Provider: ${escapeHtml(sub.payment_provider || 'none')}</span>
+                    </div>
+                    ${(!currentEntitlements.is_admin && sub.plan_id !== 'free' && !sub.cancel_at_period_end) ? `<button type="button" class="btn btn-danger-outline btn-sm" onclick="cancelPaidPlan()">Cancel at Period End</button>` : ''}
+                </div>`;
+        }
+    }
+    await loadBillingHistory();
+}
+
+async function activateFreePlan() {
+    const { ok, data } = await apiFetch('/api/subscription/activate-free', { method: 'POST' });
+    if (ok && data.success) {
+        showNotification('Free plan active.');
+        await checkAuth();
+        await loadSubscriptionView();
+    }
+}
+
+async function startCheckout(planId) {
+    const provider = document.querySelector('input[name="billingProvider"]:checked')?.value || 'razorpay';
+    const feedback = document.getElementById('gatewayFeedback');
+    const { ok, data } = await apiFetch('/api/subscription/checkout', {
+        method: 'POST',
+        body: JSON.stringify({ plan_id: planId, provider }),
+    });
+    if (ok && data.success) {
+        if (data.checkout_url) {
+            window.location.href = data.checkout_url;
+        } else {
+            feedback.innerHTML = `<div class="inline-alert ok">Checkout order created (${escapeHtml(data.order_id || data.payment_uid)}). Complete payment via Razorpay checkout handler.</div>`;
+        }
+    } else {
+        feedback.innerHTML = `<div class="inline-alert warning"><strong>${escapeHtml(data.code || 'Payment Setup Needed')}:</strong> ${escapeHtml(data.error || 'Gateway unavailable')}</div>`;
+        showNotification(data.error || 'Payment gateway configuration required.', 'error');
+    }
+}
+
+async function cancelPaidPlan() {
+    if (!confirm('Cancel subscription at the end of the current billing period?')) return;
+    const { ok, data } = await apiFetch('/api/subscription/cancel', {
+        method: 'POST',
+        body: JSON.stringify({ immediate: false }),
+    });
+    if (ok && data.success) {
+        showNotification(data.message);
+        await loadSubscriptionView();
+    }
+}
+
+async function loadBillingHistory() {
+    const container = document.getElementById('billingHistoryContainer');
+    if (!container) return;
+    const { ok, data } = await apiFetch('/api/subscription/billing-history');
+    if (!ok) return;
+    const invoices = data.invoices || [];
+    if (!invoices.length) {
+        container.innerHTML = `<div class="empty-state"><p>No payment invoices recorded yet.</p></div>`;
+        return;
+    }
+    container.innerHTML = `
+        <div class="table-scroll">
+            <table class="data-table">
+                <thead><tr><th>Invoice</th><th>Plan</th><th>Provider</th><th>Status</th><th class="col-right">Amount</th></tr></thead>
+                <tbody>
+                    ${invoices.map(i => `
+                        <tr>
+                            <td class="tabular-nums">${escapeHtml(i.invoice_number)}</td>
+                            <td>${escapeHtml(i.plan_id)}</td>
+                            <td>${escapeHtml(i.provider)}</td>
+                            <td><span class="status-badge neutral">${escapeHtml(i.status)}</span></td>
+                            <td class="col-right tabular-nums">${escapeHtml(i.currency)} ${Number(i.amount).toFixed(2)}</td>
+                        </tr>`).join('')}
+                </tbody>
+            </table>
+        </div>`;
+}
+
+// ==========================================================================
+// Account Settings
+// ==========================================================================
+
+async function updateProfileSettings(event) {
+    event.preventDefault();
+    const btn = document.getElementById('saveProfileBtn');
+    btn.disabled = true;
+    try {
+        const { ok, data } = await apiFetch('/api/profile', {
+            method: 'PUT',
+            body: JSON.stringify({
+                email: document.getElementById('settingsEmail').value.trim(),
+                default_monthly_income: document.getElementById('settingsIncome').value,
+                financial_goal: document.getElementById('settingsGoal').value.trim(),
+            }),
+        });
+        if (ok && data.success) {
+            showNotification('Profile saved.');
+            await checkAuth();
+        } else {
+            showNotification(data.error || 'Could not save profile.', 'error');
+        }
+    } finally {
+        btn.disabled = false;
+    }
+}
+
+async function updatePasswordSettings(event) {
+    event.preventDefault();
+    const btn = document.getElementById('changePwBtn');
+    btn.disabled = true;
+    try {
+        const { ok, data } = await apiFetch('/api/profile/password', {
+            method: 'POST',
+            body: JSON.stringify({
+                current_password: document.getElementById('currentPasswordInput').value,
+                new_password: document.getElementById('newPasswordInput').value,
+            }),
+        });
+        if (ok && data.success) {
+            document.getElementById('currentPasswordInput').value = '';
+            document.getElementById('newPasswordInput').value = '';
+            showNotification('Password updated.');
+        } else {
+            showNotification(data.error || 'Password update failed.', 'error');
+        }
+    } finally {
+        btn.disabled = false;
+    }
+}
+
+// ==========================================================================
+// Administrator Console
+// ==========================================================================
+
+async function loadAdminDashboard() {
+    const container = document.getElementById('adminDashboardContent');
+    if (!container) return;
+
+    const [ovRes, usersRes, logsRes] = await Promise.all([
+        apiFetch('/api/admin/overview'),
+        apiFetch('/api/admin/users'),
+        apiFetch('/api/admin/audit-logs'),
+    ]);
+    if (!ovRes.ok) {
+        container.innerHTML = `<section class="card"><div class="inline-alert warning">Administrator authorization required.</div></section>`;
+        return;
+    }
+
+    const m = ovRes.data.metrics || {};
+    const h = ovRes.data.system_health || {};
+    const users = (usersRes.data && usersRes.data.users) || [];
+    const logs = (logsRes.data && logsRes.data.logs) || [];
+
+    const userRows = users.map(u => `
+        <tr>
+            <td>${escapeHtml(u.username)}</td>
+            <td>${escapeHtml(u.email)}</td>
+            <td><span class="status-badge neutral">${escapeHtml(u.role)}</span></td>
+            <td>${escapeHtml(u.plan_id)} (${escapeHtml(u.subscription_status)})</td>
+            <td class="col-right">
+                <select class="filter-select" onchange="adminSetUserPlan('${escapeHtml(u.public_id)}', this.value)">
+                    <option value="free" ${u.plan_id === 'free' ? 'selected' : ''}>Free</option>
+                    <option value="pro" ${u.plan_id === 'pro' ? 'selected' : ''}>Pro</option>
+                    <option value="premium" ${u.plan_id === 'premium' ? 'selected' : ''}>Premium</option>
+                </select>
+            </td>
+        </tr>`).join('');
+
+    const logRows = logs.slice(0, 25).map(l => `
+        <tr>
+            <td class="tabular-nums">${escapeHtml((l.created_at || '').slice(0, 19).replace('T', ' '))}</td>
+            <td>${escapeHtml(l.actor_email || 'system')}</td>
+            <td><strong>${escapeHtml(l.action)}</strong></td>
+            <td>${escapeHtml(l.resource_type)} ${escapeHtml(l.resource_id)}</td>
+        </tr>`).join('');
+
+    container.innerHTML = `
+        <section class="kpi-grid">
+            <div class="kpi-card"><div class="kpi-top"><span class="kpi-label">Registered Users</span></div><div class="kpi-value">${m.total_users}</div><div class="kpi-meta">Free: ${m.free_users} · Pro: ${m.pro_subscribers} · Premium: ${m.premium_subscribers}</div></div>
+            <div class="kpi-card"><div class="kpi-top"><span class="kpi-label">Active Paid Subs</span></div><div class="kpi-value">${m.active_paid_subscriptions}</div><div class="kpi-meta">Expired: ${m.expired_subscriptions}</div></div>
+            <div class="kpi-card"><div class="kpi-top"><span class="kpi-label">Verified Revenue</span></div><div class="kpi-value">$${Number(m.revenue_usd || 0).toFixed(2)}</div><div class="kpi-meta">INR: ₹${Number(m.revenue_inr || 0).toLocaleString('en-IN')}</div></div>
+            <div class="kpi-card"><div class="kpi-top"><span class="kpi-label">System Health</span></div><div class="kpi-value">${escapeHtml(h.database)}</div><div class="kpi-meta">Admin: ${escapeHtml(h.configured_admin_email)}</div></div>
+        </section>
+
+        <section class="card">
+            <div class="card-header"><h2 class="card-title">User &amp; Subscription Management</h2></div>
+            <div class="table-scroll"><table class="data-table"><thead><tr><th>Username</th><th>Email</th><th>Role</th><th>Subscription</th><th class="col-right">Override Plan</th></tr></thead><tbody>${userRows}</tbody></table></div>
+        </section>
+
+        <section class="card">
+            <div class="card-header"><h2 class="card-title">Recent Audit Logs</h2></div>
+            <div class="table-scroll"><table class="data-table"><thead><tr><th>Timestamp (UTC)</th><th>Actor</th><th>Action</th><th>Resource</th></tr></thead><tbody>${logRows}</tbody></table></div>
+        </section>`;
+}
+
+async function adminSetUserPlan(publicId, planId) {
+    const { ok, data } = await apiFetch(`/api/admin/users/${encodeURIComponent(publicId)}/subscription`, {
+        method: 'POST',
+        body: JSON.stringify({ plan_id: planId }),
+    });
+    if (ok && data.success) {
+        showNotification(`Updated user plan to ${planId}.`);
+        await loadAdminDashboard();
+    } else {
+        showNotification(data.error || 'Could not update plan.', 'error');
+    }
+}

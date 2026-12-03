@@ -1,73 +1,62 @@
 """Transaction API endpoints"""
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, jsonify, request
+
+from core.security import csrf_protect
+from services.entitlement_service import require_feature
 from services.transaction_service import TransactionService
-from services.auth_service import AuthService
 
 transactions_bp = Blueprint('transactions', __name__)
 transaction_service = TransactionService()
-auth_service = AuthService()
-
-
-def require_auth():
-    """Check authentication"""
-    if not auth_service.is_authenticated():
-        return jsonify({'error': 'Not authenticated'}), 401
-    return None
 
 
 @transactions_bp.route('/transaction', methods=['POST'])
+@require_feature('transaction_management', 'free')
+@csrf_protect
 def api_add_transaction():
-    """Add a new transaction in INR"""
-    auth_check = require_auth()
-    if auth_check:
-        return auth_check
-
     data = request.get_json(silent=True) or {}
     result = transaction_service.add_transaction(data)
-    status = 200 if result.get('success') else 400
+    return jsonify(result), (200 if result.get('success') else 400)
+
+
+@transactions_bp.route('/transaction/<int:transaction_id>', methods=['PUT'])
+@require_feature('transaction_management', 'free')
+@csrf_protect
+def api_update_transaction(transaction_id):
+    data = request.get_json(silent=True) or {}
+    result = transaction_service.update_transaction(transaction_id, data)
+    status = 200 if result.get('success') else (404 if result.get('error') == 'Transaction not found' else 400)
     return jsonify(result), status
 
 
 @transactions_bp.route('/transaction/<int:transaction_id>', methods=['DELETE'])
+@require_feature('transaction_management', 'free')
+@csrf_protect
 def api_delete_transaction(transaction_id):
-    """Delete a transaction"""
-    auth_check = require_auth()
-    if auth_check:
-        return auth_check
-
     result = transaction_service.delete_transaction(transaction_id)
-    status = 200 if result.get('success') else 404
-    return jsonify(result), status
+    return jsonify(result), (200 if result.get('success') else 404)
 
 
 @transactions_bp.route('/transactions', methods=['GET'])
+@require_feature('transaction_management', 'free')
 def api_get_transactions():
-    """Get all transactions"""
-    auth_check = require_auth()
-    if auth_check:
-        return auth_check
-
-    transactions = transaction_service.get_transactions()
+    filters = {
+        'type': request.args.get('type'),
+        'month': request.args.get('month'),
+        'category': request.args.get('category'),
+        'search': request.args.get('search'),
+    }
+    transactions = transaction_service.get_transactions(filters=filters)
     return jsonify({'transactions': transactions})
 
 
 @transactions_bp.route('/export', methods=['GET'])
+@require_feature('transaction_management', 'free')
 def api_export():
-    """Export all data"""
-    auth_check = require_auth()
-    if auth_check:
-        return auth_check
-
-    data = transaction_service.export_data()
-    return jsonify(data)
+    return jsonify(transaction_service.export_data())
 
 
 @transactions_bp.route('/clear', methods=['DELETE'])
+@require_feature('transaction_management', 'free')
+@csrf_protect
 def api_clear():
-    """Clear all data"""
-    auth_check = require_auth()
-    if auth_check:
-        return auth_check
-
-    result = transaction_service.clear_data()
-    return jsonify(result)
+    return jsonify(transaction_service.clear_data())

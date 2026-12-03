@@ -1,4 +1,4 @@
-"""Configuration settings for the application"""
+"""Configuration settings for Rupees Finance Tracker SaaS"""
 import os
 from datetime import timedelta
 
@@ -10,31 +10,63 @@ def _default_data_dir():
 class Config:
     """Base configuration"""
     SECRET_KEY = os.getenv('SECRET_KEY', 'rupees-finance-tracker-dev-secret-key')
+    FIELD_ENCRYPTION_KEY = os.getenv('FIELD_ENCRYPTION_KEY', '')
     PERMANENT_SESSION_LIFETIME = timedelta(days=7)
+
     DATA_DIR = _default_data_dir()
     USERS_FILE = os.getenv('USERS_FILE') or os.path.join(DATA_DIR, 'users.json')
     USER_DATA_DIR = os.getenv('USER_DATA_DIR') or os.path.join(DATA_DIR, 'user_data')
+    DATABASE_URL = os.getenv('DATABASE_URL', '')
+
     SITE_URL = os.getenv('SITE_URL', '').rstrip('/')
     GOOGLE_SITE_VERIFICATION = os.getenv('GOOGLE_SITE_VERIFICATION', '').strip()
+
+    # Configurable administrator identity (preserved verbatim; verify before production deploy)
+    ADMIN_EMAIL = os.getenv('ADMIN_EMAIL', 'ishurajgupta618@gamil.com').strip().lower()
+    ADMIN_EMAILS = os.getenv('ADMIN_EMAILS', '').strip()
+
+    # Security flags
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = 'Lax'
     SESSION_COOKIE_SECURE = os.getenv('SESSION_COOKIE_SECURE', 'false').lower() == 'true'
+    CSRF_ENABLED = os.getenv('CSRF_ENABLED', 'true').lower() == 'true'
+    RATE_LIMIT_ENABLED = os.getenv('RATE_LIMIT_ENABLED', 'true').lower() == 'true'
+
+    # AI Provider configuration (backend-only)
+    AI_PROVIDER = os.getenv('AI_PROVIDER', 'gemini').strip().lower()
+    AI_MODEL = os.getenv('AI_MODEL', 'gemini-2.5-flash').strip()
+    GEMINI_API_KEY = os.getenv('GEMINI_API_KEY', '').strip()
+    OPENAI_API_KEY = os.getenv('OPENAI_API_KEY', '').strip()
+    AI_TIMEOUT_SECONDS = float(os.getenv('AI_TIMEOUT_SECONDS', '20'))
+
+    # Payment Gateway configuration (Razorpay & Stripe)
+    RAZORPAY_KEY_ID = os.getenv('RAZORPAY_KEY_ID', '').strip()
+    RAZORPAY_KEY_SECRET = os.getenv('RAZORPAY_KEY_SECRET', '').strip()
+    RAZORPAY_WEBHOOK_SECRET = os.getenv('RAZORPAY_WEBHOOK_SECRET', '').strip()
+    STRIPE_SECRET_KEY = os.getenv('STRIPE_SECRET_KEY', '').strip()
+    STRIPE_PUBLISHABLE_KEY = os.getenv('STRIPE_PUBLISHABLE_KEY', '').strip()
+    STRIPE_WEBHOOK_SECRET = os.getenv('STRIPE_WEBHOOK_SECRET', '').strip()
+
+    # RBI Account Aggregator integration configuration
+    AA_PROVIDER = os.getenv('AA_PROVIDER', 'setu_aa').strip().lower()
+    AA_BASE_URL = os.getenv('AA_BASE_URL', '').strip()
+    AA_CLIENT_ID = os.getenv('AA_CLIENT_ID', '').strip()
+    AA_CLIENT_SECRET = os.getenv('AA_CLIENT_SECRET', '').strip()
 
 
 class DevelopmentConfig(Config):
-    """Development configuration"""
     DEBUG = True
     TESTING = False
 
 
 class ProductionConfig(Config):
-    """Production configuration"""
     DEBUG = False
     TESTING = False
     SESSION_COOKIE_SECURE = True
 
 
 class TestingConfig(Config):
-    """Testing configuration"""
     DEBUG = False
     TESTING = True
+    CSRF_ENABLED = False
+    RATE_LIMIT_ENABLED = False

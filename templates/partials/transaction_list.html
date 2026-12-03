@@ -1,10 +1,7 @@
 <!-- Transactions Ledger -->
 <section class="card" aria-label="Recent transactions">
     <div class="card-header">
-        <h2 class="card-title">
-            <i class="fas fa-list" aria-hidden="true"></i>
-            Recent Transactions
-        </h2>
+        <h2 class="card-title">Recent Transactions</h2>
         <div class="table-toolbar">
             <label for="transactionFilter" class="sr-only">Filter transactions</label>
             <select id="transactionFilter" class="filter-select" onchange="filterTransactions(this.value)">
@@ -13,24 +10,25 @@
                 <option value="expense">Expenses only</option>
                 <option value="month">This month</option>
             </select>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="showView('transactions')">View all</button>
         </div>
     </div>
 
     <div id="transactions-container">
-        <div class="empty-state">
-            <i class="fas fa-receipt" aria-hidden="true"></i>
-            <h3>No transactions recorded</h3>
-            <p>Add an income or expense entry above to populate your ledger.</p>
+        <div class="skeleton-table">
+            <div class="skeleton skeleton-row"></div>
+            <div class="skeleton skeleton-row"></div>
+            <div class="skeleton skeleton-row"></div>
         </div>
     </div>
 
     <div class="table-footer-actions">
         <button type="button" class="btn btn-secondary btn-sm" onclick="exportData()">
-            <i class="fas fa-download" aria-hidden="true"></i>
+            <i data-lucide="download" class="icon-xs"></i>
             Export JSON
         </button>
         <button type="button" class="btn btn-danger-outline btn-sm" onclick="clearAllData()">
-            <i class="fas fa-trash-alt" aria-hidden="true"></i>
+            <i data-lucide="trash-2" class="icon-xs"></i>
             Clear all data
         </button>
     </div>
