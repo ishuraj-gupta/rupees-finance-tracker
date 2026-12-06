@@ -290,6 +290,23 @@ def test_captcha_bot_protection_and_google_oauth_flow(tmp_path, monkeypatch):
     assert cb2.status_code == 302
     assert cb2.location.endswith('/dashboard')
 
+    # Google user can download Privacy Export & delete account via "DELETE"
+    me_res = g_client.get('/api/auth/me')
+    assert me_res.status_code == 200
+    assert me_res.get_json()['auth_provider'] == 'google'
+
+    exp_res = g_client.get('/api/privacy/export')
+    assert exp_res.status_code == 200
+    exp_json = exp_res.get_json()
+    assert exp_json['success'] is True
+    assert exp_json['profile']['email'] == 'googleuser@example.in'
+
+    bad_del = g_client.post('/api/account/delete', json={'password': 'wrong'})
+    assert bad_del.status_code == 400
+    good_del = g_client.post('/api/account/delete', json={'password': 'DELETE'})
+    assert good_del.status_code == 200
+    assert good_del.get_json()['success'] is True
+
 
 def test_email_otp_registration_and_login_flow(tmp_path, monkeypatch):
     # 1. Fail-closed when email delivery credentials are not configured
@@ -307,11 +324,23 @@ def test_email_otp_registration_and_login_flow(tmp_path, monkeypatch):
     assert unconf.status_code == 503
     assert unconf.get_json()['code'] == 'EMAIL_DELIVERY_NOT_CONFIGURED'
 
+    # Favicon & security headers + restricted CORS check
+    fav = c1.get('/favicon.ico')
+    assert fav.status_code == 200
+    assert 'svg' in (fav.content_type or '')
+    assert fav.headers.get('X-Content-Type-Options') == 'nosniff'
+
+    evil_cors = c1.get('/api/auth/otp/status', headers={'Origin': 'https://evil-attacker.invalid'})
+    assert evil_cors.headers.get('Access-Control-Allow-Origin') != 'https://evil-attacker.invalid'
+    assert 'no-store' in (evil_cors.headers.get('Cache-Control') or '')
+
     # 2. Enforced OTP verification when email provider (Resend / SMTP) is configured
     sent_codes = []
+    sent_emails = []
 
     def fake_resend_post(url, **kw):
         text = kw['json']['text']
+        sent_emails.append(kw['json'])
         for tok in text.split():
             if tok.isdigit() and len(tok) == 6:
                 sent_codes.append(tok)
@@ -341,11 +370,15 @@ def test_email_otp_registration_and_login_flow(tmp_path, monkeypatch):
     assert no_otp.status_code == 400
     assert no_otp.get_json()['code'] == 'OTP_REQUIRED'
 
-    # Send OTP -> captures real 6-digit code
+    # Send OTP -> captures real 6-digit code & enforces cooldown on immediate resend
     send_res = c2.post('/api/auth/otp/send', json={'email': 'otpuser@example.in', 'purpose': 'register'})
     assert send_res.status_code == 200
     assert len(sent_codes) == 1
     code1 = sent_codes[-1]
+
+    cooldown_res = c2.post('/api/auth/otp/send', json={'email': 'otpuser@example.in', 'purpose': 'register'})
+    assert cooldown_res.status_code == 429
+    assert cooldown_res.get_json()['code'] == 'OTP_COOLDOWN'
 
     # Wrong OTP rejected
     wrong_res = c2.post('/api/register', json={
@@ -365,13 +398,19 @@ def test_email_otp_registration_and_login_flow(tmp_path, monkeypatch):
     replay_res = c2.post('/api/auth/otp/login', json={'identifier': 'otpuser@example.in', 'otp_code': code1})
     assert replay_res.status_code == 401
 
-    # Logout and sign in via Email OTP
+    # Logout and sign in via Email OTP (case-insensitive username lookup)
     assert c2.post('/api/logout').status_code == 200
     assert c2.post('/api/login', json={'username': 'otpuser', 'password': 'password123'}).status_code == 400
 
-    send_login = c2.post('/api/auth/otp/send', json={'identifier': 'otpuser', 'purpose': 'login'})
+    send_login = c2.post('/api/auth/otp/send', json={'identifier': 'OtpUser', 'purpose': 'login'})
     assert send_login.status_code == 200
     code2 = sent_codes[-1]
     otp_login = c2.post('/api/auth/otp/login', json={'identifier': 'otpuser@example.in', 'otp_code': code2})
     assert otp_login.status_code == 200
     assert otp_login.get_json()['redirect_url'] == '/pricing'
+
+    # Forgot password dispatches email when delivery is configured
+    forgot = c2.post('/api/auth/forgot-password', json={'email': 'otpuser@example.in'})
+    assert forgot.status_code == 200
+    assert forgot.get_json()['email_delivery_configured'] is True
+    assert any('reset' in m['subject'].lower() for m in sent_emails)

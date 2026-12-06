@@ -12,6 +12,9 @@ def _set_sqlite_pragma(dbapi_connection, connection_record):
     if dbapi_connection.__class__.__module__.startswith('sqlite3'):
         cursor = dbapi_connection.cursor()
         cursor.execute('PRAGMA foreign_keys=ON')
+        cursor.execute('PRAGMA journal_mode=WAL')
+        cursor.execute('PRAGMA synchronous=NORMAL')
+        cursor.execute('PRAGMA busy_timeout=5000')
         cursor.close()
 
 
@@ -36,6 +39,13 @@ def init_db(app):
     if app.config['SQLALCHEMY_DATABASE_URI'].startswith('sqlite:///'):
         app.config.setdefault('SQLALCHEMY_ENGINE_OPTIONS', {
             'connect_args': {'check_same_thread': False}
+        })
+    else:
+        app.config.setdefault('SQLALCHEMY_ENGINE_OPTIONS', {
+            'pool_pre_ping': True,
+            'pool_recycle': 280,
+            'pool_size': 10,
+            'max_overflow': 20,
         })
 
     db.init_app(app)

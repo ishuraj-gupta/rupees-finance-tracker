@@ -571,11 +571,29 @@ async function shareSummaryNative() {
     showNotification('Report summary copied/ready.', 'success');
 }
 
+async function downloadPrivacyExport() {
+    const { ok, data } = await apiFetch('/api/privacy/export');
+    if (!ok || !data.success) {
+        showNotification(data?.error || 'Could not export your data.', 'error');
+        return;
+    }
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `rupees-finance-privacy-export-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showNotification('Personal data export downloaded.');
+}
+
 async function deleteUserAccount(event) {
     event.preventDefault();
     const pw = document.getElementById('deleteAccountPassword')?.value || '';
     if (!pw) {
-        showNotification('Enter your password to confirm permanent deletion.', 'error');
+        showNotification(currentUser?.auth_provider === 'google' ? 'Type DELETE to confirm permanent deletion.' : 'Enter your password to confirm permanent deletion.', 'error');
         return;
     }
     if (!confirm('This will permanently erase your account, transactions, budgets, and plans. Continue?')) return;

@@ -22,13 +22,13 @@
         <p class="muted-note" style="margin-bottom: 20px;">Effective Date: December 3, 2026 · Package ID: com.istaron.rupeesfinance</p>
 
         <section style="margin-bottom: 18px;">
-            <h2 class="card-title" style="margin-bottom: 6px;">1. Information We Collect</h2>
-            <p class="page-subtitle">When you create an account, we store your username, email address, securely hashed password (bcrypt), financial goals, and transactions/budgets you explicitly enter in Indian Rupees (INR). On Android, optional biometric unlock uses Android's hardware Keystore (`BiometricPrompt`) strictly on-device; biometric templates never leave your phone.</p>
+            <h2 class="card-title" style="margin-bottom: 6px;">1. Information We Collect &amp; How It Is Secured</h2>
+            <p class="page-subtitle">When you create an account via email/password, Email OTP, or Google Sign-In, we store your username, verified email address, securely hashed credentials (bcrypt with work factor 12), financial goals, and transactions/budgets you enter in Indian Rupees (INR). Sensitive sync tokens are encrypted using Fernet/AES symmetric encryption, and platform Email OTP verification codes are stored strictly as single-use SHA-256 HMAC hashes that expire after 10 minutes. On Android, optional biometric unlock uses Android's hardware Keystore (<code>BiometricPrompt</code>) strictly on-device; biometric templates never leave your device.</p>
         </section>
 
         <section style="margin-bottom: 18px;">
-            <h2 class="card-title" style="margin-bottom: 6px;">2. Sensitive Credentials Never Collected or Stored</h2>
-            <p class="page-subtitle">Rupees Finance Tracker never asks for, collects, or stores banking passwords, ATM PINs, UPI PINs, card CVVs, or one-time passwords (OTPs). For Premium automated tracking, you manage authorized RBI Account Aggregator handles explicitly and can revoke consent anytime.</p>
+            <h2 class="card-title" style="margin-bottom: 6px;">2. Banking Credentials Never Collected or Stored</h2>
+            <p class="page-subtitle">Rupees Finance Tracker never asks for, collects, or stores banking passwords, ATM PINs, UPI PINs, card CVVs, or bank/UPI transaction OTPs. Email OTPs are used solely to verify ownership of your Rupees Finance email address. For Premium automated tracking, you manage authorized RBI Account Aggregator handles explicitly and can revoke consent anytime.</p>
         </section>
 
         <section style="margin-bottom: 18px;">
@@ -37,8 +37,8 @@
         </section>
 
         <section style="margin-bottom: 18px;">
-            <h2 class="card-title" style="margin-bottom: 6px;">4. Account &amp; Data Deletion</h2>
-            <p class="page-subtitle">You can permanently delete your account and associated financial records at any time from <strong>Settings &rarr; Delete Account</strong> inside the app or via our <a href="/account-deletion">Account Deletion Request page</a>. If you hold an active Google Play or external recurring subscription, please cancel auto-renewal in Google Play Subscriptions to stop future charges.</p>
+            <h2 class="card-title" style="margin-bottom: 6px;">4. Data Portability, Account &amp; Data Deletion</h2>
+            <p class="page-subtitle">In alignment with India's Digital Personal Data Protection (DPDP) standards, you can download a complete machine-readable copy of your personal data anytime from <strong>Settings &rarr; Download All My Data</strong>, and permanently erase your account, transactions, budgets, OTP records, and AA handles from <strong>Settings &rarr; Delete Account</strong> (Google Sign-In accounts confirm by typing <code>DELETE</code>) or via our <a href="/account-deletion">Account Deletion Request page</a>. If you hold an active recurring subscription, cancel auto-renewal in Google Play or web billing first.</p>
         </section>
 
         <section>

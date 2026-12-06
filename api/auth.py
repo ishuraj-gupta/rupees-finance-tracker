@@ -130,7 +130,10 @@ def _google_redirect_uri() -> str:
     configured_base = (current_app.config.get('SITE_URL') or '').strip().rstrip('/')
     if configured_base:
         return f"{configured_base}/api/auth/google/callback"
-    return url_for('.api_google_callback', _external=True)
+    uri = url_for('.api_google_callback', _external=True)
+    if uri.startswith('http://') and not ('localhost' in uri or '127.0.0.1' in uri):
+        uri = 'https://' + uri[len('http://'):]
+    return uri
 
 
 @auth_bp.route('/auth/google/status', methods=['GET'])
@@ -296,6 +299,94 @@ def api_complete_onboarding():
         payload['default_monthly_income'] = data.get('default_monthly_income')
     result = auth_service.update_profile(user, payload)
     return jsonify(result), (200 if result.get('success') else 400)
+
+
+@auth_bp.route('/privacy/export', methods=['GET'])
+@require_auth
+def api_privacy_export():
+    """Export complete user-owned personal financial records (DPDP / GDPR data portability)."""
+    import json as _json
+    from datetime import datetime, timezone
+    from db.models import AIBudgetPlan, Budget, FinancialConsent, Transaction, UserSubscription
+
+    user = get_authenticated_user()
+    subs = UserSubscription.query.filter_by(user_id=user.id).order_by(UserSubscription.created_at.desc()).all()
+    txs = Transaction.query.filter_by(user_id=user.id).order_by(Transaction.date.desc(), Transaction.id.desc()).all()
+    budgets = Budget.query.filter_by(user_id=user.id).order_by(Budget.month_year.desc()).all()
+    ai_plans = AIBudgetPlan.query.filter_by(user_id=user.id).order_by(AIBudgetPlan.created_at.desc()).all()
+    consents = FinancialConsent.query.filter_by(user_id=user.id).order_by(FinancialConsent.created_at.desc()).all()
+
+    return jsonify({
+        'success': True,
+        'exported_at': datetime.now(timezone.utc).isoformat(),
+        'profile': {
+            'id': user.public_id,
+            'username': user.username,
+            'email': user.email,
+            'auth_provider': user.auth_provider,
+            'email_verified': bool(user.email_verified),
+            'default_monthly_income': user.default_monthly_income,
+            'financial_goal': user.financial_goal,
+            'created_at': user.created_at.isoformat() if user.created_at else None,
+        },
+        'subscriptions': [
+            {
+                'subscription_id': s.subscription_id,
+                'plan_id': s.plan_id,
+                'status': s.status,
+                'billing_cycle': s.billing_cycle,
+                'payment_provider': s.payment_provider,
+                'start_date': s.start_date.isoformat() if s.start_date else None,
+                'renewal_date': s.renewal_date.isoformat() if s.renewal_date else None,
+            }
+            for s in subs
+        ],
+        'transactions': [
+            {
+                'id': t.id,
+                'type': t.type,
+                'amount': t.amount,
+                'category': t.category,
+                'date': t.date,
+                'description': t.description,
+                'currency': t.currency,
+                'gst_amount': t.gst_amount,
+                'source': t.source,
+            }
+            for t in txs
+        ],
+        'budgets': [
+            {
+                'month_year': b.month_year,
+                'total_budget': b.total_budget,
+                'categories': _json.loads(b.categories_json or '{}'),
+            }
+            for b in budgets
+        ],
+        'ai_budget_plans': [
+            {
+                'plan_uid': p.plan_uid,
+                'period_type': p.period_type,
+                'month_year': p.month_year,
+                'monthly_income': p.monthly_income,
+                'savings_target_percent': p.savings_target_percent,
+                'financial_goals': p.financial_goals,
+                'applied_to_budget': bool(p.applied_to_budget),
+            }
+            for p in ai_plans
+        ],
+        'financial_consents': [
+            {
+                'consent_uid': c.consent_uid,
+                'provider': c.provider,
+                'institution_name': c.institution_name,
+                'status': c.status,
+                'purpose': c.purpose,
+                'created_at': c.created_at.isoformat() if c.created_at else None,
+            }
+            for c in consents
+        ],
+    })
 
 
 @auth_bp.route('/account/delete', methods=['POST'])

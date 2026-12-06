@@ -282,6 +282,24 @@ body.auth-page {
     font-weight: 700;
 }
 
+.auth-trust-footer {
+    margin-top: 12px;
+    text-align: center;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    line-height: 1.5;
+}
+
+.auth-trust-footer a {
+    color: var(--brand-navy);
+    font-weight: 500;
+    text-decoration: none;
+}
+
+.auth-trust-footer a:hover {
+    text-decoration: underline;
+}
+
 .alert-banner {
     padding: 10px 12px; border-radius: var(--radius-md); margin-bottom: 14px;
     display: none; align-items: center; gap: 9px; font-size: 0.82rem; font-weight: 500; border: 1px solid transparent;

@@ -93,16 +93,28 @@ def csrf_protect(fn):
 
 
 class SlidingWindowRateLimiter:
-    """Thread-safe in-memory sliding window rate limiter."""
+    """Thread-safe memory-bounded sliding window rate limiter."""
 
-    def __init__(self):
+    def __init__(self, max_keys: int = 50000):
         self._hits = defaultdict(deque)
         self._lock = threading.Lock()
+        self._max_keys = max_keys
+        self._ops = 0
 
     def is_allowed(self, key: str, limit: int, window_seconds: int) -> tuple[bool, int]:
         now = time.monotonic()
         cutoff = now - window_seconds
         with self._lock:
+            self._ops += 1
+            if self._ops % 500 == 0 or len(self._hits) > self._max_keys:
+                stale = [k for k, q in self._hits.items() if not q or q[-1] < cutoff]
+                for k in stale:
+                    self._hits.pop(k, None)
+                if len(self._hits) > self._max_keys:
+                    overflow = len(self._hits) - self._max_keys
+                    for k in list(self._hits.keys())[:overflow]:
+                        self._hits.pop(k, None)
+
             dq = self._hits[key]
             while dq and dq[0] < cutoff:
                 dq.popleft()
@@ -115,6 +127,7 @@ class SlidingWindowRateLimiter:
     def reset(self):
         with self._lock:
             self._hits.clear()
+            self._ops = 0
 
 
 rate_limiter = SlidingWindowRateLimiter()
@@ -143,11 +156,12 @@ def rate_limit(limit: int, window_seconds: int = 60, scope: str = 'default'):
 
 
 class CaptchaReplayStore:
-    """Single-use CAPTCHA nonce tracker preventing replay attacks."""
+    """Single-use bounded CAPTCHA nonce tracker preventing replay attacks."""
 
-    def __init__(self):
+    def __init__(self, max_entries: int = 50000):
         self._used = {}
         self._lock = threading.Lock()
+        self._max_entries = max_entries
 
     def consume(self, nonce: str, exp: int) -> bool:
         now = int(time.time())
@@ -155,6 +169,10 @@ class CaptchaReplayStore:
             expired = [k for k, v in self._used.items() if v < now]
             for k in expired:
                 self._used.pop(k, None)
+            if len(self._used) > self._max_entries:
+                overflow = len(self._used) - self._max_entries
+                for k in list(self._used.keys())[:overflow]:
+                    self._used.pop(k, None)
             if nonce in self._used:
                 return False
             self._used[nonce] = exp

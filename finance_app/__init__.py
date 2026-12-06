@@ -20,6 +20,24 @@ def get_site_base_url(app_config=None) -> str:
     return request.url_root.rstrip('/')
 
 
+def _allowed_cors_origins(app_config) -> list[str]:
+    origins = {
+        'https://localhost',
+        'capacitor://localhost',
+        'http://localhost',
+        'http://localhost:5000',
+        'http://127.0.0.1:5000',
+    }
+    site_url = (app_config.get('SITE_URL') or '').strip().rstrip('/')
+    if site_url:
+        origins.add(site_url)
+    extra = (os.getenv('CORS_ORIGINS', '') or '').strip()
+    for part in extra.split(','):
+        if part.strip():
+            origins.add(part.strip().rstrip('/'))
+    return sorted(origins)
+
+
 def create_app(test_config=None):
     """Application factory pattern"""
     app = Flask(
@@ -39,7 +57,7 @@ def create_app(test_config=None):
     # Trust reverse proxy headers (HTTPS, Host) in cloud hosting environments
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
-    CORS(app, supports_credentials=True)
+    CORS(app, origins=_allowed_cors_origins(app.config), supports_credentials=True)
     os.makedirs(app.config['USER_DATA_DIR'], exist_ok=True)
 
     # Initialize SQLAlchemy database & run safe migrations
@@ -67,9 +85,14 @@ def create_app(test_config=None):
         )
         if path.startswith('/api/') or path in protected_paths:
             response.headers['X-Robots-Tag'] = 'noindex, nofollow'
+            response.headers.setdefault('Cache-Control', 'no-store, private')
         response.headers.setdefault('X-Content-Type-Options', 'nosniff')
         response.headers.setdefault('X-Frame-Options', 'SAMEORIGIN')
         response.headers.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
+        response.headers.setdefault('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+        response.headers.setdefault('Cross-Origin-Opener-Policy', 'same-origin-allow-popups')
+        if app.config.get('SESSION_COOKIE_SECURE') or request.is_secure:
+            response.headers.setdefault('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
         return response
 
     from api.router import api_bp

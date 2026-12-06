@@ -315,6 +315,17 @@ def sitemap_xml():
     return Response(xml, mimetype='application/xml; charset=utf-8')
 
 
+@main_bp.route('/favicon.ico')
+def favicon():
+    import os
+    svg_path = os.path.join(current_app.static_folder, 'img', 'favicon.svg')
+    with open(svg_path, 'rb') as f:
+        data = f.read()
+    resp = Response(data, mimetype='image/svg+xml')
+    resp.headers['Cache-Control'] = 'public, max-age=86400'
+    return resp
+
+
 @main_bp.route('/health')
 def health():
     from sqlalchemy import text

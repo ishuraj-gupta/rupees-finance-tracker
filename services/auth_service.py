@@ -5,6 +5,7 @@ import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from flask import current_app, has_app_context, session
+from sqlalchemy import func
 
 from core.audit import log_audit
 from core.security import (
@@ -20,14 +21,21 @@ from db.models import (
     Budget,
     EmailOTPChallenge,
     FinancialAccount,
+    FinancialConsent,
     PasswordResetToken,
     Payment,
     Role,
+    SyncLog,
+    SyncedTransaction,
     Transaction,
     User,
     UserSubscription,
 )
-from services.email_service import is_email_delivery_configured, send_otp_email
+from services.email_service import (
+    is_email_delivery_configured,
+    send_otp_email,
+    send_password_reset_email,
+)
 from services.entitlement_service import EntitlementService, get_configured_admin_emails
 
 USERNAME_PATTERN = re.compile(r'^[A-Za-z0-9_.-]{2,32}$')
@@ -52,7 +60,7 @@ class AuthService:
         if len(password) < 6:
             return {'success': False, 'error': 'Password must be at least 6 characters'}
 
-        if User.query.filter_by(username=username).first():
+        if User.query.filter(func.lower(User.username) == username.lower()).first():
             return {'success': False, 'error': 'Username already exists'}
         if User.query.filter_by(email=email).first():
             return {'success': False, 'error': 'Email already registered'}
@@ -101,7 +109,7 @@ class AuthService:
             return {'success': False, 'error': 'Username and password are required'}
 
         user = User.query.filter(
-            (User.username == identifier) | (User.email == identifier.lower())
+            (func.lower(User.username) == identifier.lower()) | (User.email == identifier.lower())
         ).first()
 
         if not user or not verify_password(user.password_hash, password):
@@ -184,6 +192,8 @@ class AuthService:
         else:
             if not user.google_sub:
                 user.google_sub = google_sub
+            if not user.email_verified:
+                user.email_verified = True
             if is_admin:
                 admin_role = Role.query.filter_by(name='admin').first()
                 if admin_role and user.role_id != admin_role.id:
@@ -233,6 +243,8 @@ class AuthService:
             'id': user.public_id,
             'username': user.username,
             'email': user.email,
+            'auth_provider': user.auth_provider or 'local',
+            'email_verified': bool(user.email_verified),
             'role': ent['role'],
             'is_admin': ent['is_admin'],
             'plan_selection_completed': ent['plan_selection_completed'],
@@ -269,7 +281,11 @@ class AuthService:
         db.session.commit()
         log_audit('PASSWORD_RESET_REQUESTED', user_id=user.id, actor_email=user.email, resource_type='auth')
 
-        payload = {'success': True, 'message': generic_msg, 'email_delivery_configured': False}
+        delivered = False
+        if is_email_delivery_configured():
+            delivered, _ = send_password_reset_email(user.email, raw_token)
+
+        payload = {'success': True, 'message': generic_msg, 'email_delivery_configured': bool(delivered)}
         if has_app_context() and current_app.config.get('TESTING'):
             payload['reset_token'] = raw_token
         return payload
@@ -349,20 +365,30 @@ class AuthService:
         return {'success': True, 'message': 'Password updated successfully'}
 
     def delete_account(self, user: User, password: str) -> dict:
-        """Permanently delete a user account and associated financial records (Google Play compliant)."""
+        """Permanently delete a user account and associated financial records (Google Play & DPDP compliant)."""
         if EntitlementService.is_admin_user(user):
             return {'success': False, 'error': 'Primary administrator account cannot be self-deleted.'}
-        if not verify_password(user.password_hash, password or ''):
+        provided = (password or '').strip()
+        is_google_user = (user.auth_provider or 'local') == 'google'
+        if is_google_user:
+            if provided != 'DELETE' and not verify_password(user.password_hash, password or ''):
+                return {'success': False, 'error': 'Type DELETE to confirm permanent account deletion.'}
+        elif not verify_password(user.password_hash, password or ''):
             return {'success': False, 'error': 'Incorrect password confirmation.'}
 
         uid = user.id
         pub_id = user.public_id
+        user_email = (user.email or '').lower()
         try:
+            EmailOTPChallenge.query.filter_by(email=user_email).delete()
             PasswordResetToken.query.filter_by(user_id=uid).delete()
             AIBudgetPlan.query.filter_by(user_id=uid).delete()
             Budget.query.filter_by(user_id=uid).delete()
+            SyncedTransaction.query.filter_by(user_id=uid).delete()
+            SyncLog.query.filter_by(user_id=uid).delete()
             Transaction.query.filter_by(user_id=uid).delete()
             FinancialAccount.query.filter_by(user_id=uid).delete()
+            FinancialConsent.query.filter_by(user_id=uid).delete()
             Payment.query.filter_by(user_id=uid).delete()
             UserSubscription.query.filter_by(user_id=uid).delete()
             AuditLog.query.filter_by(user_id=uid).delete()
@@ -394,7 +420,9 @@ class AuthService:
         ident = (identifier or '').strip()
         if not ident:
             return None, None
-        user = User.query.filter((User.username == ident) | (User.email == ident.lower())).first()
+        user = User.query.filter(
+            (func.lower(User.username) == ident.lower()) | (User.email == ident.lower())
+        ).first()
         if user:
             return user.email.lower(), user
         if EMAIL_PATTERN.match(ident.lower()):
@@ -434,6 +462,25 @@ class AuthService:
                 }, 200
 
         now = datetime.now(timezone.utc)
+        latest = (
+            EmailOTPChallenge.query.filter_by(email=email, purpose=purpose, consumed_at=None)
+            .order_by(EmailOTPChallenge.created_at.desc())
+            .first()
+        )
+        if latest and latest.created_at:
+            created_dt = latest.created_at
+            if created_dt.tzinfo is None:
+                created_dt = created_dt.replace(tzinfo=timezone.utc)
+            elapsed = (now - created_dt).total_seconds()
+            if elapsed < 45:
+                wait_sec = max(1, int(45 - elapsed))
+                return {
+                    'success': False,
+                    'code': 'OTP_COOLDOWN',
+                    'retry_after': wait_sec,
+                    'error': f'Please wait {wait_sec}s before requesting another OTP code.',
+                }, 429
+
         EmailOTPChallenge.query.filter_by(email=email, purpose=purpose, consumed_at=None).update({'consumed_at': now})
 
         code = f"{secrets.randbelow(900000) + 100000}"

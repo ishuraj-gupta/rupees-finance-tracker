@@ -78,7 +78,7 @@
     <div class="two-col-split" style="margin-top: 20px;">
         <section class="card" id="androidBiometricCard">
             <div class="card-header">
-                <h2 class="card-title">Device Security &amp; Legal</h2>
+                <h2 class="card-title">Device Security &amp; Data Privacy</h2>
             </div>
             <div id="biometricSettingRow" style="display: none; margin-bottom: 14px; padding: 12px; border-radius: 10px; background: var(--bg-canvas); border: 1px solid var(--border-subtle);">
                 <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px;">
@@ -88,6 +88,14 @@
                     </div>
                     <input type="checkbox" id="biometricLockToggle" onchange="toggleBiometricPreference(this.checked)" style="width: 18px; height: 18px;">
                 </div>
+            </div>
+            <p class="muted-note" style="margin-bottom: 12px;">
+                Download a complete copy of your profile, subscriptions, transactions, budgets, AI plans, and consents anytime.
+            </p>
+            <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 12px;">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="downloadPrivacyExport()">
+                    <i data-lucide="download" class="icon-xs"></i> Download All My Data
+                </button>
             </div>
             <div style="display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.84rem;">
                 <a href="/privacy-policy" style="color: var(--brand-navy); font-weight: 600;">Privacy Policy</a>
@@ -104,7 +112,7 @@
             </p>
             <form onsubmit="deleteUserAccount(event)" class="auth-form-stack">
                 <div class="field-group">
-                    <label for="deleteAccountPassword">Confirm Password to Delete</label>
+                    <label for="deleteAccountPassword" id="deleteAccountConfirmLabel">Confirm Password to Delete</label>
                     <input type="password" id="deleteAccountPassword" placeholder="Enter your account password" required>
                 </div>
                 <button type="submit" id="deleteAccountBtn" class="btn btn-danger-outline">Delete My Account &amp; Data</button>

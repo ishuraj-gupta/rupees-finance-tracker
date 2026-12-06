@@ -1,8 +1,10 @@
 """Administrator API endpoints with strict backend RBAC"""
 from flask import Blueprint, current_app, jsonify, request
+from sqlalchemy import func
 
 from core.audit import log_audit
 from core.security import csrf_protect
+from db.database import db
 from db.models import AuditLog, FinancialAccount, Payment, User, UserSubscription
 from services.entitlement_service import EntitlementService, get_authenticated_user, require_admin
 from services.payment_service import PaymentService
@@ -14,22 +16,30 @@ admin_bp = Blueprint('admin', __name__)
 @admin_bp.route('/admin/overview', methods=['GET'])
 @require_admin
 def api_admin_overview():
-    users = User.query.all()
-    plan_counts = {'free': 0, 'pro': 0, 'premium': 0}
-    active_paid = 0
-    expired_subs = 0
-
-    for u in users:
-        sub, _ = EntitlementService.get_active_subscription(u, create_fallback_if_missing=False)
-        plan_key = sub.plan_id if sub else 'free'
-        plan_counts[plan_key] = plan_counts.get(plan_key, 0) + 1
-        if sub and sub.plan_id in ('pro', 'premium') and sub.status == 'active':
-            active_paid += 1
+    total_users = User.query.count()
+    active_sub_rows = (
+        db.session.query(UserSubscription.plan_id, func.count(func.distinct(UserSubscription.user_id)))
+        .filter(UserSubscription.status == 'active')
+        .group_by(UserSubscription.plan_id)
+        .all()
+    )
+    active_by_plan = {plan_id: int(cnt) for plan_id, cnt in active_sub_rows}
+    pro_count = active_by_plan.get('pro', 0)
+    premium_count = active_by_plan.get('premium', 0)
+    free_count = max(0, total_users - pro_count - premium_count)
+    active_paid = pro_count + premium_count
 
     expired_subs = UserSubscription.query.filter_by(status='expired').count()
-    verified_payments = Payment.query.filter_by(status='verified').all()
-    total_revenue_usd = sum(p.amount_cents / 100 for p in verified_payments if p.currency == 'USD')
-    total_revenue_inr = sum(p.amount_cents / 100 for p in verified_payments if p.currency == 'INR')
+    verified_payments_count = Payment.query.filter_by(status='verified').count()
+    rev_rows = (
+        db.session.query(Payment.currency, func.coalesce(func.sum(Payment.amount_cents), 0))
+        .filter(Payment.status == 'verified')
+        .group_by(Payment.currency)
+        .all()
+    )
+    rev_map = {cur: int(cents) for cur, cents in rev_rows}
+    total_revenue_usd = rev_map.get('USD', 0) / 100.0
+    total_revenue_inr = rev_map.get('INR', 0) / 100.0
 
     gateways = PaymentService.gateway_status()
     ai_configured = bool(current_app.config.get('GEMINI_API_KEY') or current_app.config.get('OPENAI_API_KEY'))
@@ -38,13 +48,13 @@ def api_admin_overview():
     return jsonify({
         'success': True,
         'metrics': {
-            'total_users': len(users),
-            'free_users': plan_counts['free'],
-            'pro_subscribers': plan_counts['pro'],
-            'premium_subscribers': plan_counts['premium'],
+            'total_users': total_users,
+            'free_users': free_count,
+            'pro_subscribers': pro_count,
+            'premium_subscribers': premium_count,
             'active_paid_subscriptions': active_paid,
             'expired_subscriptions': expired_subs,
-            'verified_payments_count': len(verified_payments),
+            'verified_payments_count': verified_payments_count,
             'revenue_usd': round(total_revenue_usd, 2),
             'revenue_inr': round(total_revenue_inr, 2),
             'connected_financial_accounts': FinancialAccount.query.filter_by(status='connected').count(),
@@ -63,7 +73,20 @@ def api_admin_overview():
 @admin_bp.route('/admin/users', methods=['GET'])
 @require_admin
 def api_admin_users():
-    users = User.query.order_by(User.created_at.desc()).all()
+    try:
+        limit = max(1, min(200, int(request.args.get('limit', 100))))
+        offset = max(0, int(request.args.get('offset', 0)))
+    except (TypeError, ValueError):
+        limit, offset = 100, 0
+    q_text = (request.args.get('q') or '').strip()
+
+    query = User.query
+    if q_text:
+        term = f"%{q_text}%"
+        query = query.filter((User.username.ilike(term)) | (User.email.ilike(term)))
+
+    total = query.count()
+    users = query.order_by(User.created_at.desc()).offset(offset).limit(limit).all()
     rows = []
     for u in users:
         ent = EntitlementService.resolve_user_entitlements(u)
@@ -77,7 +100,7 @@ def api_admin_users():
             'created_at': u.created_at.isoformat() if u.created_at else None,
             'last_login': u.last_login.isoformat() if u.last_login else None,
         })
-    return jsonify({'success': True, 'users': rows})
+    return jsonify({'success': True, 'total': total, 'limit': limit, 'offset': offset, 'users': rows})
 
 
 @admin_bp.route('/admin/users/<public_id>/subscription', methods=['POST'])

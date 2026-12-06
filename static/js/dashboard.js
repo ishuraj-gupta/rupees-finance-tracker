@@ -279,6 +279,14 @@ async function checkAuth() {
         if (si && userData.default_monthly_income != null) si.value = userData.default_monthly_income;
         if (sg) sg.value = userData.financial_goal || '';
 
+        const delLabel = document.getElementById('deleteAccountConfirmLabel');
+        const delInput = document.getElementById('deleteAccountPassword');
+        if (delLabel && delInput && userData.auth_provider === 'google') {
+            delLabel.textContent = 'Type DELETE to confirm permanent deletion';
+            delInput.type = 'text';
+            delInput.placeholder = 'DELETE';
+        }
+
         const aiInc = document.getElementById('aiIncome');
         if (aiInc && !aiInc.value && userData.default_monthly_income) {
             aiInc.value = userData.default_monthly_income;
