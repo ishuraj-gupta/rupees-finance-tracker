@@ -318,10 +318,10 @@ def sitemap_xml():
 @main_bp.route('/favicon.ico')
 def favicon():
     import os
-    svg_path = os.path.join(current_app.static_folder, 'img', 'favicon.svg')
-    with open(svg_path, 'rb') as f:
+    png_path = os.path.join(current_app.static_folder, 'img', 'favicon.png')
+    with open(png_path, 'rb') as f:
         data = f.read()
-    resp = Response(data, mimetype='image/svg+xml')
+    resp = Response(data, mimetype='image/png')
     resp.headers['Cache-Control'] = 'public, max-age=86400'
     return resp
 

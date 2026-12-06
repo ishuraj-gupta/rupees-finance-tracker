@@ -327,7 +327,7 @@ def test_email_otp_registration_and_login_flow(tmp_path, monkeypatch):
     # Favicon & security headers + restricted CORS check
     fav = c1.get('/favicon.ico')
     assert fav.status_code == 200
-    assert 'svg' in (fav.content_type or '')
+    assert 'png' in (fav.content_type or '')
     assert fav.headers.get('X-Content-Type-Options') == 'nosniff'
 
     evil_cors = c1.get('/api/auth/otp/status', headers={'Origin': 'https://evil-attacker.invalid'})
