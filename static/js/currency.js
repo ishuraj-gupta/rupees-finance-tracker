@@ -36,6 +36,7 @@ function swapCurrencies() {
     const fromEl = document.getElementById('fromCurrency');
     const toEl = document.getElementById('toCurrency');
     [fromEl.value, toEl.value] = [toEl.value, fromEl.value];
+    convertCurrency();
 }
 
 async function convertCurrency() {

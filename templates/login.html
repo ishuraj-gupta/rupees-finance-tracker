@@ -51,28 +51,33 @@
 </header>
 
 <main class="auth-layout">
-    <!-- Left Column: Product Intro & Subscription Overview -->
+    <!-- Left Column: Product Overview -->
     <section class="auth-showcase" aria-label="Platform overview">
-        <div class="eyebrow-pill">Indian Rupee (INR) Finance Platform</div>
+        <div class="eyebrow-pill">Indian Rupee (₹) Finance</div>
         <h1 class="showcase-title">Take control of your money with intelligent financial tracking, budgeting, and personalized insights.</h1>
         <p class="showcase-copy">
-            Built for Indian households and professionals. Track cash flow in ₹, monitor April–March financial year savings, plan daily to monthly budgets, convert global currencies, and evaluate loan EMIs.
+            Built for Indian households and professionals. Track cash flow in ₹, monitor April–March financial year savings, plan monthly budgets, and calculate loan EMIs cleanly in one workspace.
         </p>
 
-        <div class="mini-plans-grid" aria-label="Subscription plans overview">
-            {% for plan in plans %}
-            <div class="mini-plan-card {% if plan.id == 'pro' %}highlighted{% endif %}">
+        <div class="mini-plans-grid" aria-label="Core capabilities">
+            <div class="mini-plan-card">
                 <div class="mini-plan-head">
-                    <span class="mini-plan-name">{{ plan.name }}</span>
-                    <span class="mini-plan-price tabular-nums">${{ plan.price_usd }}<span>/mo</span></span>
+                    <span class="mini-plan-name">INR Ledger &amp; FY Analytics</span>
                 </div>
-                <p class="mini-plan-desc">{{ plan.description }}</p>
+                <p class="mini-plan-desc">Track income, expenses, GST estimates, and April–March savings trends.</p>
             </div>
-            {% endfor %}
-        </div>
-
-        <div class="showcase-links">
-            <span class="muted-note">Create an account or sign in to select a plan and open your workspace.</span>
+            <div class="mini-plan-card highlighted">
+                <div class="mini-plan-head">
+                    <span class="mini-plan-name">Smart Budgeting &amp; EMIs</span>
+                </div>
+                <p class="mini-plan-desc">Daily to monthly budget targets, Section 24/80C loan checks, and FX rates.</p>
+            </div>
+            <div class="mini-plan-card">
+                <div class="mini-plan-head">
+                    <span class="mini-plan-name">Private &amp; Cross-Device</span>
+                </div>
+                <p class="mini-plan-desc">Synchronized across Web and Android with encrypted credentials and human verification.</p>
+            </div>
         </div>
     </section>
 

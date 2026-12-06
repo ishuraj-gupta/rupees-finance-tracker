@@ -3,17 +3,16 @@
     <div class="page-header">
         <div>
             <h1 class="page-title">Monthly Budget Planner</h1>
-            <p class="page-subtitle">Generate structured household allocations and track monthly spending progress</p>
+            <p class="page-subtitle">Set monthly household targets and monitor spending against your plan</p>
         </div>
-        <span class="plan-pill free">Included in Free</span>
     </div>
 
     <section class="card">
         <div class="card-header">
-            <h2 class="card-title">Budget Parameters</h2>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="showView('ai-planner')">
-                <i data-lucide="sparkles" class="icon-xs"></i> Open AI Planner
-            </button>
+            <h2 class="card-title">Budget Setup</h2>
+            <a href="/ai-budget-planner" class="btn btn-secondary btn-sm" onclick="return navigateView(event, 'ai-planner', '/ai-budget-planner')">
+                <i data-lucide="sparkles" class="icon-xs"></i> AI Planner
+            </a>
         </div>
 
         <div class="form-grid budget-grid">

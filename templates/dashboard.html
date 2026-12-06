@@ -100,41 +100,6 @@
                     </section>
                 </div>
 
-                <!-- Feature Discovery Strip -->
-                <section class="card" aria-label="Platform capabilities">
-                    <div class="card-header">
-                        <h2 class="card-title">Feature Workspace</h2>
-                    </div>
-                    <div class="discovery-grid">
-                        <button type="button" class="discovery-tile" onclick="showView('budgets')">
-                            <span class="discovery-title">Monthly Budget Planning</span>
-                            <span class="discovery-meta">Free · Plan &amp; track targets</span>
-                        </button>
-                        <button type="button" class="discovery-tile" onclick="showView('calculators')">
-                            <span class="discovery-title">Loan EMI &amp; Affordability</span>
-                            <span class="discovery-meta">Free · Sec 24 &amp; 80C estimates</span>
-                        </button>
-                        <button type="button" class="discovery-tile" onclick="showView('currency')">
-                            <span class="discovery-title">Currency Converter</span>
-                            <span class="discovery-meta">Free · 9 currencies to INR</span>
-                        </button>
-                        <button type="button" class="discovery-tile {% if not entitlements.features.ai_monthly_planner %}locked{% endif %}" onclick="showView('ai-planner')">
-                            <span class="discovery-title">
-                                AI Budget Planner
-                                {% if not entitlements.features.ai_monthly_planner %}<i data-lucide="lock" class="icon-xs"></i>{% endif %}
-                            </span>
-                            <span class="discovery-meta">Pro ($6/mo) · Daily, Weekly, Monthly</span>
-                        </button>
-                        <button type="button" class="discovery-tile {% if not entitlements.features.automatic_transaction_tracking %}locked{% endif %}" onclick="showView('automation')">
-                            <span class="discovery-title">
-                                Automated Tracking
-                                {% if not entitlements.features.automatic_transaction_tracking %}<i data-lucide="lock" class="icon-xs"></i>{% endif %}
-                            </span>
-                            <span class="discovery-meta">Premium ($19/mo) · RBI AA Sync</span>
-                        </button>
-                    </div>
-                </section>
-
                 <!-- Secondary Financial Indicators -->
                 <section class="metrics-grid" aria-label="Financial indicators">
                     <div class="metric-card">
@@ -171,9 +136,14 @@
                         <h1 class="page-title">Transactions Ledger</h1>
                         <p class="page-subtitle">Search, filter, edit, delete, and export your complete INR transaction history</p>
                     </div>
-                    <button type="button" class="btn btn-secondary btn-sm" onclick="exportData()">
-                        <i data-lucide="download" class="icon-xs"></i> Export JSON
-                    </button>
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="exportData()">
+                            <i data-lucide="download" class="icon-xs"></i> Export JSON
+                        </button>
+                        <button type="button" class="btn btn-danger-outline btn-sm" onclick="clearAllData()">
+                            <i data-lucide="trash-2" class="icon-xs"></i> Clear All
+                        </button>
+                    </div>
                 </div>
 
                 <section class="card">

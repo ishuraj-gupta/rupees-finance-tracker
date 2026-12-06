@@ -1,3 +1,13 @@
+function applyLoanPreset(principal, rate, tenureYears) {
+    const pEl = document.getElementById('loanAmount');
+    const rEl = document.getElementById('interestRate');
+    const tEl = document.getElementById('loanTenure');
+    if (pEl) pEl.value = principal;
+    if (rEl) rEl.value = rate;
+    if (tEl) tEl.value = tenureYears;
+    calculateEMI();
+}
+
 async function calculateEMI() {
     const principal = parseFloat(document.getElementById('loanAmount').value);
     const interestRate = parseFloat(document.getElementById('interestRate').value);

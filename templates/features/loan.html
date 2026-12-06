@@ -3,14 +3,18 @@
     <div class="page-header">
         <div>
             <h1 class="page-title">Loan EMI &amp; Affordability</h1>
-            <p class="page-subtitle">Calculate monthly installments, Section 24 &amp; 80C tax deductions, and income ratio</p>
+            <p class="page-subtitle">Estimate monthly installments, Section 24 &amp; 80C tax deductions, and safe income ratio</p>
         </div>
-        <span class="plan-pill free">Included in Free</span>
     </div>
 
     <section class="card">
         <div class="card-header">
             <h2 class="card-title">EMI Calculator</h2>
+            <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                <button type="button" class="btn btn-secondary btn-xs" onclick="applyLoanPreset(5000000, 8.5, 20)">Home Loan</button>
+                <button type="button" class="btn btn-secondary btn-xs" onclick="applyLoanPreset(800000, 9.2, 5)">Car Loan</button>
+                <button type="button" class="btn btn-secondary btn-xs" onclick="applyLoanPreset(300000, 11.5, 3)">Personal Loan</button>
+            </div>
         </div>
 
         <div class="form-grid loan-grid">

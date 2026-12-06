@@ -3,9 +3,9 @@
     <div class="page-header">
         <div>
             <h1 class="page-title">AI Budget Planner</h1>
-            <p class="page-subtitle">Daily, weekly, and monthly spending limits generated from your real data and savings goals</p>
+            <p class="page-subtitle">Daily, weekly, and monthly spending limits tailored to your cash flow and savings goals</p>
         </div>
-        <span class="plan-pill pro">Pro Feature · $6/month</span>
+        <span class="plan-pill pro">Pro · $6/month</span>
     </div>
 
     {% if not entitlements.features.ai_monthly_planner %}
@@ -23,8 +23,7 @@
     {% else %}
     <section class="card">
         <div class="card-header">
-            <h2 class="card-title">Planning Inputs</h2>
-            <span class="muted-note">Loan &amp; EMI calculations stay in Calculators</span>
+            <h2 class="card-title">Plan Inputs</h2>
         </div>
 
         <form onsubmit="generateAIBudget(event)" class="form-grid ai-grid">

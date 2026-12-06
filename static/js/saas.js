@@ -231,15 +231,18 @@ async function loadAutomationOverview() {
     container.innerHTML = `
         <section class="card">
             <div class="card-header">
-                <h2 class="card-title">RBI Account Aggregator Provider Status</h2>
-                <span class="status-badge ${prov.credentials_configured ? 'success' : 'neutral'}">${prov.credentials_configured ? 'Configured' : 'Credentials Pending'}</span>
+                <h2 class="card-title">RBI Account Aggregator Status</h2>
+                <span class="status-badge ${prov.credentials_configured ? 'success' : 'neutral'}">${prov.credentials_configured ? 'Connected' : 'Setup Pending'}</span>
             </div>
-            <p class="muted-note">${escapeHtml(prov.note || '')}</p>
-            ${!prov.credentials_configured ? `<div class="inline-alert info">Missing backend environment variables: <code>${escapeHtml((prov.missing_env || []).join(', '))}</code>. No simulated or fake bank data is generated.</div>` : ''}
+            <p class="muted-note">${escapeHtml(prov.note || 'Read-only financial data synchronization via licensed RBI Account Aggregators.')}</p>
+            ${!prov.credentials_configured ? `<div class="inline-alert info">Live bank sync activates once RBI Account Aggregator API credentials are configured on your server. Your credentials and OTPs are never requested.</div>` : ''}
         </section>
 
         <section class="card">
-            <div class="card-header"><h2 class="card-title">Request Account Consent (No Passwords, PINs, OTPs, or CVVs)</h2></div>
+            <div class="card-header">
+                <h2 class="card-title">Link Account via RBI Consent</h2>
+                <span class="muted-note">Read-only access · Never stores PINs or OTPs</span>
+            </div>
             <form onsubmit="requestAAConsent(event)" class="form-grid">
                 <div class="field-group">
                     <label for="aaInstitution">Supported Institution</label>

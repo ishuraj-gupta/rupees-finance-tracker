@@ -21,7 +21,7 @@
 
             <div class="field-group">
                 <label for="fromCurrency">From</label>
-                <select id="fromCurrency">
+                <select id="fromCurrency" onchange="convertCurrency()">
                     <option value="INR" selected>Indian Rupee (INR)</option>
                     <option value="USD">US Dollar (USD)</option>
                     <option value="EUR">Euro (EUR)</option>
@@ -43,7 +43,7 @@
 
             <div class="field-group">
                 <label for="toCurrency">To</label>
-                <select id="toCurrency">
+                <select id="toCurrency" onchange="convertCurrency()">
                     <option value="INR">Indian Rupee (INR)</option>
                     <option value="USD">US Dollar (USD)</option>
                     <option value="EUR" selected>Euro (EUR)</option>
