@@ -1,5 +1,6 @@
-"""Authentication, password recovery, onboarding, and profile service"""
+"""Authentication, Email OTP, Google OAuth, password recovery, onboarding, and profile service"""
 import hashlib
+import hmac
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -17,6 +18,7 @@ from db.models import (
     AIBudgetPlan,
     AuditLog,
     Budget,
+    EmailOTPChallenge,
     FinancialAccount,
     PasswordResetToken,
     Payment,
@@ -25,6 +27,7 @@ from db.models import (
     User,
     UserSubscription,
 )
+from services.email_service import is_email_delivery_configured, send_otp_email
 from services.entitlement_service import EntitlementService, get_configured_admin_emails
 
 USERNAME_PATTERN = re.compile(r'^[A-Za-z0-9_.-]{2,32}$')
@@ -34,7 +37,7 @@ EMAIL_PATTERN = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
 class AuthService:
     """Database-backed authentication service."""
 
-    def register(self, username: str, email: str, password: str) -> dict:
+    def register(self, username: str, email: str, password: str, email_verified: bool = False) -> dict:
         username = (username or '').strip()
         email = (email or '').strip().lower()
         password = password or ''
@@ -64,6 +67,7 @@ class AuthService:
             username=username,
             email=email,
             password_hash=hash_password(password),
+            email_verified=bool(email_verified),
             role_id=role.id,
             plan_selection_completed=is_admin,
             onboarding_completed=False,
@@ -167,6 +171,7 @@ class AuthService:
                 password_hash=hash_password(secrets.token_urlsafe(32)),
                 auth_provider='google',
                 google_sub=google_sub,
+                email_verified=True,
                 role_id=role.id,
                 plan_selection_completed=is_admin,
                 onboarding_completed=False,
@@ -369,3 +374,170 @@ class AuthService:
         except Exception as e:
             db.session.rollback()
             return {'success': False, 'error': f'Unable to delete account: {str(e)}'}
+
+    @staticmethod
+    def is_email_otp_required() -> bool:
+        mode = str(current_app.config.get('EMAIL_OTP_MODE', 'auto') if has_app_context() else 'auto').strip().lower()
+        if mode == 'off':
+            return False
+        if mode == 'required':
+            return True
+        return is_email_delivery_configured()
+
+    @staticmethod
+    def _otp_digest(email: str, purpose: str, code: str) -> str:
+        secret = str(current_app.config.get('SECRET_KEY') if has_app_context() else 'rupees-otp-secret')
+        msg = f"{email}:{purpose}:{code}".encode('utf-8')
+        return hmac.new(secret.encode('utf-8'), msg, hashlib.sha256).hexdigest()
+
+    def _resolve_login_email(self, identifier: str) -> tuple[str | None, User | None]:
+        ident = (identifier or '').strip()
+        if not ident:
+            return None, None
+        user = User.query.filter((User.username == ident) | (User.email == ident.lower())).first()
+        if user:
+            return user.email.lower(), user
+        if EMAIL_PATTERN.match(ident.lower()):
+            return ident.lower(), None
+        return None, None
+
+    def send_email_otp(self, identifier: str, purpose: str = 'login') -> tuple[dict, int]:
+        purpose = (purpose or 'login').strip().lower()
+        if purpose not in ('register', 'login'):
+            return {'success': False, 'error': 'Invalid OTP verification purpose.'}, 400
+
+        if not is_email_delivery_configured():
+            return {
+                'success': False,
+                'code': 'EMAIL_DELIVERY_NOT_CONFIGURED',
+                'error': 'Email delivery is not configured on the server yet. Set SMTP_HOST, SMTP_USER, and SMTP_PASSWORD (or RESEND_API_KEY) to send verification codes.',
+                'missing_env': ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD', 'RESEND_API_KEY'],
+            }, 503
+
+        identifier = (identifier or '').strip()
+        if purpose == 'register':
+            email = identifier.lower()
+            if not EMAIL_PATTERN.match(email):
+                return {'success': False, 'error': 'Enter a valid email address first.'}, 400
+            if User.query.filter_by(email=email).first():
+                return {'success': False, 'error': 'An account with this email already exists. Try signing in instead.'}, 400
+        else:
+            email, user = self._resolve_login_email(identifier)
+            if not email:
+                return {'success': False, 'error': 'Enter your registered email address or username.'}, 400
+            if not user:
+                # Prevent account enumeration while not pretending email was delivered to nonexistent users
+                return {
+                    'success': True,
+                    'message': 'If an account matches this identifier, a 6-digit verification code has been dispatched.',
+                    'expires_in_seconds': 600,
+                }, 200
+
+        now = datetime.now(timezone.utc)
+        EmailOTPChallenge.query.filter_by(email=email, purpose=purpose, consumed_at=None).update({'consumed_at': now})
+
+        code = f"{secrets.randbelow(900000) + 100000}"
+        challenge = EmailOTPChallenge(
+            challenge_uid=f"otp_{secrets.token_hex(10)}",
+            email=email,
+            purpose=purpose,
+            otp_hash=self._otp_digest(email, purpose, code),
+            expires_at=now + timedelta(minutes=10),
+        )
+        db.session.add(challenge)
+        db.session.commit()
+
+        sent, err = send_otp_email(email, code, purpose)
+        if not sent:
+            challenge.consumed_at = now
+            db.session.commit()
+            return {'success': False, 'error': err or 'Failed to send verification code.'}, 502
+
+        log_audit('EMAIL_OTP_SENT', actor_email=email, resource_type='auth', details={'purpose': purpose})
+        return {
+            'success': True,
+            'message': f'A 6-digit verification code has been sent to {email}.',
+            'expires_in_seconds': 600,
+        }, 200
+
+    def verify_email_otp(self, identifier: str, otp_code: str, purpose: str = 'login') -> tuple[bool, str, User | None]:
+        purpose = (purpose or 'login').strip().lower()
+        otp_code = (otp_code or '').strip()
+        if not otp_code or not otp_code.isdigit() or len(otp_code) != 6:
+            return False, 'Enter the 6-digit verification code sent to your email.', None
+
+        if purpose == 'register':
+            email = (identifier or '').strip().lower()
+            user = None
+            if not EMAIL_PATTERN.match(email):
+                return False, 'Valid email address is required.', None
+        else:
+            email, user = self._resolve_login_email(identifier)
+            if not email or not user:
+                return False, 'Invalid email verification code or account.', None
+
+        challenge = (
+            EmailOTPChallenge.query.filter_by(email=email, purpose=purpose, consumed_at=None)
+            .order_by(EmailOTPChallenge.created_at.desc())
+            .first()
+        )
+        if not challenge:
+            return False, 'No active verification code found. Request a new code and retry.', None
+
+        now = datetime.now(timezone.utc)
+        exp = challenge.expires_at
+        if exp.tzinfo is None:
+            exp = exp.replace(tzinfo=timezone.utc)
+        if exp < now:
+            challenge.consumed_at = now
+            db.session.commit()
+            return False, 'Verification code has expired. Request a new code.', None
+
+        if challenge.attempts >= challenge.max_attempts:
+            challenge.consumed_at = now
+            db.session.commit()
+            return False, 'Too many failed code attempts. Request a new code.', None
+
+        expected_hash = self._otp_digest(email, purpose, otp_code)
+        if not hmac.compare_digest(challenge.otp_hash, expected_hash):
+            challenge.attempts += 1
+            if challenge.attempts >= challenge.max_attempts:
+                challenge.consumed_at = now
+            db.session.commit()
+            return False, 'Incorrect email verification code.', None
+
+        challenge.consumed_at = now
+        if user and not user.email_verified:
+            user.email_verified = True
+        db.session.commit()
+        return True, '', user
+
+    def login_with_email_otp(self, identifier: str, otp_code: str) -> dict:
+        ok, err, user = self.verify_email_otp(identifier, otp_code, purpose='login')
+        if not ok or not user:
+            return {'success': False, 'error': err or 'Email OTP verification failed.'}
+
+        admin_emails = get_configured_admin_emails()
+        if user.email.lower() in admin_emails:
+            admin_role = Role.query.filter_by(name='admin').first()
+            if admin_role and user.role_id != admin_role.id:
+                user.role_id = admin_role.id
+
+        user.email_verified = True
+        user.last_login = datetime.now(timezone.utc)
+        db.session.commit()
+
+        session['username'] = user.username
+        session['user_id'] = user.public_id
+        session['db_user_id'] = user.id
+        session.permanent = True
+        get_or_create_csrf_token()
+
+        log_audit('EMAIL_OTP_LOGIN', user_id=user.id, actor_email=user.email, resource_type='auth')
+        ent = EntitlementService.resolve_user_entitlements(user)
+        return {
+            'success': True,
+            'username': user.username,
+            'redirect_url': '/dashboard' if ent['plan_selection_completed'] else '/pricing',
+            'entitlements': ent,
+        }

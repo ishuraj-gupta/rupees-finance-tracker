@@ -14,6 +14,7 @@ from core.security import (
 )
 from finance_app import get_site_base_url
 from services.auth_service import AuthService
+from services.email_service import is_email_delivery_configured
 from services.entitlement_service import get_authenticated_user, require_auth
 
 auth_bp = Blueprint('auth', __name__)
@@ -26,6 +27,40 @@ def api_get_captcha():
     if not current_app.config.get('CAPTCHA_ENABLED', True):
         return jsonify({'enabled': False, 'mode': 'disabled'})
     return jsonify({'enabled': True, **generate_captcha_challenge()})
+
+
+@auth_bp.route('/auth/otp/status', methods=['GET'])
+def api_otp_status():
+    return jsonify({
+        'configured': is_email_delivery_configured(),
+        'required': auth_service.is_email_otp_required(),
+        'missing_env': [] if is_email_delivery_configured() else ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD', 'RESEND_API_KEY'],
+    })
+
+
+@auth_bp.route('/auth/otp/send', methods=['POST'])
+@rate_limit(10, 60, 'otp_send')
+def api_send_otp():
+    data = request.get_json(silent=True) or {}
+    if str(data.get('website_url', '')).strip():
+        return jsonify({'success': False, 'error': 'Automated submission blocked.', 'code': 'CAPTCHA_FAILED'}), 400
+    identifier = data.get('email') or data.get('identifier') or data.get('username') or ''
+    purpose = str(data.get('purpose') or 'login').strip().lower()
+    payload, status = auth_service.send_email_otp(identifier, purpose=purpose)
+    return jsonify(payload), status
+
+
+@auth_bp.route('/auth/otp/login', methods=['POST'])
+@rate_limit(20, 60, 'otp_login')
+def api_login_with_otp():
+    data = request.get_json(silent=True) or {}
+    ok_captcha, captcha_err = verify_captcha_challenge(data)
+    if not ok_captcha:
+        return jsonify({'success': False, 'error': captcha_err, 'code': 'CAPTCHA_FAILED'}), 400
+    identifier = data.get('email') or data.get('identifier') or data.get('username') or ''
+    otp_code = data.get('otp_code') or ''
+    result = auth_service.login_with_email_otp(identifier, otp_code)
+    return jsonify(result), (200 if result.get('success') else 401)
 
 
 @auth_bp.route('/register', methods=['POST'])
@@ -43,7 +78,21 @@ def api_register():
     if not username or not email or not password:
         return jsonify({'success': False, 'error': 'All fields are required'}), 400
 
-    result = auth_service.register(username, email, password)
+    otp_code = str(data.get('otp_code') or '').strip()
+    email_verified = False
+    if auth_service.is_email_otp_required() or otp_code:
+        if not otp_code:
+            return jsonify({
+                'success': False,
+                'code': 'OTP_REQUIRED',
+                'error': 'Verify your email with the 6-digit OTP code before creating your account.',
+            }), 400
+        ok_otp, otp_err, _ = auth_service.verify_email_otp(email, otp_code, purpose='register')
+        if not ok_otp:
+            return jsonify({'success': False, 'code': 'OTP_INVALID', 'error': otp_err}), 400
+        email_verified = True
+
+    result = auth_service.register(username, email, password, email_verified=email_verified)
     return jsonify(result), (200 if result.get('success') else 400)
 
 
@@ -60,6 +109,18 @@ def api_login():
 
     if not username or not password:
         return jsonify({'success': False, 'error': 'Username and password are required'}), 400
+
+    otp_code = str(data.get('otp_code') or '').strip()
+    if auth_service.is_email_otp_required() or otp_code:
+        if not otp_code:
+            return jsonify({
+                'success': False,
+                'code': 'OTP_REQUIRED',
+                'error': 'Enter the 6-digit Email OTP verification code.',
+            }), 400
+        ok_otp, otp_err, _ = auth_service.verify_email_otp(username, otp_code, purpose='login')
+        if not ok_otp:
+            return jsonify({'success': False, 'code': 'OTP_INVALID', 'error': otp_err}), 401
 
     result = auth_service.login(username, password)
     return jsonify(result), (200 if result.get('success') else 401)

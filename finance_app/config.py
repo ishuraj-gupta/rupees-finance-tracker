@@ -39,6 +39,15 @@ class Config:
     GOOGLE_OAUTH_CLIENT_ID = os.getenv('GOOGLE_OAUTH_CLIENT_ID', '').strip()
     GOOGLE_OAUTH_CLIENT_SECRET = os.getenv('GOOGLE_OAUTH_CLIENT_SECRET', '').strip()
 
+    # Email OTP Verification (auto-enforced when SMTP or Resend credentials are present)
+    EMAIL_OTP_MODE = os.getenv('EMAIL_OTP_MODE', 'auto').strip().lower()
+    SMTP_HOST = os.getenv('SMTP_HOST', '').strip()
+    SMTP_PORT = int(os.getenv('SMTP_PORT', '587'))
+    SMTP_USER = os.getenv('SMTP_USER', '').strip()
+    SMTP_PASSWORD = os.getenv('SMTP_PASSWORD', '').strip()
+    SMTP_FROM = os.getenv('SMTP_FROM', '').strip()
+    RESEND_API_KEY = os.getenv('RESEND_API_KEY', '').strip()
+
     # AI Provider configuration (backend-only)
     AI_PROVIDER = os.getenv('AI_PROVIDER', 'gemini').strip().lower()
     AI_MODEL = os.getenv('AI_MODEL', 'gemini-2.5-flash').strip()

@@ -5,6 +5,7 @@ from flask import Blueprint, Response, current_app, jsonify, redirect, render_te
 from core.finance_tracker import IndianFinanceTracker
 from finance_app import get_site_base_url
 from services.auth_service import AuthService
+from services.email_service import is_email_delivery_configured
 from services.entitlement_service import EntitlementService
 from services.payment_service import PaymentService
 from services.subscription_service import SubscriptionService
@@ -84,6 +85,8 @@ def _login_template_context(is_home: bool = False, auth_tab: str = 'login') -> d
         'google_oauth_configured': google_ready,
         'captcha_enabled': bool(current_app.config.get('CAPTCHA_ENABLED', True)),
         'turnstile_site_key': current_app.config.get('TURNSTILE_SITE_KEY', ''),
+        'email_otp_configured': is_email_delivery_configured(),
+        'email_otp_required': auth_service.is_email_otp_required(),
     }
 
 

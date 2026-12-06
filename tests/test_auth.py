@@ -289,3 +289,89 @@ def test_captcha_bot_protection_and_google_oauth_flow(tmp_path, monkeypatch):
     cb2 = g_client.get(f'/api/auth/google/callback?code=validcode&state={state3}')
     assert cb2.status_code == 302
     assert cb2.location.endswith('/dashboard')
+
+
+def test_email_otp_registration_and_login_flow(tmp_path, monkeypatch):
+    # 1. Fail-closed when email delivery credentials are not configured
+    app_unconf = create_app({
+        'TESTING': True,
+        'USERS_FILE': os.path.join(tmp_path, 'u1.json'),
+        'USER_DATA_DIR': os.path.join(tmp_path, 'd1'),
+        'CSRF_ENABLED': False,
+        'RATE_LIMIT_ENABLED': False,
+        'CAPTCHA_ENABLED': False,
+    })
+    c1 = app_unconf.test_client()
+    assert c1.get('/api/auth/otp/status').get_json()['configured'] is False
+    unconf = c1.post('/api/auth/otp/send', json={'email': 'otpuser@example.in', 'purpose': 'register'})
+    assert unconf.status_code == 503
+    assert unconf.get_json()['code'] == 'EMAIL_DELIVERY_NOT_CONFIGURED'
+
+    # 2. Enforced OTP verification when email provider (Resend / SMTP) is configured
+    sent_codes = []
+
+    def fake_resend_post(url, **kw):
+        text = kw['json']['text']
+        for tok in text.split():
+            if tok.isdigit() and len(tok) == 6:
+                sent_codes.append(tok)
+        class _Res:
+            status_code = 200
+        return _Res()
+
+    monkeypatch.setattr('services.email_service.httpx.post', fake_resend_post)
+    app_otp = create_app({
+        'TESTING': True,
+        'SECRET_KEY': 'otp-secret-key',
+        'USERS_FILE': os.path.join(tmp_path, 'u2.json'),
+        'USER_DATA_DIR': os.path.join(tmp_path, 'd2'),
+        'CSRF_ENABLED': False,
+        'RATE_LIMIT_ENABLED': False,
+        'CAPTCHA_ENABLED': False,
+        'RESEND_API_KEY': 're_test_key_123',
+        'EMAIL_OTP_MODE': 'auto',
+    })
+    c2 = app_otp.test_client()
+    status = c2.get('/api/auth/otp/status').get_json()
+    assert status['configured'] is True
+    assert status['required'] is True
+
+    # Missing OTP blocked during registration
+    no_otp = c2.post('/api/register', json={'username': 'otpuser', 'email': 'otpuser@example.in', 'password': 'password123'})
+    assert no_otp.status_code == 400
+    assert no_otp.get_json()['code'] == 'OTP_REQUIRED'
+
+    # Send OTP -> captures real 6-digit code
+    send_res = c2.post('/api/auth/otp/send', json={'email': 'otpuser@example.in', 'purpose': 'register'})
+    assert send_res.status_code == 200
+    assert len(sent_codes) == 1
+    code1 = sent_codes[-1]
+
+    # Wrong OTP rejected
+    wrong_res = c2.post('/api/register', json={
+        'username': 'otpuser', 'email': 'otpuser@example.in', 'password': 'password123', 'otp_code': '000000'
+    })
+    assert wrong_res.status_code == 400
+    assert wrong_res.get_json()['code'] == 'OTP_INVALID'
+
+    # Valid OTP registers & activates session -> redirects to /pricing
+    reg_res = c2.post('/api/register', json={
+        'username': 'otpuser', 'email': 'otpuser@example.in', 'password': 'password123', 'otp_code': code1
+    })
+    assert reg_res.status_code == 200
+    assert reg_res.get_json()['redirect_url'] == '/pricing'
+
+    # Replaying same OTP fails cleanly
+    replay_res = c2.post('/api/auth/otp/login', json={'identifier': 'otpuser@example.in', 'otp_code': code1})
+    assert replay_res.status_code == 401
+
+    # Logout and sign in via Email OTP
+    assert c2.post('/api/logout').status_code == 200
+    assert c2.post('/api/login', json={'username': 'otpuser', 'password': 'password123'}).status_code == 400
+
+    send_login = c2.post('/api/auth/otp/send', json={'identifier': 'otpuser', 'purpose': 'login'})
+    assert send_login.status_code == 200
+    code2 = sent_codes[-1]
+    otp_login = c2.post('/api/auth/otp/login', json={'identifier': 'otpuser@example.in', 'otp_code': code2})
+    assert otp_login.status_code == 200
+    assert otp_login.get_json()['redirect_url'] == '/pricing'

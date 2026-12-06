@@ -135,16 +135,29 @@
                     <input type="text" id="loginUsername" name="username" placeholder="Enter username or email" autocomplete="username" required>
                 </div>
 
-                <div class="field-group">
+                <div class="field-group" id="loginPasswordGroup">
                     <div class="label-row">
                         <label for="loginPassword">Password</label>
-                        <button type="button" class="inline-link-btn" onclick="switchAuthTab('forgot')">Forgot password?</button>
+                        <button type="button" class="inline-link-btn forgot-pw-link" onclick="switchAuthTab('forgot')">Forgot password?</button>
                     </div>
                     <div class="password-field">
                         <input type="password" id="loginPassword" name="password" placeholder="Enter your password" autocomplete="current-password" required>
                         <button type="button" class="password-toggle" onclick="togglePassword('loginPassword', this)" aria-label="Show password">
                             <i data-lucide="eye" class="icon-sm"></i>
                         </button>
+                    </div>
+                </div>
+
+                <div class="field-group">
+                    <div class="label-row">
+                        <label for="loginOtpCode">Email OTP {% if email_otp_required %}<span class="req-star">*</span>{% else %}<span class="muted-note">(Optional verification code)</span>{% endif %}</label>
+                        {% if not email_otp_required %}
+                        <button type="button" class="inline-link-btn" id="toggleOtpLoginBtn" onclick="toggleOtpLoginMode()">Use Email OTP only</button>
+                        {% endif %}
+                    </div>
+                    <div class="otp-row">
+                        <input type="text" id="loginOtpCode" inputmode="numeric" maxlength="6" placeholder="6-digit OTP" autocomplete="one-time-code" {% if email_otp_required %}required{% endif %}>
+                        <button type="button" class="btn btn-secondary btn-sm" id="loginSendOtpBtn" onclick="sendOtpCode('login')">Send OTP</button>
                     </div>
                 </div>
 
@@ -198,6 +211,14 @@
                 <div class="field-group">
                     <label for="regEmail">Email address</label>
                     <input type="email" id="regEmail" name="email" placeholder="name@example.com" autocomplete="email" required>
+                </div>
+
+                <div class="field-group">
+                    <label for="regOtpCode">Email Verification OTP {% if email_otp_required %}<span class="req-star">*</span>{% else %}<span class="muted-note">(6-digit email check)</span>{% endif %}</label>
+                    <div class="otp-row">
+                        <input type="text" id="regOtpCode" inputmode="numeric" maxlength="6" placeholder="6-digit OTP" autocomplete="one-time-code" {% if email_otp_required %}required{% endif %}>
+                        <button type="button" class="btn btn-secondary btn-sm" id="regSendOtpBtn" onclick="sendOtpCode('register')">Send OTP</button>
+                    </div>
                 </div>
 
                 <div class="field-group">
@@ -341,7 +362,86 @@ function togglePassword(inputId, btn) {
 const GOOGLE_OAUTH_CONFIGURED = {{ google_oauth_configured | tojson }};
 const CAPTCHA_ENABLED = {{ captcha_enabled | tojson }};
 const TURNSTILE_SITE_KEY = {{ turnstile_site_key | tojson }};
+const EMAIL_OTP_REQUIRED = {{ email_otp_required | tojson }};
 const captchaTokens = { login: '', register: '' };
+let otpOnlyLoginMode = false;
+const otpCooldownTimers = { login: null, register: null };
+
+function toggleOtpLoginMode() {
+    otpOnlyLoginMode = !otpOnlyLoginMode;
+    const pwGroup = document.getElementById('loginPasswordGroup');
+    const toggleBtn = document.getElementById('toggleOtpLoginBtn');
+    const otpInput = document.getElementById('loginOtpCode');
+    if (pwGroup) pwGroup.style.display = otpOnlyLoginMode ? 'none' : '';
+    if (otpInput) otpInput.required = otpOnlyLoginMode || EMAIL_OTP_REQUIRED;
+    if (toggleBtn) toggleBtn.textContent = otpOnlyLoginMode ? 'Use Password' : 'Use Email OTP only';
+    hideAuthMessages();
+}
+
+function startOtpCooldown(btnId, key, seconds = 60) {
+    const btn = document.getElementById(btnId);
+    if (!btn) return;
+    if (otpCooldownTimers[key]) clearInterval(otpCooldownTimers[key]);
+    let rem = seconds;
+    btn.disabled = true;
+    btn.textContent = `Resend (${rem}s)`;
+    otpCooldownTimers[key] = setInterval(() => {
+        rem -= 1;
+        if (rem <= 0) {
+            clearInterval(otpCooldownTimers[key]);
+            otpCooldownTimers[key] = null;
+            btn.disabled = false;
+            btn.textContent = 'Send OTP';
+        } else {
+            btn.textContent = `Resend (${rem}s)`;
+        }
+    }, 1000);
+}
+
+async function sendOtpCode(purpose) {
+    hideAuthMessages();
+    const isReg = purpose === 'register';
+    const emailInput = document.getElementById(isReg ? 'regEmail' : 'loginUsername');
+    const websiteTrap = document.getElementById(isReg ? 'regWebsiteTrap' : 'loginWebsiteTrap')?.value || '';
+    const btnId = isReg ? 'regSendOtpBtn' : 'loginSendOtpBtn';
+    const identifier = (emailInput?.value || '').trim();
+
+    if (!identifier) {
+        showAuthError(isReg ? 'Enter your email address first to receive an OTP.' : 'Enter your username or email first to receive an OTP.');
+        emailInput?.focus();
+        return;
+    }
+
+    const btn = document.getElementById(btnId);
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Sending...';
+    }
+    try {
+        const res = await fetch('/api/auth/otp/send', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: identifier, identifier, purpose, website_url: websiteTrap }),
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+            showAuthSuccess(data.message || 'Verification code sent to your email.');
+            startOtpCooldown(btnId, purpose, 60);
+        } else {
+            showAuthError(data.error || 'Could not send email verification code.');
+            if (btn) {
+                btn.disabled = false;
+                btn.textContent = 'Send OTP';
+            }
+        }
+    } catch {
+        showAuthError('Network error while sending OTP.');
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = 'Send OTP';
+        }
+    }
+}
 
 async function loadCaptchaChallenge(which) {
     if (!CAPTCHA_ENABLED || TURNSTILE_SITE_KEY) return;
@@ -374,13 +474,22 @@ async function handleLogin(event) {
     hideAuthMessages();
     const username = document.getElementById('loginUsername').value.trim();
     const password = document.getElementById('loginPassword').value;
+    const otp_code = document.getElementById('loginOtpCode')?.value.trim() || '';
     const website_url = document.getElementById('loginWebsiteTrap')?.value || '';
     const captcha_answer = document.getElementById('loginCaptchaAnswer')?.value.trim() || '';
     const turnstile_response = document.querySelector('#loginTab input[name="cf-turnstile-response"]')?.value || '';
     const btn = document.getElementById('loginSubmitBtn');
 
-    if (!username || !password) {
-        showAuthError('Enter both username/email and password.');
+    if (!username) {
+        showAuthError('Enter your username or email.');
+        return;
+    }
+    if (!otpOnlyLoginMode && !password) {
+        showAuthError('Enter your password or switch to Email OTP sign-in.');
+        return;
+    }
+    if ((otpOnlyLoginMode || EMAIL_OTP_REQUIRED) && !otp_code) {
+        showAuthError('Enter the 6-digit Email OTP verification code.');
         return;
     }
     if (CAPTCHA_ENABLED && !TURNSTILE_SITE_KEY && !captcha_answer) {
@@ -391,12 +500,15 @@ async function handleLogin(event) {
     btn.disabled = true;
     btn.textContent = 'Signing in...';
     try {
-        const response = await fetch('/api/login', {
+        const endpoint = otpOnlyLoginMode ? '/api/auth/otp/login' : '/api/login';
+        const response = await fetch(endpoint, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 username,
+                identifier: username,
                 password,
+                otp_code,
                 website_url,
                 captcha_token: captchaTokens.login,
                 captcha_answer,
@@ -424,6 +536,7 @@ async function handleRegister(event) {
     const username = document.getElementById('regUsername').value.trim();
     const email = document.getElementById('regEmail').value.trim();
     const password = document.getElementById('regPassword').value;
+    const otp_code = document.getElementById('regOtpCode')?.value.trim() || '';
     const website_url = document.getElementById('regWebsiteTrap')?.value || '';
     const captcha_answer = document.getElementById('regCaptchaAnswer')?.value.trim() || '';
     const turnstile_response = document.querySelector('#registerTab input[name="cf-turnstile-response"]')?.value || '';
@@ -435,6 +548,10 @@ async function handleRegister(event) {
     }
     if (password.length < 6) {
         showAuthError('Password must be at least 6 characters.');
+        return;
+    }
+    if (EMAIL_OTP_REQUIRED && !otp_code) {
+        showAuthError('Verify your email with the 6-digit OTP code before creating an account.');
         return;
     }
     if (CAPTCHA_ENABLED && !TURNSTILE_SITE_KEY && !captcha_answer) {
@@ -452,6 +569,7 @@ async function handleRegister(event) {
                 username,
                 email,
                 password,
+                otp_code,
                 website_url,
                 captcha_token: captchaTokens.register,
                 captcha_answer,

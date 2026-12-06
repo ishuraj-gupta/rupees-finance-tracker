@@ -53,6 +53,7 @@ class User(db.Model):
     password_hash = db.Column(db.String(255), nullable=False)
     auth_provider = db.Column(db.String(32), nullable=False, default='password')
     google_sub = db.Column(db.String(128), unique=True, nullable=True, index=True)
+    email_verified = db.Column(db.Boolean, nullable=False, default=False)
     role_id = db.Column(db.Integer, db.ForeignKey('roles.id'), nullable=False)
     plan_selection_completed = db.Column(db.Boolean, nullable=False, default=False)
     onboarding_completed = db.Column(db.Boolean, nullable=False, default=False)
@@ -71,6 +72,23 @@ class PasswordResetToken(db.Model):
     token_hash = db.Column(db.String(128), unique=True, nullable=False, index=True)
     expires_at = db.Column(db.DateTime(timezone=True), nullable=False)
     used_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class EmailOTPChallenge(db.Model):
+    __tablename__ = 'email_otp_challenges'
+    __table_args__ = (
+        db.Index('ix_email_otp_lookup', 'email', 'purpose'),
+    )
+    id = db.Column(db.Integer, primary_key=True)
+    challenge_uid = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    email = db.Column(db.String(255), nullable=False, index=True)
+    purpose = db.Column(db.String(32), nullable=False)  # register, login
+    otp_hash = db.Column(db.String(128), nullable=False)
+    attempts = db.Column(db.Integer, nullable=False, default=0)
+    max_attempts = db.Column(db.Integer, nullable=False, default=5)
+    expires_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    consumed_at = db.Column(db.DateTime(timezone=True), nullable=True)
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
 
 
