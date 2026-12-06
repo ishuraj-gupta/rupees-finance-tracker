@@ -71,6 +71,22 @@ def _render_protected_dashboard(view_name: str, required_feature: str | None = N
     )
 
 
+def _login_template_context(is_home: bool = False, auth_tab: str = 'login') -> dict:
+    plans = SubscriptionService.list_plans()
+    google_ready = bool(
+        current_app.config.get('GOOGLE_OAUTH_CLIENT_ID')
+        and current_app.config.get('GOOGLE_OAUTH_CLIENT_SECRET')
+    )
+    return {
+        'plans': plans,
+        'is_home': is_home,
+        'auth_tab': auth_tab,
+        'google_oauth_configured': google_ready,
+        'captcha_enabled': bool(current_app.config.get('CAPTCHA_ENABLED', True)),
+        'turnstile_site_key': current_app.config.get('TURNSTILE_SITE_KEY', ''),
+    }
+
+
 @main_bp.route('/')
 def index():
     """First screen: authentication page for visitors; redirects authenticated users by subscription state."""
@@ -79,8 +95,7 @@ def index():
         if not user.plan_selection_completed and not EntitlementService.is_admin_user(user):
             return redirect(url_for('main.pricing_page'))
         return redirect(url_for('main.dashboard'))
-    plans = SubscriptionService.list_plans()
-    return render_template('login.html', plans=plans, is_home=True, auth_tab='login')
+    return render_template('login.html', **_login_template_context(is_home=True, auth_tab='login'))
 
 
 @main_bp.route('/login')
@@ -90,8 +105,7 @@ def login_page():
         if not user.plan_selection_completed and not EntitlementService.is_admin_user(user):
             return redirect(url_for('main.pricing_page'))
         return redirect(url_for('main.dashboard'))
-    plans = SubscriptionService.list_plans()
-    return render_template('login.html', plans=plans, is_home=False, auth_tab='login')
+    return render_template('login.html', **_login_template_context(is_home=False, auth_tab='login'))
 
 
 @main_bp.route('/register')
@@ -101,8 +115,7 @@ def register_page():
         if not user.plan_selection_completed and not EntitlementService.is_admin_user(user):
             return redirect(url_for('main.pricing_page'))
         return redirect(url_for('main.dashboard'))
-    plans = SubscriptionService.list_plans()
-    return render_template('login.html', plans=plans, is_home=False, auth_tab='register')
+    return render_template('login.html', **_login_template_context(is_home=False, auth_tab='register'))
 
 
 @main_bp.route('/forgot-password')
@@ -110,8 +123,7 @@ def forgot_password_page():
     user = auth_service.get_current_user_model()
     if user:
         return redirect(url_for('main.dashboard'))
-    plans = SubscriptionService.list_plans()
-    return render_template('login.html', plans=plans, is_home=False, auth_tab='forgot')
+    return render_template('login.html', **_login_template_context(is_home=False, auth_tab='forgot'))
 
 
 @main_bp.route('/pricing')

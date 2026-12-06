@@ -149,6 +149,7 @@ def test_csrf_and_rate_limiting_enforced_when_enabled(tmp_path):
         'USER_DATA_DIR': os.path.join(tmp_path, 'user_data'),
         'CSRF_ENABLED': True,
         'RATE_LIMIT_ENABLED': True,
+        'CAPTCHA_ENABLED': False,
     })
     c = app.test_client()
     c.post('/api/register', json={'username': 'secuser', 'email': 'sec@example.in', 'password': 'password123'})

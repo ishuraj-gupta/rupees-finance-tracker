@@ -9,6 +9,8 @@
     "errorPath": "offline.html",
     "allowNavigation": [
       "rupees-finance-tracker.onrender.com",
+      "accounts.google.com",
+      "*.google.com",
       "*.razorpay.com",
       "checkout.stripe.com"
     ]

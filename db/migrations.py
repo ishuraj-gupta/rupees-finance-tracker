@@ -262,11 +262,24 @@ def _migration_004_add_transaction_client_request_id(app):
         db.session.commit()
 
 
+def _migration_005_add_user_oauth_fields(app):
+    """Add Google OAuth identity columns to existing users table cleanly."""
+    inspector = inspect(db.engine)
+    cols = {c['name'] for c in inspector.get_columns('users')}
+    if 'auth_provider' not in cols:
+        db.session.execute(text("ALTER TABLE users ADD COLUMN auth_provider VARCHAR(32) NOT NULL DEFAULT 'password'"))
+    if 'google_sub' not in cols:
+        db.session.execute(text('ALTER TABLE users ADD COLUMN google_sub VARCHAR(128)'))
+    db.session.execute(text('CREATE UNIQUE INDEX IF NOT EXISTS ix_users_google_sub ON users (google_sub)'))
+    db.session.commit()
+
+
 MIGRATIONS = [
     ('001_seed_roles_and_plans', 'Seed roles, Free/Pro/Premium plans, and feature entitlements', _migration_001_seed_roles_and_plans),
     ('002_import_legacy_json', 'Non-destructive import of legacy users.json and user_data JSON files', _migration_002_import_legacy_json),
     ('003_add_plan_selection_completed', 'Add plan_selection_completed flag to users table safely', _migration_003_add_plan_selection_completed),
     ('004_add_transaction_client_request_id', 'Add client_request_id column for offline transaction idempotency', _migration_004_add_transaction_client_request_id),
+    ('005_add_user_oauth_fields', 'Add auth_provider and google_sub columns to users table', _migration_005_add_user_oauth_fields),
 ]
 
 

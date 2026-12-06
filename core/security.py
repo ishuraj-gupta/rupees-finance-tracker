@@ -140,3 +140,141 @@ def rate_limit(limit: int, window_seconds: int = 60, scope: str = 'default'):
             return fn(*args, **kwargs)
         return wrapper
     return decorator
+
+
+class CaptchaReplayStore:
+    """Single-use CAPTCHA nonce tracker preventing replay attacks."""
+
+    def __init__(self):
+        self._used = {}
+        self._lock = threading.Lock()
+
+    def consume(self, nonce: str, exp: int) -> bool:
+        now = int(time.time())
+        with self._lock:
+            expired = [k for k, v in self._used.items() if v < now]
+            for k in expired:
+                self._used.pop(k, None)
+            if nonce in self._used:
+                return False
+            self._used[nonce] = exp
+            return True
+
+    def reset(self):
+        with self._lock:
+            self._used.clear()
+
+
+captcha_replay_store = CaptchaReplayStore()
+
+
+def _captcha_secret() -> str:
+    if has_app_context():
+        return str(current_app.config.get('SECRET_KEY') or 'rupees-captcha-dev-secret')
+    return 'rupees-captcha-dev-secret'
+
+
+def generate_captcha_challenge() -> dict:
+    """Create a Turnstile descriptor (if configured) or an SVG + HMAC single-use human check."""
+    turnstile_site = current_app.config.get('TURNSTILE_SITE_KEY', '') if has_app_context() else ''
+    turnstile_secret = current_app.config.get('TURNSTILE_SECRET_KEY', '') if has_app_context() else ''
+    if turnstile_site and turnstile_secret:
+        return {
+            'mode': 'turnstile',
+            'turnstile_site_key': turnstile_site,
+            'captcha_token': '',
+            'svg_data_uri': '',
+        }
+
+    op = '+' if secrets.randbelow(2) == 0 else '-'
+    if op == '+':
+        a = secrets.randbelow(14) + 2
+        b = secrets.randbelow(12) + 2
+        ans = a + b
+    else:
+        a = secrets.randbelow(12) + 8
+        b = secrets.randbelow(6) + 1
+        ans = a - b
+
+    nonce = secrets.token_urlsafe(12)
+    exp = int(time.time()) + 300
+    msg = f"{nonce}:{exp}:{ans}".encode('utf-8')
+    sig = hmac.new(_captcha_secret().encode('utf-8'), msg, hashlib.sha256).hexdigest()[:32]
+    token = f"{nonce}.{exp}.{sig}"
+
+    # Render distorted SVG visual challenge so raw digits aren't trivial DOM text
+    text_expr = f"{a} {op} {b} = ?"
+    r1 = secrets.randbelow(7) - 3
+    r2 = secrets.randbelow(7) - 3
+    y1 = 12 + secrets.randbelow(18)
+    y2 = 10 + secrets.randbelow(22)
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="156" height="42" viewBox="0 0 156 42">'
+        f'<rect width="156" height="42" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>'
+        f'<path d="M6 {y1} Q 78 {y2}, 150 {y1 + r1}" stroke="#F49437" stroke-opacity="0.45" stroke-width="1.6" fill="none"/>'
+        f'<path d="M10 {y2 + 6} Q 76 {y1 - 4}, 148 {y2}" stroke="#1B9B0C" stroke-opacity="0.35" stroke-width="1.4" fill="none"/>'
+        f'<text x="78" y="27" text-anchor="middle" font-family="Inter,Segoe UI,sans-serif" font-size="18" '
+        f'font-weight="700" letter-spacing="2" fill="#000078" transform="rotate({r2} 78 21)">{text_expr}</text>'
+        f'</svg>'
+    )
+    svg_b64 = base64.b64encode(svg.encode('utf-8')).decode('ascii')
+    return {
+        'mode': 'builtin',
+        'captcha_token': token,
+        'svg_data_uri': f'data:image/svg+xml;base64,{svg_b64}',
+        'prompt': 'Solve the security check',
+    }
+
+
+def verify_captcha_challenge(payload: dict) -> tuple[bool, str]:
+    """Enforce honeypot + Cloudflare Turnstile or signed single-use CAPTCHA verification."""
+    data = payload or {}
+    if str(data.get('website_url', '')).strip():
+        return False, 'Automated submission blocked.'
+
+    if has_app_context() and not current_app.config.get('CAPTCHA_ENABLED', True):
+        return True, ''
+
+    turnstile_site = current_app.config.get('TURNSTILE_SITE_KEY', '') if has_app_context() else ''
+    turnstile_secret = current_app.config.get('TURNSTILE_SECRET_KEY', '') if has_app_context() else ''
+    if turnstile_site and turnstile_secret:
+        cf_token = str(data.get('turnstile_response') or data.get('cf-turnstile-response') or '').strip()
+        if not cf_token:
+            return False, 'Complete the security CAPTCHA verification first.'
+        try:
+            import httpx
+            resp = httpx.post(
+                'https://challenges.cloudflare.com/turnstile/v0/siteverify',
+                data={'secret': turnstile_secret, 'response': cf_token},
+                timeout=8.0,
+            )
+            if resp.status_code == 200 and (resp.json() or {}).get('success') is True:
+                return True, ''
+            return False, 'CAPTCHA verification failed. Please retry.'
+        except Exception:
+            return False, 'Unable to verify CAPTCHA right now. Please retry.'
+
+    token = str(data.get('captcha_token') or '').strip()
+    answer = str(data.get('captcha_answer') or '').strip()
+    if not token or not answer:
+        return False, 'Complete the human verification security check.'
+
+    parts = token.split('.')
+    if len(parts) != 3:
+        return False, 'Invalid security challenge token. Refresh and retry.'
+    nonce, exp_str, provided_sig = parts
+    try:
+        exp = int(exp_str)
+    except ValueError:
+        return False, 'Invalid security challenge expiry.'
+    if exp < int(time.time()):
+        return False, 'Security challenge expired. Please refresh and try again.'
+
+    msg = f"{nonce}:{exp}:{answer}".encode('utf-8')
+    expected_sig = hmac.new(_captcha_secret().encode('utf-8'), msg, hashlib.sha256).hexdigest()[:32]
+    if not hmac.compare_digest(expected_sig, provided_sig):
+        return False, 'Incorrect security answer. Please check and try again.'
+
+    if not captcha_replay_store.consume(nonce, exp):
+        return False, 'Security check already used. Refresh and solve the new check.'
+    return True, ''

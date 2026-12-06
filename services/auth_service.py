@@ -75,8 +75,15 @@ class AuthService:
                   resource_type='user', resource_id=user.public_id,
                   details={'role': role_name})
 
+        session['username'] = user.username
+        session['user_id'] = user.public_id
+        session['db_user_id'] = user.id
+        session.permanent = True
+        get_or_create_csrf_token()
+
         return {
             'success': True,
+            'authenticated': True,
             'user_id': user.public_id,
             'username': user.username,
             'plan_selection_completed': is_admin,
@@ -128,6 +135,69 @@ class AuthService:
             'email': user.email,
             'plan_selection_completed': ent['plan_selection_completed'],
             'onboarding_completed': bool(user.onboarding_completed),
+            'redirect_url': redirect_url,
+            'entitlements': ent,
+        }
+
+    def login_or_register_google_user(self, google_sub: str, email: str, full_name: str = '') -> dict:
+        """Authenticate or register a verified Google OAuth user into the standard session & subscription flow."""
+        email = (email or '').strip().lower()
+        google_sub = (google_sub or '').strip()
+        if not email or not google_sub:
+            return {'success': False, 'error': 'Google account email and identity are required.'}
+
+        user = User.query.filter((User.google_sub == google_sub) | (User.email == email)).first()
+        admin_emails = get_configured_admin_emails()
+        is_admin = email in admin_emails
+
+        if not user:
+            base = re.sub(r'[^A-Za-z0-9_.-]', '', (full_name or email.split('@')[0]).replace(' ', '_'))[:22]
+            if len(base) < 2:
+                base = 'user'
+            candidate = base
+            while User.query.filter_by(username=candidate).first():
+                candidate = f"{base[:20]}_{secrets.token_hex(2)}"
+
+            role_name = 'admin' if is_admin else 'user'
+            role = Role.query.filter_by(name=role_name).first() or Role.query.filter_by(name='user').first()
+            user = User(
+                public_id=secrets.token_hex(8),
+                username=candidate,
+                email=email,
+                password_hash=hash_password(secrets.token_urlsafe(32)),
+                auth_provider='google',
+                google_sub=google_sub,
+                role_id=role.id,
+                plan_selection_completed=is_admin,
+                onboarding_completed=False,
+                last_login=datetime.now(timezone.utc),
+            )
+            db.session.add(user)
+            db.session.commit()
+            log_audit('GOOGLE_OAUTH_REGISTERED', user_id=user.id, actor_email=user.email,
+                      resource_type='user', resource_id=user.public_id)
+        else:
+            if not user.google_sub:
+                user.google_sub = google_sub
+            if is_admin:
+                admin_role = Role.query.filter_by(name='admin').first()
+                if admin_role and user.role_id != admin_role.id:
+                    user.role_id = admin_role.id
+            user.last_login = datetime.now(timezone.utc)
+            db.session.commit()
+            log_audit('GOOGLE_OAUTH_LOGIN', user_id=user.id, actor_email=user.email, resource_type='auth')
+
+        session['username'] = user.username
+        session['user_id'] = user.public_id
+        session['db_user_id'] = user.id
+        session.permanent = True
+        get_or_create_csrf_token()
+
+        ent = EntitlementService.resolve_user_entitlements(user)
+        redirect_url = '/dashboard' if ent['plan_selection_completed'] else '/pricing'
+        return {
+            'success': True,
+            'username': user.username,
             'redirect_url': redirect_url,
             'entitlements': ent,
         }

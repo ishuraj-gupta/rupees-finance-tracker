@@ -111,6 +111,20 @@
 
             <!-- Login Form -->
             <form id="loginTab" class="tab-content active auth-form-stack" onsubmit="handleLogin(event)" novalidate>
+                <button type="button" class="btn btn-google btn-full" onclick="handleGoogleContinue()">
+                    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+                        <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"/>
+                        <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"/>
+                        <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"/>
+                        <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"/>
+                    </svg>
+                    <span>Continue with Google</span>
+                </button>
+
+                <div class="or-divider" aria-hidden="true"><span>or sign in with password</span></div>
+
+                <input type="text" id="loginWebsiteTrap" name="website_url" class="hp-trap" tabindex="-1" autocomplete="off" aria-hidden="true">
+
                 <div class="field-group">
                     <label for="loginUsername">Username or Email</label>
                     <input type="text" id="loginUsername" name="username" placeholder="Enter username or email" autocomplete="username" required>
@@ -129,6 +143,27 @@
                     </div>
                 </div>
 
+                {% if captcha_enabled %}
+                <div class="captcha-box" data-captcha-form="login">
+                    <div class="captcha-head">
+                        <label for="loginCaptchaAnswer" class="captcha-label">
+                            <i data-lucide="shield-check" class="icon-xs"></i> Human Verification
+                        </label>
+                        <button type="button" class="captcha-refresh-btn" onclick="loadCaptchaChallenge('login')" title="New security check" aria-label="Refresh security challenge">
+                            <i data-lucide="rotate-cw" class="icon-xs"></i> Refresh
+                        </button>
+                    </div>
+                    {% if turnstile_site_key %}
+                    <div class="cf-turnstile" id="loginTurnstile" data-sitekey="{{ turnstile_site_key }}"></div>
+                    {% else %}
+                    <div class="captcha-row">
+                        <img id="loginCaptchaImg" src="" alt="Security challenge" width="156" height="42" class="captcha-svg-img">
+                        <input type="text" id="loginCaptchaAnswer" inputmode="numeric" placeholder="Answer" autocomplete="off" required>
+                    </div>
+                    {% endif %}
+                </div>
+                {% endif %}
+
                 <button type="submit" id="loginSubmitBtn" class="btn btn-primary btn-full">
                     Sign in
                 </button>
@@ -136,6 +171,20 @@
 
             <!-- Register Form -->
             <form id="registerTab" class="tab-content auth-form-stack" onsubmit="handleRegister(event)" novalidate>
+                <button type="button" class="btn btn-google btn-full" onclick="handleGoogleContinue()">
+                    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+                        <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"/>
+                        <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"/>
+                        <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"/>
+                        <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"/>
+                    </svg>
+                    <span>Continue with Google</span>
+                </button>
+
+                <div class="or-divider" aria-hidden="true"><span>or create with email</span></div>
+
+                <input type="text" id="regWebsiteTrap" name="website_url" class="hp-trap" tabindex="-1" autocomplete="off" aria-hidden="true">
+
                 <div class="field-group">
                     <label for="regUsername">Username</label>
                     <input type="text" id="regUsername" name="username" placeholder="2–32 chars (letters, numbers, _ . -)" autocomplete="username" required>
@@ -155,6 +204,27 @@
                         </button>
                     </div>
                 </div>
+
+                {% if captcha_enabled %}
+                <div class="captcha-box" data-captcha-form="register">
+                    <div class="captcha-head">
+                        <label for="regCaptchaAnswer" class="captcha-label">
+                            <i data-lucide="shield-check" class="icon-xs"></i> Human Verification
+                        </label>
+                        <button type="button" class="captcha-refresh-btn" onclick="loadCaptchaChallenge('register')" title="New security check" aria-label="Refresh security challenge">
+                            <i data-lucide="rotate-cw" class="icon-xs"></i> Refresh
+                        </button>
+                    </div>
+                    {% if turnstile_site_key %}
+                    <div class="cf-turnstile" id="regTurnstile" data-sitekey="{{ turnstile_site_key }}"></div>
+                    {% else %}
+                    <div class="captcha-row">
+                        <img id="regCaptchaImg" src="" alt="Security challenge" width="156" height="42" class="captcha-svg-img">
+                        <input type="text" id="regCaptchaAnswer" inputmode="numeric" placeholder="Answer" autocomplete="off" required>
+                    </div>
+                    {% endif %}
+                </div>
+                {% endif %}
 
                 <button type="submit" id="registerSubmitBtn" class="btn btn-primary btn-full">
                     Get Started — Free
@@ -263,15 +333,53 @@ function togglePassword(inputId, btn) {
     if (window.lucide) window.lucide.createIcons();
 }
 
+const GOOGLE_OAUTH_CONFIGURED = {{ google_oauth_configured | tojson }};
+const CAPTCHA_ENABLED = {{ captcha_enabled | tojson }};
+const TURNSTILE_SITE_KEY = {{ turnstile_site_key | tojson }};
+const captchaTokens = { login: '', register: '' };
+
+async function loadCaptchaChallenge(which) {
+    if (!CAPTCHA_ENABLED || TURNSTILE_SITE_KEY) return;
+    try {
+        const res = await fetch('/api/auth/captcha');
+        const data = await res.json();
+        if (data && data.enabled && data.mode === 'builtin') {
+            captchaTokens[which] = data.captcha_token || '';
+            const imgId = which === 'login' ? 'loginCaptchaImg' : 'regCaptchaImg';
+            const ansId = which === 'login' ? 'loginCaptchaAnswer' : 'regCaptchaAnswer';
+            const imgEl = document.getElementById(imgId);
+            const ansEl = document.getElementById(ansId);
+            if (imgEl && data.svg_data_uri) imgEl.src = data.svg_data_uri;
+            if (ansEl) ansEl.value = '';
+        }
+    } catch {}
+}
+
+function handleGoogleContinue() {
+    hideAuthMessages();
+    if (!GOOGLE_OAUTH_CONFIGURED) {
+        showAuthError('Google Sign-In is not configured on the server yet (add GOOGLE_OAUTH_CLIENT_ID & GOOGLE_OAUTH_CLIENT_SECRET). Use Email & Password below or try again once configured.');
+        return;
+    }
+    window.location.href = '/api/auth/google/login';
+}
+
 async function handleLogin(event) {
     event.preventDefault();
     hideAuthMessages();
     const username = document.getElementById('loginUsername').value.trim();
     const password = document.getElementById('loginPassword').value;
+    const website_url = document.getElementById('loginWebsiteTrap')?.value || '';
+    const captcha_answer = document.getElementById('loginCaptchaAnswer')?.value.trim() || '';
+    const turnstile_response = document.querySelector('#loginTab input[name="cf-turnstile-response"]')?.value || '';
     const btn = document.getElementById('loginSubmitBtn');
 
     if (!username || !password) {
         showAuthError('Enter both username/email and password.');
+        return;
+    }
+    if (CAPTCHA_ENABLED && !TURNSTILE_SITE_KEY && !captcha_answer) {
+        showAuthError('Please answer the Human Verification security check.');
         return;
     }
 
@@ -281,13 +389,21 @@ async function handleLogin(event) {
         const response = await fetch('/api/login', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username, password })
+            body: JSON.stringify({
+                username,
+                password,
+                website_url,
+                captcha_token: captchaTokens.login,
+                captcha_answer,
+                turnstile_response,
+            })
         });
         const data = await response.json();
         if (response.ok && data.success) {
             window.location.href = data.redirect_url || '/dashboard';
         } else {
             showAuthError(data.error || 'Invalid credentials.');
+            loadCaptchaChallenge('login');
         }
     } catch (e) {
         showAuthError('Network error. Please try again.');
@@ -303,6 +419,9 @@ async function handleRegister(event) {
     const username = document.getElementById('regUsername').value.trim();
     const email = document.getElementById('regEmail').value.trim();
     const password = document.getElementById('regPassword').value;
+    const website_url = document.getElementById('regWebsiteTrap')?.value || '';
+    const captcha_answer = document.getElementById('regCaptchaAnswer')?.value.trim() || '';
+    const turnstile_response = document.querySelector('#registerTab input[name="cf-turnstile-response"]')?.value || '';
     const btn = document.getElementById('registerSubmitBtn');
 
     if (!username || !email || !password) {
@@ -313,6 +432,10 @@ async function handleRegister(event) {
         showAuthError('Password must be at least 6 characters.');
         return;
     }
+    if (CAPTCHA_ENABLED && !TURNSTILE_SITE_KEY && !captcha_answer) {
+        showAuthError('Please answer the Human Verification security check.');
+        return;
+    }
 
     btn.disabled = true;
     btn.textContent = 'Creating account...';
@@ -320,25 +443,23 @@ async function handleRegister(event) {
         const response = await fetch('/api/register', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username, email, password })
+            body: JSON.stringify({
+                username,
+                email,
+                password,
+                website_url,
+                captcha_token: captchaTokens.register,
+                captcha_answer,
+                turnstile_response,
+            })
         });
         const data = await response.json();
         if (response.ok && data.success) {
             showAuthSuccess('Account created. Proceeding to plan selection...');
-            const loginRes = await fetch('/api/login', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ username, password })
-            });
-            if (loginRes.ok) {
-                const loginData = await loginRes.json();
-                window.location.href = loginData.redirect_url || '/pricing';
-                return;
-            }
-            document.getElementById('loginUsername').value = username;
-            switchAuthTab('login');
+            window.location.href = data.redirect_url || '/pricing';
         } else {
             showAuthError(data.error || 'Registration failed.');
+            loadCaptchaChallenge('register');
         }
     } catch (e) {
         showAuthError('Network error. Please try again.');
@@ -417,6 +538,27 @@ window.addEventListener('DOMContentLoaded', () => {
     if (window.location.hash === '#register' || serverTab === 'register') switchAuthTab('register');
     else if (window.location.hash === '#forgot' || serverTab === 'forgot') switchAuthTab('forgot');
     else switchAuthTab('login');
+
+    loadCaptchaChallenge('login');
+    loadCaptchaChallenge('register');
+
+    const params = new URLSearchParams(window.location.search);
+    const authErr = params.get('auth_error');
+    if (authErr) {
+        const errorMap = {
+            google_not_configured: 'Google Sign-In is awaiting server OAuth credentials (GOOGLE_OAUTH_CLIENT_ID & GOOGLE_OAUTH_CLIENT_SECRET).',
+            google_cancelled: 'Google Sign-In was cancelled before completion.',
+            google_state_invalid: 'Google Sign-In security check expired. Please try again.',
+            google_email_unverified: 'Your Google account email must be verified to sign in.',
+            google_token_failed: 'Google authentication could not be verified. Please retry.',
+            google_profile_failed: 'Unable to read Google profile details.',
+            google_network_error: 'Network error connecting to Google Sign-In. Please retry.',
+        };
+        showAuthError(errorMap[authErr] || 'Google Sign-In could not be completed. Please try again.');
+    }
 });
 </script>
+{% if turnstile_site_key %}
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+{% endif %}
 {% endblock %}

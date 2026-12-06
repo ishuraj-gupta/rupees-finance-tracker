@@ -169,6 +169,7 @@ def test_legacy_json_migration_preserves_existing_records(tmp_path):
         'USER_DATA_DIR': data_dir,
         'CSRF_ENABLED': False,
         'RATE_LIMIT_ENABLED': False,
+        'CAPTCHA_ENABLED': False,
     })
     c = app.test_client()
     assert c.post('/api/login', json={'username': 'ishuraj', 'password': 'legacy123'}).status_code == 200
@@ -176,3 +177,115 @@ def test_legacy_json_migration_preserves_existing_records(tmp_path):
     assert len(txs) == 1
     assert txs[0]['id'] == 987654321
     assert txs[0]['amount'] == 100.0
+
+
+def test_captcha_bot_protection_and_google_oauth_flow(tmp_path, monkeypatch):
+    import base64
+    import re
+    from urllib.parse import parse_qs, urlparse
+    from core.security import captcha_replay_store
+
+    captcha_replay_store.reset()
+    app = create_app({
+        'TESTING': True,
+        'SECRET_KEY': 'captcha-test-secret',
+        'USERS_FILE': os.path.join(tmp_path, 'u.json'),
+        'USER_DATA_DIR': os.path.join(tmp_path, 'd'),
+        'CSRF_ENABLED': False,
+        'RATE_LIMIT_ENABLED': False,
+        'CAPTCHA_ENABLED': True,
+    })
+    c = app.test_client()
+
+    # Login page exposes Google button & CAPTCHA box
+    home_html = c.get('/').get_data(as_text=True)
+    assert 'Continue with Google' in home_html
+    assert 'Human Verification' in home_html
+
+    # Missing or wrong CAPTCHA must block registration and login
+    no_cap = c.post('/api/register', json={'username': 'botuser', 'email': 'bot@example.in', 'password': 'password123'})
+    assert no_cap.status_code == 400
+    assert no_cap.get_json()['code'] == 'CAPTCHA_FAILED'
+
+    # Fetch SVG challenge, decode math expression, verify valid & single-use replay rejection
+    ch = c.get('/api/auth/captcha').get_json()
+    assert ch['enabled'] is True
+    svg_xml = base64.b64decode(ch['svg_data_uri'].split(',', 1)[1]).decode('utf-8')
+    m = re.search(r'>(\d+)\s*([+-])\s*(\d+)\s*=\s*\?<', svg_xml)
+    assert m
+    ans = int(m.group(1)) + int(m.group(3)) if m.group(2) == '+' else int(m.group(1)) - int(m.group(3))
+
+    # Honeypot trap rejects automated filler even with right answer
+    hp = c.post('/api/register', json={
+        'username': 'botuser', 'email': 'bot@example.in', 'password': 'password123',
+        'website_url': 'https://spam.example',
+        'captcha_token': ch['captcha_token'], 'captcha_answer': str(ans),
+    })
+    assert hp.status_code == 400
+
+    # Valid challenge succeeds cleanly
+    good = c.post('/api/register', json={
+        'username': 'humanuser', 'email': 'human@example.in', 'password': 'password123',
+        'captcha_token': ch['captcha_token'], 'captcha_answer': str(ans),
+    })
+    assert good.status_code == 200
+    assert good.get_json()['authenticated'] is True
+
+    # Replaying the exact same solved token must fail
+    replay = c.post('/api/login', json={
+        'username': 'humanuser', 'password': 'password123',
+        'captcha_token': ch['captcha_token'], 'captcha_answer': str(ans),
+    })
+    assert replay.status_code == 400
+    assert replay.get_json()['code'] == 'CAPTCHA_FAILED'
+
+    # Google OAuth fail-closed when unconfigured
+    unconf = c.get('/api/auth/google/login', headers={'Accept': 'application/json'})
+    assert unconf.status_code == 503
+    assert unconf.get_json()['code'] == 'GOOGLE_OAUTH_NOT_CONFIGURED'
+
+    # Mock configured Google OAuth 2.0 flow
+    app.config['GOOGLE_OAUTH_CLIENT_ID'] = 'mock-google-client-id'
+    app.config['GOOGLE_OAUTH_CLIENT_SECRET'] = 'mock-google-secret'
+
+    class _MockResp:
+        def __init__(self, code, data):
+            self.status_code = code
+            self._data = data
+        def json(self):
+            return self._data
+
+    monkeypatch.setattr('api.auth.httpx.post', lambda *a, **kw: _MockResp(200, {'access_token': 'ya29.mock'}))
+    monkeypatch.setattr('api.auth.httpx.get', lambda *a, **kw: _MockResp(200, {
+        'sub': 'google-sub-999',
+        'email': 'googleuser@example.in',
+        'email_verified': True,
+        'name': 'Google Tester',
+    }))
+
+    g_client = app.test_client()
+    init_resp = g_client.get('/api/auth/google/login')
+    assert init_resp.status_code == 302
+    assert 'accounts.google.com/o/oauth2/v2/auth' in init_resp.location
+    state = parse_qs(urlparse(init_resp.location).query)['state'][0]
+
+    # Tampered state rejected safely
+    bad_cb = g_client.get('/api/auth/google/callback?code=abc&state=wrong-state')
+    assert bad_cb.status_code == 302
+    assert 'auth_error=google_state_invalid' in bad_cb.location
+
+    # Re-initiate & complete valid callback -> new Google user lands on /pricing
+    init_resp2 = g_client.get('/api/auth/google/login')
+    state2 = parse_qs(urlparse(init_resp2.location).query)['state'][0]
+    cb = g_client.get(f'/api/auth/google/callback?code=validcode&state={state2}')
+    assert cb.status_code == 302
+    assert cb.location.endswith('/pricing')
+
+    # Select Free & verify Google returning login routes straight to /dashboard
+    assert g_client.post('/api/subscription/activate-free').status_code == 200
+    assert g_client.post('/api/logout').status_code == 200
+    init_resp3 = g_client.get('/api/auth/google/login')
+    state3 = parse_qs(urlparse(init_resp3.location).query)['state'][0]
+    cb2 = g_client.get(f'/api/auth/google/callback?code=validcode&state={state3}')
+    assert cb2.status_code == 302
+    assert cb2.location.endswith('/dashboard')

@@ -16,6 +16,7 @@ def app(tmp_path):
         'USER_DATA_DIR': user_data_dir,
         'CSRF_ENABLED': False,
         'RATE_LIMIT_ENABLED': False,
+        'CAPTCHA_ENABLED': False,
         'ADMIN_EMAIL': 'ishurajgupta618@gamil.com',
     })
     yield test_app
