@@ -20,7 +20,7 @@ Rupees Finance is a personal finance platform built for Indian households and pr
 - Interactive 30-day running balance curves and category spending charts
 - Loan EMI & Affordability calculators with Indian Section 24 & 80C estimates
 - Live 9-currency converter to INR
-- JSON export of your complete ledger
+- **JSON & DPDP Privacy Data Export:** Export your complete financial ledger, budgets, and profile records anytime from **Settings**
 
 ### Pro AI Planner ($6/month via Google Play Billing)
 - Intelligent AI Daily, Weekly, and Monthly budget planning calibrated to your cash flow
@@ -29,12 +29,13 @@ Rupees Finance is a personal finance platform built for Indian households and pr
 ### Premium Automation ($19/month via Google Play Billing)
 - Authorized RBI Account Aggregator (AA) handle registration & synchronization framework where supported by consenting FIUs
 - Duplicate-safe transaction sync and automated audit logs
-- (Rupees Finance never requests or stores banking passwords, UPI PINs, card CVVs, or OTPs.)
+- (Rupees Finance never requests or stores banking passwords, UPI PINs, card CVVs, or bank/UPI transaction OTPs.)
 
 ### Security & Account Control
-- HTTPS-only API communication and encrypted password storage
+- Google Sign-In, Email OTP verification (single-use hashed codes), and human verification protection
+- HTTPS-only API communication and encrypted credential storage
 - Optional Android Biometric / Device Credential unlock
-- Self-service in-app Account & Data Deletion inside Settings and at `https://rupees-finance-tracker.onrender.com/account-deletion`
+- Self-service in-app Account & Data Deletion inside Settings and at `https://rupees-finance-tracker.onrender.com/account-deletion` (Google Sign-In accounts can confirm deletion by typing `DELETE`)
 
 ---
 

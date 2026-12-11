@@ -1,9 +1,14 @@
 # Rupees Finance Tracker — Architecture, Migrations & Integrations Guide
 
 ## 1. Database & Safe Migrations (`db/`)
-- **Models**: Defined in `db/models.py` (`users`, `roles`, `subscription_plans`, `feature_entitlements`, `user_subscriptions`, `payments`, `webhook_events`, `transactions`, `budgets`, `ai_budget_plans`, `financial_consents`, `financial_accounts`, `synced_transactions`, `sync_logs`, `audit_logs`, `password_reset_tokens`, `schema_migrations`).
-- **Default Storage**: Uses SQLite at `USER_DATA_DIR/rupees_finance.db` locally or `DATABASE_URL` (PostgreSQL recommended in production).
-- **Versioned Migrations**: `db/migrations.py` runs idempotently at startup (`001_seed_roles_and_plans`, `002_import_legacy_json`). Legacy `users.json` and `user_data/*` files are imported non-destructively without deleting source JSON files.
+- **Models**: Defined in `db/models.py` (`users`, `roles`, `subscription_plans`, `feature_entitlements`, `user_subscriptions`, `payments`, `webhook_events`, `transactions`, `budgets`, `ai_budget_plans`, `financial_consents`, `financial_accounts`, `synced_transactions`, `sync_logs`, `audit_logs`, `password_reset_tokens`, `email_otp_challenges`, `schema_migrations`).
+- **Default Storage**: Uses SQLite at `USER_DATA_DIR/rupees_finance.db` locally (with WAL mode) or `DATABASE_URL` (PostgreSQL with connection pooling recommended in production).
+- **Versioned Migrations**: `db/migrations.py` runs idempotently at startup (`001`–`006`), importing legacy `users.json` and `user_data/*` files non-destructively without deleting source records.
+
+## 1B. Authentication, Email OTP & Privacy Controls
+- **Google Sign-In (OAuth 2.0)**: Set `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` with authorized redirect `https://<your-domain>/api/auth/google/callback`.
+- **Email OTP Verification & Password Recovery**: Set `RESEND_API_KEY` (or `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`). With `EMAIL_OTP_MODE=auto`, OTP verification activates automatically once credentials are present and fails closed (`503`) otherwise.
+- **Data Privacy & Deletion**: Full user data export via `GET /api/privacy/export` and self-service deletion at `POST /api/account/delete` (supporting password or `DELETE` confirmation for Google OAuth accounts).
 
 ## 2. Subscription Plans & Entitlements
 | Plan | Price | Key Entitlements |
