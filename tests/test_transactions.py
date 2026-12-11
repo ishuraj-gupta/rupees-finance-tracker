@@ -32,8 +32,8 @@ def test_transaction_crud_and_user_isolation(app, auth_client):
 
     # Cross-user isolation check with a second independent client
     other = app.test_client()
-    other.post('/api/register', json={'username': 'otheruser', 'email': 'other@example.in', 'password': 'password123'})
-    other.post('/api/login', json={'username': 'otheruser', 'password': 'password123'})
+    other.post('/api/register', json={'username': 'otheruser', 'email': 'other@example.in', 'password': 'StrongPass!2026'})
+    other.post('/api/login', json={'username': 'otheruser', 'password': 'StrongPass!2026'})
     assert other.post('/api/subscription/activate-free').status_code == 200
     assert other.get('/api/transactions').get_json()['transactions'] == []
     assert other.put(f'/api/transaction/{edit_id}', json={'amount': 1}).status_code == 404

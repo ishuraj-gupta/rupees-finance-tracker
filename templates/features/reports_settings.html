@@ -67,8 +67,8 @@
                     <input type="password" id="currentPasswordInput" required>
                 </div>
                 <div class="field-group">
-                    <label for="newPasswordInput">New Password (min 6 chars)</label>
-                    <input type="password" id="newPasswordInput" minlength="6" required>
+                    <label for="newPasswordInput">New Password (12+ chars: A-Z, a-z, 0-9 &amp; symbol)</label>
+                    <input type="password" id="newPasswordInput" minlength="12" required>
                 </div>
                 <button type="submit" id="changePwBtn" class="btn btn-secondary">Update Password</button>
             </form>
@@ -96,7 +96,22 @@
                 <button type="button" class="btn btn-secondary btn-sm" onclick="downloadPrivacyExport()">
                     <i data-lucide="download" class="icon-xs"></i> Download All My Data
                 </button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="logoutAllDevices()">
+                    <i data-lucide="log-out" class="icon-xs"></i> Sign Out All Devices
+                </button>
             </div>
+            <div id="activeSessionsList" style="margin-bottom: 12px;"></div>
+            {% if entitlements.is_admin %}
+            <div style="padding: 12px; border-radius: 10px; background: var(--bg-canvas); border: 1px solid var(--border-subtle); margin-bottom: 12px;">
+                <strong style="display:block;font-size:0.85rem;margin-bottom:6px;">Administrator TOTP MFA</strong>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                    <button type="button" class="btn btn-navy btn-sm" onclick="enrollAdminMfa()">Enroll TOTP Authenticator</button>
+                    <input type="text" id="mfaEnrollVerifyCode" placeholder="6-digit TOTP" style="max-width:140px;height:34px;padding:0 10px;border:1px solid var(--border-strong);border-radius:6px;">
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="verifyAdminMfaEnroll()">Verify MFA</button>
+                </div>
+                <div id="mfaEnrollDetails" class="muted-note" style="margin-top:8px;word-break:break-all;"></div>
+            </div>
+            {% endif %}
             <div style="display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.84rem;">
                 <a href="/privacy-policy" style="color: var(--brand-navy); font-weight: 600;">Privacy Policy</a>
                 <a href="/account-deletion" style="color: var(--brand-navy); font-weight: 600;">Account Deletion Policy</a>

@@ -1,17 +1,29 @@
-"""Authentication, Email OTP, Google OAuth, password recovery, onboarding, and profile service"""
+"""Zero-trust Authentication, Argon2id, Salted Email OTP, OAuth Sessions, Reauth & TOTP MFA Service"""
 import hashlib
 import hmac
+import json
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
-from flask import current_app, has_app_context, session
+from flask import current_app, g, has_app_context, request, session
+import pyotp
 from sqlalchemy import func
 
 from core.audit import log_audit
 from core.security import (
+    cache_pop,
+    cache_set,
+    cache_set_nx,
+    decrypt_sensitive,
+    dummy_password_verify,
+    encrypt_sensitive,
+    generate_refresh_token,
     get_or_create_csrf_token,
     hash_password,
+    hash_refresh_token,
+    issue_access_token,
     needs_password_rehash,
+    validate_password_strength,
     verify_password,
 )
 from db.database import db
@@ -22,6 +34,7 @@ from db.models import (
     EmailOTPChallenge,
     FinancialAccount,
     FinancialConsent,
+    MFARecoveryCode,
     PasswordResetToken,
     Payment,
     Role,
@@ -29,6 +42,7 @@ from db.models import (
     SyncedTransaction,
     Transaction,
     User,
+    UserSession,
     UserSubscription,
 )
 from services.email_service import (
@@ -36,14 +50,77 @@ from services.email_service import (
     send_otp_email,
     send_password_reset_email,
 )
-from services.entitlement_service import EntitlementService, get_configured_admin_emails
+from services.entitlement_service import (
+    EntitlementService,
+    get_authenticated_user,
+    get_configured_admin_emails,
+)
 
 USERNAME_PATTERN = re.compile(r'^[A-Za-z0-9_.-]{2,32}$')
 EMAIL_PATTERN = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
 
 
+def _client_ip() -> str:
+    if not has_app_context() or not request:
+        return ''
+    return (request.headers.get('X-Forwarded-For', request.remote_addr or '')).split(',')[0].strip()[:64]
+
+
+def _device_info() -> str:
+    if not has_app_context() or not request:
+        return ''
+    return str(request.headers.get('User-Agent') or '')[:240]
+
+
 class AuthService:
-    """Database-backed authentication service."""
+    """Zero-trust database-backed authentication service."""
+
+    def _create_session_tokens(self, user: User, remember_me: bool = False, mfa_verified: bool = False) -> dict:
+        now = datetime.now(timezone.utc)
+        days = int(current_app.config.get('REMEMBER_ME_TTL_DAYS', 30)) if (remember_me and has_app_context()) else (
+            int(current_app.config.get('REFRESH_TOKEN_TTL_DAYS', 7)) if has_app_context() else 7
+        )
+        raw_refresh = generate_refresh_token()
+        session_uid = f"sess_{secrets.token_hex(12)}"
+
+        sess_row = UserSession(
+            session_uid=session_uid,
+            user_id=user.id,
+            refresh_token_hash=hash_refresh_token(raw_refresh),
+            device_info=_device_info(),
+            ip_address=_client_ip(),
+            mfa_verified=bool(mfa_verified),
+            remember_me=bool(remember_me),
+            last_reauth_at=now,
+            expires_at=now + timedelta(days=days),
+            last_seen_at=now,
+        )
+        db.session.add(sess_row)
+        db.session.commit()
+
+        session['username'] = user.username
+        session['user_id'] = user.public_id
+        session['db_user_id'] = user.id
+        session['session_uid'] = session_uid
+        session['session_version'] = int(user.session_version or 1)
+        session['mfa_verified'] = bool(mfa_verified)
+        session.permanent = True
+        csrf_tok = get_or_create_csrf_token()
+        access_tok = issue_access_token(user, session_uid, mfa_verified=mfa_verified)
+        return {
+            'session_uid': session_uid,
+            'access_token': access_tok,
+            'refresh_token': raw_refresh,
+            'csrf_token': csrf_tok,
+            'cookie_days': days,
+        }
+
+    @staticmethod
+    def _revoke_all_user_sessions(user: User) -> None:
+        now = datetime.now(timezone.utc)
+        UserSession.query.filter_by(user_id=user.id, revoked_at=None).update({'revoked_at': now})
+        user.session_version = int(user.session_version or 1) + 1
+        db.session.commit()
 
     def register(self, username: str, email: str, password: str, email_verified: bool = False) -> dict:
         username = (username or '').strip()
@@ -57,8 +134,10 @@ class AuthService:
             }
         if not EMAIL_PATTERN.match(email):
             return {'success': False, 'error': 'Please enter a valid email address'}
-        if len(password) < 6:
-            return {'success': False, 'error': 'Password must be at least 6 characters'}
+
+        ok_pw, pw_err = validate_password_strength(password, username=username, email=email)
+        if not ok_pw:
+            return {'success': False, 'error': pw_err}
 
         if User.query.filter(func.lower(User.username) == username.lower()).first():
             return {'success': False, 'error': 'Username already exists'}
@@ -76,9 +155,13 @@ class AuthService:
             email=email,
             password_hash=hash_password(password),
             email_verified=bool(email_verified),
+            is_active=True,
+            session_version=1,
             role_id=role.id,
             plan_selection_completed=is_admin,
             onboarding_completed=False,
+            last_login=datetime.now(timezone.utc),
+            last_reauth_at=datetime.now(timezone.utc),
         )
         db.session.add(user)
         db.session.commit()
@@ -87,12 +170,7 @@ class AuthService:
                   resource_type='user', resource_id=user.public_id,
                   details={'role': role_name})
 
-        session['username'] = user.username
-        session['user_id'] = user.public_id
-        session['db_user_id'] = user.id
-        session.permanent = True
-        get_or_create_csrf_token()
-
+        tokens = self._create_session_tokens(user, remember_me=False, mfa_verified=False)
         return {
             'success': True,
             'authenticated': True,
@@ -100,9 +178,110 @@ class AuthService:
             'username': user.username,
             'plan_selection_completed': is_admin,
             'redirect_url': '/dashboard' if is_admin else '/pricing',
+            '_tokens': tokens,
         }
 
-    def login(self, identifier: str, password: str) -> dict:
+    def register_start(self, username: str, email: str, password: str) -> tuple[dict, int]:
+        """Create account in pending_verification (`is_active=False`) and dispatch Email OTP."""
+        username = (username or '').strip()
+        email = (email or '').strip().lower()
+        password = password or ''
+
+        if not USERNAME_PATTERN.match(username):
+            return {'success': False, 'error': 'Username must be 2-32 characters (letters, numbers, _, ., -)'}, 400
+        if not EMAIL_PATTERN.match(email):
+            return {'success': False, 'error': 'Please enter a valid email address'}, 400
+        ok_pw, pw_err = validate_password_strength(password, username=username, email=email)
+        if not ok_pw:
+            return {'success': False, 'error': pw_err}, 400
+
+        existing_uname = User.query.filter(func.lower(User.username) == username.lower()).first()
+        if existing_uname and existing_uname.is_active:
+            return {'success': False, 'error': 'Username already exists'}, 400
+        existing_email = User.query.filter_by(email=email).first()
+        if existing_email and existing_email.is_active:
+            return {'success': False, 'error': 'Email already registered'}, 400
+
+        if not is_email_delivery_configured():
+            return {
+                'success': False,
+                'code': 'EMAIL_DELIVERY_NOT_CONFIGURED',
+                'error': 'Email delivery credentials are not configured on the server.',
+            }, 503
+
+        admin_emails = get_configured_admin_emails()
+        is_admin = email in admin_emails
+        role_name = 'admin' if is_admin else 'user'
+        role = Role.query.filter_by(name=role_name).first() or Role.query.filter_by(name='user').first()
+
+        user = existing_email or existing_uname
+        if not user:
+            user = User(
+                public_id=secrets.token_hex(8),
+                username=username,
+                email=email,
+                password_hash=hash_password(password),
+                email_verified=False,
+                is_active=False,
+                session_version=1,
+                role_id=role.id,
+                plan_selection_completed=is_admin,
+                onboarding_completed=False,
+            )
+            db.session.add(user)
+        else:
+            user.username = username
+            user.email = email
+            user.password_hash = hash_password(password)
+            user.is_active = False
+        db.session.commit()
+
+        payload, status = self.send_email_otp(email, purpose='register', allow_inactive_user=True)
+        if status >= 400:
+            db.session.delete(user)
+            db.session.commit()
+            return payload, status
+
+        return {
+            'success': True,
+            'pending_verification': True,
+            'email': email,
+            'message': payload.get('message', f'Verification code sent to {email}.'),
+        }, 200
+
+    def register_verify_otp(self, email: str, otp_code: str) -> tuple[dict, int]:
+        email = (email or '').strip().lower()
+        ok, err, _ = self.verify_email_otp(email, otp_code, purpose='register')
+        if not ok:
+            return {'success': False, 'code': 'OTP_INVALID', 'error': err}, 400
+
+        user = User.query.filter_by(email=email).first()
+        if not user:
+            return {'success': False, 'error': 'Pending registration not found.'}, 404
+
+        user.is_active = True
+        user.email_verified = True
+        user.last_login = datetime.now(timezone.utc)
+        user.last_reauth_at = datetime.now(timezone.utc)
+        db.session.commit()
+
+        is_admin = EntitlementService.is_admin_user(user)
+        log_audit('USER_REGISTERED', user_id=user.id, actor_email=user.email,
+                  resource_type='user', resource_id=user.public_id,
+                  details={'verified_via': 'email_otp'})
+
+        tokens = self._create_session_tokens(user, remember_me=False, mfa_verified=False)
+        return {
+            'success': True,
+            'authenticated': True,
+            'user_id': user.public_id,
+            'username': user.username,
+            'plan_selection_completed': is_admin,
+            'redirect_url': '/dashboard' if is_admin else '/pricing',
+            '_tokens': tokens,
+        }, 200
+
+    def login(self, identifier: str, password: str, remember_me: bool = False) -> dict:
         identifier = (identifier or '').strip()
         password = password or ''
         if not identifier or not password:
@@ -112,31 +291,58 @@ class AuthService:
             (func.lower(User.username) == identifier.lower()) | (User.email == identifier.lower())
         ).first()
 
-        if not user or not verify_password(user.password_hash, password):
+        now = datetime.now(timezone.utc)
+        if not user:
+            dummy_password_verify(password)
             log_audit('LOGIN_FAILED', actor_email=identifier, resource_type='auth', details={'reason': 'invalid_credentials'})
             return {'success': False, 'error': 'Invalid username or password'}
 
-        # Upgrade legacy SHA-256 hashes transparently to bcrypt
+        if user.locked_until:
+            lu = user.locked_until if user.locked_until.tzinfo else user.locked_until.replace(tzinfo=timezone.utc)
+            if lu > now:
+                wait_mins = max(1, int((lu - now).total_seconds() // 60) + 1)
+                return {
+                    'success': False,
+                    'code': 'ACCOUNT_LOCKED',
+                    'error': f'Account temporarily locked due to failed attempts. Try again in {wait_mins} min.',
+                }
+
+        if not user.is_active:
+            return {
+                'success': False,
+                'code': 'PENDING_VERIFICATION',
+                'error': 'Verify your email with the 6-digit OTP code before signing in.',
+            }
+
+        if not verify_password(user.password_hash, password):
+            user.failed_login_attempts = int(user.failed_login_attempts or 0) + 1
+            if user.failed_login_attempts >= 5:
+                user.locked_until = now + timedelta(minutes=15)
+            db.session.commit()
+            log_audit('LOGIN_FAILED', user_id=user.id, actor_email=user.email, resource_type='auth',
+                      details={'reason': 'invalid_password', 'attempts': user.failed_login_attempts})
+            return {'success': False, 'error': 'Invalid username or password'}
+
+        user.failed_login_attempts = 0
+        user.locked_until = None
+
+        # Upgrade legacy bcrypt / SHA-256 / older Argon2 hashes transparently
         if needs_password_rehash(user.password_hash):
             user.password_hash = hash_password(password)
 
-        # Sync backend admin role if matching configured admin identity
         admin_emails = get_configured_admin_emails()
         if user.email.lower() in admin_emails:
             admin_role = Role.query.filter_by(name='admin').first()
             if admin_role and user.role_id != admin_role.id:
                 user.role_id = admin_role.id
 
-        user.last_login = datetime.now(timezone.utc)
+        user.last_login = now
+        user.last_reauth_at = now
         db.session.commit()
 
-        session['username'] = user.username
-        session['user_id'] = user.public_id
-        session['db_user_id'] = user.id
-        session.permanent = True
-        get_or_create_csrf_token()
-
-        log_audit('LOGIN_SUCCESS', user_id=user.id, actor_email=user.email, resource_type='auth')
+        tokens = self._create_session_tokens(user, remember_me=remember_me, mfa_verified=(not bool(user.mfa_enabled)))
+        log_audit('LOGIN_SUCCESS', user_id=user.id, actor_email=user.email, resource_type='auth',
+                  details={'mfa_pending': bool(user.mfa_enabled)})
 
         ent = EntitlementService.resolve_user_entitlements(user)
         redirect_url = '/dashboard' if ent['plan_selection_completed'] else '/pricing'
@@ -145,14 +351,16 @@ class AuthService:
             'username': user.username,
             'user_id': user.public_id,
             'email': user.email,
+            'mfa_required': bool(user.mfa_enabled),
             'plan_selection_completed': ent['plan_selection_completed'],
             'onboarding_completed': bool(user.onboarding_completed),
             'redirect_url': redirect_url,
             'entitlements': ent,
+            '_tokens': tokens,
         }
 
     def login_or_register_google_user(self, google_sub: str, email: str, full_name: str = '') -> dict:
-        """Authenticate or register a verified Google OAuth user into the standard session & subscription flow."""
+        """Authenticate or register a verified Google OIDC user into the standard session & subscription flow."""
         email = (email or '').strip().lower()
         google_sub = (google_sub or '').strip()
         if not email or not google_sub:
@@ -161,13 +369,14 @@ class AuthService:
         user = User.query.filter((User.google_sub == google_sub) | (User.email == email)).first()
         admin_emails = get_configured_admin_emails()
         is_admin = email in admin_emails
+        now = datetime.now(timezone.utc)
 
         if not user:
             base = re.sub(r'[^A-Za-z0-9_.-]', '', (full_name or email.split('@')[0]).replace(' ', '_'))[:22]
             if len(base) < 2:
                 base = 'user'
             candidate = base
-            while User.query.filter_by(username=candidate).first():
+            while User.query.filter(func.lower(User.username) == candidate.lower()).first():
                 candidate = f"{base[:20]}_{secrets.token_hex(2)}"
 
             role_name = 'admin' if is_admin else 'user'
@@ -180,10 +389,13 @@ class AuthService:
                 auth_provider='google',
                 google_sub=google_sub,
                 email_verified=True,
+                is_active=True,
+                session_version=1,
                 role_id=role.id,
                 plan_selection_completed=is_admin,
                 onboarding_completed=False,
-                last_login=datetime.now(timezone.utc),
+                last_login=now,
+                last_reauth_at=now,
             )
             db.session.add(user)
             db.session.commit()
@@ -194,45 +406,282 @@ class AuthService:
                 user.google_sub = google_sub
             if not user.email_verified:
                 user.email_verified = True
+            if not user.is_active:
+                user.is_active = True
             if is_admin:
                 admin_role = Role.query.filter_by(name='admin').first()
                 if admin_role and user.role_id != admin_role.id:
                     user.role_id = admin_role.id
-            user.last_login = datetime.now(timezone.utc)
+            user.last_login = now
+            user.last_reauth_at = now
             db.session.commit()
             log_audit('GOOGLE_OAUTH_LOGIN', user_id=user.id, actor_email=user.email, resource_type='auth')
 
-        session['username'] = user.username
-        session['user_id'] = user.public_id
-        session['db_user_id'] = user.id
-        session.permanent = True
-        get_or_create_csrf_token()
-
+        tokens = self._create_session_tokens(user, remember_me=True, mfa_verified=(not bool(user.mfa_enabled)))
         ent = EntitlementService.resolve_user_entitlements(user)
         redirect_url = '/dashboard' if ent['plan_selection_completed'] else '/pricing'
         return {
             'success': True,
             'username': user.username,
+            'mfa_required': bool(user.mfa_enabled),
             'redirect_url': redirect_url,
             'entitlements': ent,
+            '_tokens': tokens,
         }
+
+    def refresh_session(self, raw_refresh_token: str) -> tuple[dict, int]:
+        """Rotate refresh token cleanly; detect & revoke session on refresh replay."""
+        raw_refresh_token = (raw_refresh_token or '').strip()
+        if not raw_refresh_token:
+            return {'success': False, 'error': 'Refresh token required.', 'code': 'REFRESH_REQUIRED'}, 401
+
+        rt_hash = hash_refresh_token(raw_refresh_token)
+        sess_row = UserSession.query.filter_by(refresh_token_hash=rt_hash).first()
+
+        if not sess_row:
+            replayed_sid = cache_pop(f'rotated_rt:{rt_hash}')
+            if replayed_sid:
+                compromised = UserSession.query.filter_by(session_uid=replayed_sid).first()
+                if compromised:
+                    compromised.revoked_at = datetime.now(timezone.utc)
+                    db.session.commit()
+                    log_audit('REFRESH_REUSE_DETECTED', user_id=compromised.user_id,
+                              resource_type='session', resource_id=replayed_sid)
+                return {
+                    'success': False,
+                    'error': 'Refresh token reuse detected. Session revoked.',
+                    'code': 'REFRESH_REUSE_DETECTED',
+                }, 401
+            return {'success': False, 'error': 'Invalid refresh token.', 'code': 'REFRESH_INVALID'}, 401
+
+        now = datetime.now(timezone.utc)
+        exp = sess_row.expires_at if sess_row.expires_at.tzinfo else sess_row.expires_at.replace(tzinfo=timezone.utc)
+        if sess_row.revoked_at is not None or exp <= now:
+            return {'success': False, 'error': 'Session expired or revoked.', 'code': 'SESSION_REVOKED'}, 401
+
+        user = db.session.get(User, sess_row.user_id)
+        if not user or not user.is_active:
+            return {'success': False, 'error': 'User inactive.', 'code': 'UNAUTHORIZED'}, 401
+
+        days = int(current_app.config.get('REMEMBER_ME_TTL_DAYS', 30)) if (sess_row.remember_me and has_app_context()) else (
+            int(current_app.config.get('REFRESH_TOKEN_TTL_DAYS', 7)) if has_app_context() else 7
+        )
+        cache_set(f'rotated_rt:{rt_hash}', sess_row.session_uid, ttl_seconds=days * 86400)
+
+        new_refresh = generate_refresh_token()
+        sess_row.refresh_token_hash = hash_refresh_token(new_refresh)
+        sess_row.last_seen_at = now
+        sess_row.expires_at = now + timedelta(days=days)
+        db.session.commit()
+
+        csrf_tok = get_or_create_csrf_token()
+        access_tok = issue_access_token(user, sess_row.session_uid, mfa_verified=bool(sess_row.mfa_verified))
+        return {
+            'success': True,
+            'session_uid': sess_row.session_uid,
+            '_tokens': {
+                'session_uid': sess_row.session_uid,
+                'access_token': access_tok,
+                'refresh_token': new_refresh,
+                'csrf_token': csrf_tok,
+                'cookie_days': days,
+            },
+        }, 200
 
     def logout(self) -> dict:
         username = session.get('username')
         db_user_id = session.get('db_user_id')
+        sess_uid = session.get('session_uid')
+        if sess_uid:
+            row = UserSession.query.filter_by(session_uid=sess_uid).first()
+            if row and row.revoked_at is None:
+                row.revoked_at = datetime.now(timezone.utc)
+                db.session.commit()
         if username:
             log_audit('LOGOUT', user_id=db_user_id, actor_email=username, resource_type='auth')
         session.clear()
         return {'success': True}
 
+    def logout_all(self, user: User) -> dict:
+        self._revoke_all_user_sessions(user)
+        log_audit('LOGOUT_ALL_SESSIONS', user_id=user.id, actor_email=user.email, resource_type='auth')
+        session.clear()
+        return {'success': True, 'message': 'All active sessions have been signed out.'}
+
+    def list_sessions(self, user: User) -> list[dict]:
+        now = datetime.now(timezone.utc)
+        rows = (
+            UserSession.query.filter_by(user_id=user.id, revoked_at=None)
+            .filter(UserSession.expires_at > now)
+            .order_by(UserSession.last_seen_at.desc())
+            .all()
+        )
+        cur_sid = session.get('session_uid') or (getattr(g, 'current_session', None).session_uid if getattr(g, 'current_session', None) else None)
+        return [
+            {
+                'session_uid': r.session_uid,
+                'device_info': r.device_info or 'Web Session',
+                'ip_address': r.ip_address or '',
+                'mfa_verified': bool(r.mfa_verified),
+                'current': (r.session_uid == cur_sid),
+                'created_at': r.created_at.isoformat() if r.created_at else None,
+                'last_seen_at': r.last_seen_at.isoformat() if r.last_seen_at else None,
+                'expires_at': r.expires_at.isoformat() if r.expires_at else None,
+            }
+            for r in rows
+        ]
+
+    def revoke_session(self, user: User, session_uid: str) -> tuple[dict, int]:
+        row = UserSession.query.filter_by(session_uid=session_uid, user_id=user.id).first()
+        if not row:
+            return {'success': False, 'error': 'Session not found.'}, 404
+        row.revoked_at = datetime.now(timezone.utc)
+        db.session.commit()
+        log_audit('SESSION_REVOKED', user_id=user.id, actor_email=user.email, resource_type='session', resource_id=session_uid)
+        return {'success': True}, 200
+
+    def reauthenticate(self, user: User, password: str, totp_code: str = '') -> tuple[dict, int]:
+        """Re-verify password (+ TOTP if MFA enabled); revokes session after 5 failures."""
+        now = datetime.now(timezone.utc)
+        if not verify_password(user.password_hash, password or ''):
+            user.failed_login_attempts = int(user.failed_login_attempts or 0) + 1
+            if user.failed_login_attempts >= 5:
+                user.locked_until = now + timedelta(minutes=15)
+                sess = getattr(g, 'current_session', None)
+                if sess:
+                    sess.revoked_at = now
+                session.clear()
+                db.session.commit()
+                log_audit('REAUTH_LOCKOUT_SESSION_REVOKED', user_id=user.id, actor_email=user.email, resource_type='auth')
+                return {'success': False, 'code': 'ACCOUNT_LOCKED', 'error': 'Too many failed reauth attempts. Session revoked.'}, 401
+            db.session.commit()
+            return {'success': False, 'error': 'Incorrect password confirmation.'}, 401
+
+        if user.mfa_enabled:
+            ok_mfa, mfa_err = self._verify_totp_or_recovery(user, totp_code)
+            if not ok_mfa:
+                return {'success': False, 'code': 'MFA_INVALID', 'error': mfa_err}, 401
+
+        user.failed_login_attempts = 0
+        user.locked_until = None
+        user.last_reauth_at = now
+        sess = getattr(g, 'current_session', None)
+        if sess:
+            sess.last_reauth_at = now
+            sess.mfa_verified = True
+        db.session.commit()
+        session['mfa_verified'] = True
+        log_audit('REAUTH_SUCCESS', user_id=user.id, actor_email=user.email, resource_type='auth')
+        return {'success': True}, 200
+
+    # =========================================================================
+    # Administrator TOTP MFA (RFC 6238)
+    # =========================================================================
+
+    def mfa_enroll_start(self, user: User) -> tuple[dict, int]:
+        if not EntitlementService.is_admin_user(user):
+            return {'success': False, 'error': 'MFA enrollment is reserved for administrator roles.'}, 403
+
+        secret = pyotp.random_base32()
+        user.totp_secret_enc = encrypt_sensitive(secret)
+        MFARecoveryCode.query.filter_by(user_id=user.id).delete()
+
+        plain_codes = []
+        for _ in range(8):
+            code = f"{secrets.token_hex(2).upper()}-{secrets.token_hex(2).upper()}"
+            plain_codes.append(code)
+            c_hash = hmac.new(str(user.public_id).encode('utf-8'), code.encode('utf-8'), hashlib.sha256).hexdigest()
+            db.session.add(MFARecoveryCode(user_id=user.id, code_hash=c_hash))
+        db.session.commit()
+
+        totp = pyotp.TOTP(secret)
+        uri = totp.provisioning_uri(name=user.email, issuer_name='Rupees Finance Tracker')
+        log_audit('MFA_ENROLL_STARTED', user_id=user.id, actor_email=user.email, resource_type='mfa')
+        return {
+            'success': True,
+            'otpauth_uri': uri,
+            'recovery_codes': plain_codes,
+        }, 200
+
+    def _verify_totp_or_recovery(self, user: User, code: str) -> tuple[bool, str]:
+        code = (code or '').strip()
+        if not code:
+            return False, 'Enter a 6-digit TOTP or recovery code.'
+        secret = decrypt_sensitive(user.totp_secret_enc or '')
+        if not secret:
+            return False, 'TOTP MFA is not initialized.'
+
+        if code.isdigit() and len(code) == 6:
+            totp = pyotp.TOTP(secret)
+            if not totp.verify(code, valid_window=1):
+                return False, 'Invalid or expired TOTP code.'
+            time_step = int(datetime.now(timezone.utc).timestamp() // 30)
+            if not cache_set_nx(f'totp_used:{user.id}:{time_step}', '1', 90):
+                return False, 'TOTP code already used. Wait for the next 30-second code.'
+            return True, ''
+
+        # Single-use recovery code path
+        c_hash = hmac.new(str(user.public_id).encode('utf-8'), code.upper().encode('utf-8'), hashlib.sha256).hexdigest()
+        rec = MFARecoveryCode.query.filter_by(user_id=user.id, code_hash=c_hash, used_at=None).first()
+        if not rec:
+            return False, 'Invalid or already used MFA code.'
+        rec.used_at = datetime.now(timezone.utc)
+        db.session.commit()
+        return True, ''
+
+    def mfa_enroll_verify(self, user: User, code: str) -> tuple[dict, int]:
+        if not EntitlementService.is_admin_user(user):
+            return {'success': False, 'error': 'Administrator role required.'}, 403
+        ok, err = self._verify_totp_or_recovery(user, code)
+        if not ok:
+            return {'success': False, 'error': err, 'code': 'MFA_INVALID'}, 400
+        user.mfa_enabled = True
+        sess = getattr(g, 'current_session', None)
+        if sess:
+            sess.mfa_verified = True
+        session['mfa_verified'] = True
+        db.session.commit()
+        log_audit('MFA_ENROLL_COMPLETED', user_id=user.id, actor_email=user.email, resource_type='mfa')
+        return {'success': True, 'mfa_enabled': True}, 200
+
+    def mfa_challenge(self, user: User, code: str) -> tuple[dict, int]:
+        if not user.mfa_enabled:
+            return {'success': True, 'mfa_verified': True}, 200
+        ok, err = self._verify_totp_or_recovery(user, code)
+        if not ok:
+            log_audit('MFA_CHALLENGE_FAILED', user_id=user.id, actor_email=user.email, resource_type='mfa')
+            return {'success': False, 'error': err, 'code': 'MFA_INVALID'}, 401
+
+        now = datetime.now(timezone.utc)
+        user.last_reauth_at = now
+        sess = getattr(g, 'current_session', None)
+        if sess:
+            sess.mfa_verified = True
+            sess.last_reauth_at = now
+        session['mfa_verified'] = True
+        db.session.commit()
+
+        sid = sess.session_uid if sess else (session.get('session_uid') or f"sess_{secrets.token_hex(8)}")
+        access_tok = issue_access_token(user, sid, mfa_verified=True)
+        refresh_tok = generate_refresh_token()
+        if sess:
+            sess.refresh_token_hash = hash_refresh_token(refresh_tok)
+            db.session.commit()
+        log_audit('MFA_CHALLENGE_PASSED', user_id=user.id, actor_email=user.email, resource_type='mfa')
+        return {
+            'success': True,
+            'mfa_verified': True,
+            '_tokens': {
+                'session_uid': sid,
+                'access_token': access_tok,
+                'refresh_token': refresh_tok,
+                'csrf_token': get_or_create_csrf_token(),
+                'cookie_days': 7,
+            },
+        }, 200
+
     def get_current_user_model(self) -> User | None:
-        if 'username' not in session:
-            return None
-        user = User.query.filter_by(username=session['username']).first()
-        if not user:
-            session.clear()
-            return None
-        return user
+        return get_authenticated_user()
 
     def get_current_user(self) -> dict | None:
         user = self.get_current_user_model()
@@ -245,6 +694,7 @@ class AuthService:
             'email': user.email,
             'auth_provider': user.auth_provider or 'local',
             'email_verified': bool(user.email_verified),
+            'mfa_enabled': bool(user.mfa_enabled),
             'role': ent['role'],
             'is_admin': ent['is_admin'],
             'plan_selection_completed': ent['plan_selection_completed'],
@@ -265,7 +715,7 @@ class AuthService:
             return {'success': False, 'error': 'Please enter a valid email address'}
 
         user = User.query.filter_by(email=email).first()
-        generic_msg = 'If an account matches this email, password reset instructions have been generated.'
+        generic_msg = 'If an account matches this email, password reset instructions have been dispatched.'
         if not user:
             return {'success': True, 'message': generic_msg}
 
@@ -295,8 +745,6 @@ class AuthService:
         new_password = new_password or ''
         if not token:
             return {'success': False, 'error': 'Reset token is required'}
-        if len(new_password) < 6:
-            return {'success': False, 'error': 'Password must be at least 6 characters'}
 
         token_hash = hashlib.sha256(token.encode('utf-8')).hexdigest()
         record = PasswordResetToken.query.filter_by(token_hash=token_hash).first()
@@ -305,9 +753,7 @@ class AuthService:
         if not record or record.used_at is not None:
             return {'success': False, 'error': 'Invalid or already used reset token'}
 
-        exp = record.expires_at
-        if exp.tzinfo is None:
-            exp = exp.replace(tzinfo=timezone.utc)
+        exp = record.expires_at if record.expires_at.tzinfo else record.expires_at.replace(tzinfo=timezone.utc)
         if exp < now:
             return {'success': False, 'error': 'Reset token has expired'}
 
@@ -315,15 +761,35 @@ class AuthService:
         if not user:
             return {'success': False, 'error': 'User not found'}
 
+        ok_pw, pw_err = validate_password_strength(new_password, username=user.username, email=user.email)
+        if not ok_pw:
+            return {'success': False, 'error': pw_err}
+
         user.password_hash = hash_password(new_password)
+        user.failed_login_attempts = 0
+        user.locked_until = None
         record.used_at = now
-        db.session.commit()
+        self._revoke_all_user_sessions(user)
 
         log_audit('PASSWORD_RESET_COMPLETED', user_id=user.id, actor_email=user.email, resource_type='auth')
-        return {'success': True, 'message': 'Password updated. You may now sign in.'}
+        return {'success': True, 'message': 'Password updated and all sessions signed out. You may now sign in.'}
+
+    def reset_password_with_otp(self, email: str, otp_code: str, new_password: str) -> tuple[dict, int]:
+        email = (email or '').strip().lower()
+        ok, err, user = self.verify_email_otp(email, otp_code, purpose='recovery')
+        if not ok or not user:
+            return {'success': False, 'error': err or 'Invalid recovery code.', 'code': 'OTP_INVALID'}, 400
+        ok_pw, pw_err = validate_password_strength(new_password, username=user.username, email=user.email)
+        if not ok_pw:
+            return {'success': False, 'error': pw_err}, 400
+        user.password_hash = hash_password(new_password)
+        user.failed_login_attempts = 0
+        user.locked_until = None
+        self._revoke_all_user_sessions(user)
+        log_audit('PASSWORD_RESET_VIA_OTP', user_id=user.id, actor_email=user.email, resource_type='auth')
+        return {'success': True, 'message': 'Password updated and previous sessions revoked.'}, 200
 
     def update_profile(self, user: User, data: dict) -> dict:
-        # Never allow role updates via profile endpoint
         if 'role' in data or 'role_id' in data or 'is_admin' in data:
             log_audit('ROLE_ESCALATION_BLOCKED', user_id=user.id, actor_email=user.email, resource_type='user')
             return {'success': False, 'error': 'Role cannot be modified by user'}
@@ -357,8 +823,9 @@ class AuthService:
     def change_password(self, user: User, current_password: str, new_password: str) -> dict:
         if not verify_password(user.password_hash, current_password or ''):
             return {'success': False, 'error': 'Current password is incorrect'}
-        if len(new_password or '') < 6:
-            return {'success': False, 'error': 'New password must be at least 6 characters'}
+        ok_pw, pw_err = validate_password_strength(new_password, username=user.username, email=user.email)
+        if not ok_pw:
+            return {'success': False, 'error': pw_err}
         user.password_hash = hash_password(new_password)
         db.session.commit()
         log_audit('PASSWORD_CHANGED', user_id=user.id, actor_email=user.email, resource_type='auth')
@@ -381,6 +848,8 @@ class AuthService:
         user_email = (user.email or '').lower()
         try:
             EmailOTPChallenge.query.filter_by(email=user_email).delete()
+            MFARecoveryCode.query.filter_by(user_id=uid).delete()
+            UserSession.query.filter_by(user_id=uid).delete()
             PasswordResetToken.query.filter_by(user_id=uid).delete()
             AIBudgetPlan.query.filter_by(user_id=uid).delete()
             Budget.query.filter_by(user_id=uid).delete()
@@ -411,9 +880,12 @@ class AuthService:
         return is_email_delivery_configured()
 
     @staticmethod
-    def _otp_digest(email: str, purpose: str, code: str) -> str:
+    def _otp_digest(email: str, purpose: str, code: str, salt: str = '') -> str:
         secret = str(current_app.config.get('SECRET_KEY') if has_app_context() else 'rupees-otp-secret')
-        msg = f"{email}:{purpose}:{code}".encode('utf-8')
+        if salt:
+            msg = f"{code}{salt}".encode('utf-8')
+        else:
+            msg = f"{email}:{purpose}:{code}".encode('utf-8')
         return hmac.new(secret.encode('utf-8'), msg, hashlib.sha256).hexdigest()
 
     def _resolve_login_email(self, identifier: str) -> tuple[str | None, User | None]:
@@ -429,16 +901,16 @@ class AuthService:
             return ident.lower(), None
         return None, None
 
-    def send_email_otp(self, identifier: str, purpose: str = 'login') -> tuple[dict, int]:
+    def send_email_otp(self, identifier: str, purpose: str = 'login', allow_inactive_user: bool = False) -> tuple[dict, int]:
         purpose = (purpose or 'login').strip().lower()
-        if purpose not in ('register', 'login'):
+        if purpose not in ('register', 'login', 'recovery'):
             return {'success': False, 'error': 'Invalid OTP verification purpose.'}, 400
 
         if not is_email_delivery_configured():
             return {
                 'success': False,
                 'code': 'EMAIL_DELIVERY_NOT_CONFIGURED',
-                'error': 'Email delivery is not configured on the server yet. Set SMTP_HOST, SMTP_USER, and SMTP_PASSWORD (or RESEND_API_KEY) to send verification codes.',
+                'error': 'Email delivery is not configured on the server yet. Set SENDGRID_API_KEY, RESEND_API_KEY, or SMTP credentials to send verification codes.',
                 'missing_env': ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD', 'RESEND_API_KEY'],
             }, 503
 
@@ -447,14 +919,14 @@ class AuthService:
             email = identifier.lower()
             if not EMAIL_PATTERN.match(email):
                 return {'success': False, 'error': 'Enter a valid email address first.'}, 400
-            if User.query.filter_by(email=email).first():
+            existing = User.query.filter_by(email=email).first()
+            if existing and (existing.is_active or not allow_inactive_user):
                 return {'success': False, 'error': 'An account with this email already exists. Try signing in instead.'}, 400
         else:
             email, user = self._resolve_login_email(identifier)
             if not email:
                 return {'success': False, 'error': 'Enter your registered email address or username.'}, 400
             if not user:
-                # Prevent account enumeration while not pretending email was delivered to nonexistent users
                 return {
                     'success': True,
                     'message': 'If an account matches this identifier, a 6-digit verification code has been dispatched.',
@@ -468,12 +940,10 @@ class AuthService:
             .first()
         )
         if latest and latest.created_at:
-            created_dt = latest.created_at
-            if created_dt.tzinfo is None:
-                created_dt = created_dt.replace(tzinfo=timezone.utc)
+            created_dt = latest.created_at if latest.created_at.tzinfo else latest.created_at.replace(tzinfo=timezone.utc)
             elapsed = (now - created_dt).total_seconds()
-            if elapsed < 45:
-                wait_sec = max(1, int(45 - elapsed))
+            if elapsed < 60:
+                wait_sec = max(1, int(60 - elapsed))
                 return {
                     'success': False,
                     'code': 'OTP_COOLDOWN',
@@ -484,11 +954,13 @@ class AuthService:
         EmailOTPChallenge.query.filter_by(email=email, purpose=purpose, consumed_at=None).update({'consumed_at': now})
 
         code = f"{secrets.randbelow(900000) + 100000}"
+        otp_salt = secrets.token_hex(16)
         challenge = EmailOTPChallenge(
             challenge_uid=f"otp_{secrets.token_hex(10)}",
             email=email,
             purpose=purpose,
-            otp_hash=self._otp_digest(email, purpose, code),
+            otp_hash=self._otp_digest(email, purpose, code, salt=otp_salt),
+            otp_salt=otp_salt,
             expires_at=now + timedelta(minutes=10),
         )
         db.session.add(challenge)
@@ -515,7 +987,7 @@ class AuthService:
 
         if purpose == 'register':
             email = (identifier or '').strip().lower()
-            user = None
+            user = User.query.filter_by(email=email).first()
             if not EMAIL_PATTERN.match(email):
                 return False, 'Valid email address is required.', None
         else:
@@ -532,9 +1004,7 @@ class AuthService:
             return False, 'No active verification code found. Request a new code and retry.', None
 
         now = datetime.now(timezone.utc)
-        exp = challenge.expires_at
-        if exp.tzinfo is None:
-            exp = exp.replace(tzinfo=timezone.utc)
+        exp = challenge.expires_at if challenge.expires_at.tzinfo else challenge.expires_at.replace(tzinfo=timezone.utc)
         if exp < now:
             challenge.consumed_at = now
             db.session.commit()
@@ -545,7 +1015,7 @@ class AuthService:
             db.session.commit()
             return False, 'Too many failed code attempts. Request a new code.', None
 
-        expected_hash = self._otp_digest(email, purpose, otp_code)
+        expected_hash = self._otp_digest(email, purpose, otp_code, salt=(challenge.otp_salt or ''))
         if not hmac.compare_digest(challenge.otp_hash, expected_hash):
             challenge.attempts += 1
             if challenge.attempts >= challenge.max_attempts:
@@ -564,6 +1034,7 @@ class AuthService:
         if not ok or not user:
             return {'success': False, 'error': err or 'Email OTP verification failed.'}
 
+        now = datetime.now(timezone.utc)
         admin_emails = get_configured_admin_emails()
         if user.email.lower() in admin_emails:
             admin_role = Role.query.filter_by(name='admin').first()
@@ -571,20 +1042,19 @@ class AuthService:
                 user.role_id = admin_role.id
 
         user.email_verified = True
-        user.last_login = datetime.now(timezone.utc)
+        user.is_active = True
+        user.last_login = now
+        user.last_reauth_at = now
         db.session.commit()
 
-        session['username'] = user.username
-        session['user_id'] = user.public_id
-        session['db_user_id'] = user.id
-        session.permanent = True
-        get_or_create_csrf_token()
-
+        tokens = self._create_session_tokens(user, remember_me=False, mfa_verified=(not bool(user.mfa_enabled)))
         log_audit('EMAIL_OTP_LOGIN', user_id=user.id, actor_email=user.email, resource_type='auth')
         ent = EntitlementService.resolve_user_entitlements(user)
         return {
             'success': True,
             'username': user.username,
+            'mfa_required': bool(user.mfa_enabled),
             'redirect_url': '/dashboard' if ent['plan_selection_completed'] else '/pricing',
             'entitlements': ent,
+            '_tokens': tokens,
         }

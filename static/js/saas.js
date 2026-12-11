@@ -571,6 +571,50 @@ async function shareSummaryNative() {
     showNotification('Report summary copied/ready.', 'success');
 }
 
+async function logoutAllDevices() {
+    if (!confirm('Sign out every active browser and mobile session?')) return;
+    const { ok } = await apiFetch('/api/auth/logout-all', { method: 'POST' });
+    if (ok) {
+        window.location.href = '/login';
+    }
+}
+
+async function loadActiveSessions() {
+    const el = document.getElementById('activeSessionsList');
+    if (!el) return;
+    const { ok, data } = await apiFetch('/api/auth/sessions');
+    if (!ok || !data.sessions) return;
+    el.innerHTML = data.sessions.map(s => `
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--border-subtle);font-size:0.78rem;">
+            <span>${escapeHtml(s.device_info.slice(0, 48) || 'Web Session')} ${s.current ? '<strong>(Current)</strong>' : ''}</span>
+            <span class="muted-note">${escapeHtml(s.ip_address || '')}</span>
+        </div>`).join('');
+}
+
+async function enrollAdminMfa() {
+    const out = document.getElementById('mfaEnrollDetails');
+    const { ok, data } = await apiFetch('/api/auth/mfa/totp/enroll', { method: 'POST' });
+    if (ok && data.success && out) {
+        out.innerHTML = `<div><strong>Authenticator URI:</strong> <code>${escapeHtml(data.otpauth_uri)}</code></div>
+            <div style="margin-top:6px;"><strong>Save 8 Single-Use Recovery Codes:</strong> <code>${escapeHtml((data.recovery_codes || []).join(', '))}</code></div>`;
+    } else {
+        showNotification(data?.error || 'Reauthenticate first to enroll MFA.', 'error');
+    }
+}
+
+async function verifyAdminMfaEnroll() {
+    const code = document.getElementById('mfaEnrollVerifyCode')?.value.trim() || '';
+    const { ok, data } = await apiFetch('/api/auth/mfa/totp/verify-enroll', {
+        method: 'POST',
+        body: JSON.stringify({ code }),
+    });
+    if (ok && data.success) {
+        showNotification('Administrator TOTP MFA enabled.');
+    } else {
+        showNotification(data?.error || 'Invalid TOTP verification code.', 'error');
+    }
+}
+
 async function downloadPrivacyExport() {
     const { ok, data } = await apiFetch('/api/privacy/export');
     if (!ok || !data.success) {

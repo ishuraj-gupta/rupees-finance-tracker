@@ -41,14 +41,14 @@ def test_mandatory_auth_first_subscription_first_and_returning_user_journey(clie
     reg = client.post('/api/register', json={
         'username': 'raj',
         'email': 'raj@example.in',
-        'password': 'password123'
+        'password': 'StrongPass!2026'
     })
     assert reg.status_code == 200
     reg_json = reg.get_json()
     assert reg_json['plan_selection_completed'] is False
     assert reg_json['redirect_url'] == '/pricing'
 
-    login = client.post('/api/login', json={'username': 'raj', 'password': 'password123'})
+    login = client.post('/api/login', json={'username': 'raj', 'password': 'StrongPass!2026'})
     assert login.status_code == 200
     assert login.get_json()['redirect_url'] == '/pricing'
     assert login.get_json()['onboarding_completed'] is False
@@ -104,7 +104,7 @@ def test_mandatory_auth_first_subscription_first_and_returning_user_journey(clie
     assert client.post('/api/logout').status_code == 200
     assert client.get('/api/user').status_code == 401
 
-    ret_login = client.post('/api/login', json={'username': 'raj', 'password': 'password123'})
+    ret_login = client.post('/api/login', json={'username': 'raj', 'password': 'StrongPass!2026'})
     assert ret_login.status_code == 200
     assert ret_login.get_json()['redirect_url'] == '/dashboard'
     assert ret_login.get_json()['plan_selection_completed'] is True
@@ -118,19 +118,19 @@ def test_mandatory_auth_first_subscription_first_and_returning_user_journey(clie
 
     reset = client.post('/api/auth/reset-password', json={
         'token': token,
-        'new_password': 'newpassword456'
+        'new_password': 'UpdatedPass!2026'
     })
     assert reset.status_code == 200
 
     # Token cannot be reused
     reuse = client.post('/api/auth/reset-password', json={
         'token': token,
-        'new_password': 'anotherpassword'
+        'new_password': 'AnotherPass!2026'
     })
     assert reuse.status_code == 400
 
     # Login with new password succeeds and redirects to /dashboard
-    login2 = client.post('/api/login', json={'username': 'raj@example.in', 'password': 'newpassword456'})
+    login2 = client.post('/api/login', json={'username': 'raj@example.in', 'password': 'UpdatedPass!2026'})
     assert login2.status_code == 200
     assert login2.get_json()['redirect_url'] == '/dashboard'
 
@@ -203,38 +203,38 @@ def test_captcha_bot_protection_and_google_oauth_flow(tmp_path, monkeypatch):
     assert 'Human Verification' in home_html
 
     # Missing or wrong CAPTCHA must block registration and login
-    no_cap = c.post('/api/register', json={'username': 'botuser', 'email': 'bot@example.in', 'password': 'password123'})
+    no_cap = c.post('/api/register', json={'username': 'botuser', 'email': 'bot@example.in', 'password': 'StrongPass!2026'})
     assert no_cap.status_code == 400
     assert no_cap.get_json()['code'] == 'CAPTCHA_FAILED'
 
-    # Fetch SVG challenge, decode math expression, verify valid & single-use replay rejection
+    # Fetch 5-char alphanumeric SVG challenge, decode chars, verify valid & single-use replay rejection
     ch = c.get('/api/auth/captcha').get_json()
     assert ch['enabled'] is True
     svg_xml = base64.b64decode(ch['svg_data_uri'].split(',', 1)[1]).decode('utf-8')
-    m = re.search(r'>(\d+)\s*([+-])\s*(\d+)\s*=\s*\?<', svg_xml)
-    assert m
-    ans = int(m.group(1)) + int(m.group(3)) if m.group(2) == '+' else int(m.group(1)) - int(m.group(3))
+    chars = re.findall(r'>([A-Z0-9])<', svg_xml)
+    assert len(chars) == 5
+    ans = ''.join(chars)
 
     # Honeypot trap rejects automated filler even with right answer
     hp = c.post('/api/register', json={
-        'username': 'botuser', 'email': 'bot@example.in', 'password': 'password123',
+        'username': 'botuser', 'email': 'bot@example.in', 'password': 'StrongPass!2026',
         'website_url': 'https://spam.example',
-        'captcha_token': ch['captcha_token'], 'captcha_answer': str(ans),
+        'captcha_token': ch['captcha_token'], 'captcha_answer': ans,
     })
     assert hp.status_code == 400
 
     # Valid challenge succeeds cleanly
     good = c.post('/api/register', json={
-        'username': 'humanuser', 'email': 'human@example.in', 'password': 'password123',
-        'captcha_token': ch['captcha_token'], 'captcha_answer': str(ans),
+        'username': 'humanuser', 'email': 'human@example.in', 'password': 'StrongPass!2026',
+        'captcha_token': ch['captcha_token'], 'captcha_answer': ans,
     })
     assert good.status_code == 200
     assert good.get_json()['authenticated'] is True
 
     # Replaying the exact same solved token must fail
     replay = c.post('/api/login', json={
-        'username': 'humanuser', 'password': 'password123',
-        'captcha_token': ch['captcha_token'], 'captcha_answer': str(ans),
+        'username': 'humanuser', 'password': 'StrongPass!2026',
+        'captcha_token': ch['captcha_token'], 'captcha_answer': ans,
     })
     assert replay.status_code == 400
     assert replay.get_json()['code'] == 'CAPTCHA_FAILED'
@@ -244,7 +244,7 @@ def test_captcha_bot_protection_and_google_oauth_flow(tmp_path, monkeypatch):
     assert unconf.status_code == 503
     assert unconf.get_json()['code'] == 'GOOGLE_OAUTH_NOT_CONFIGURED'
 
-    # Mock configured Google OAuth 2.0 flow
+    # Mock configured Google OAuth 2.0 + OIDC + PKCE S256 flow
     app.config['GOOGLE_OAUTH_CLIENT_ID'] = 'mock-google-client-id'
     app.config['GOOGLE_OAUTH_CLIENT_SECRET'] = 'mock-google-secret'
 
@@ -255,31 +255,42 @@ def test_captcha_bot_protection_and_google_oauth_flow(tmp_path, monkeypatch):
         def json(self):
             return self._data
 
-    monkeypatch.setattr('api.auth.httpx.post', lambda *a, **kw: _MockResp(200, {'access_token': 'ya29.mock'}))
-    monkeypatch.setattr('api.auth.httpx.get', lambda *a, **kw: _MockResp(200, {
+    seen_token_posts = []
+    def _mock_post(*a, **kw):
+        seen_token_posts.append(kw.get('data') or {})
+        return _MockResp(200, {'access_token': 'ya29.mock', 'id_token': 'mock.id.jwt'})
+
+    monkeypatch.setattr('api.auth.httpx.post', _mock_post)
+    monkeypatch.setattr('api.auth._verify_google_id_token', lambda tok, cid, nonce: {
         'sub': 'google-sub-999',
         'email': 'googleuser@example.in',
         'email_verified': True,
         'name': 'Google Tester',
-    }))
+        'nonce': nonce,
+    })
 
     g_client = app.test_client()
     init_resp = g_client.get('/api/auth/google/login')
     assert init_resp.status_code == 302
     assert 'accounts.google.com/o/oauth2/v2/auth' in init_resp.location
-    state = parse_qs(urlparse(init_resp.location).query)['state'][0]
+    qs = parse_qs(urlparse(init_resp.location).query)
+    assert qs['code_challenge_method'][0] == 'S256'
+    assert qs['code_challenge'][0]
+    assert qs['nonce'][0]
+    state = qs['state'][0]
 
     # Tampered state rejected safely
     bad_cb = g_client.get('/api/auth/google/callback?code=abc&state=wrong-state')
     assert bad_cb.status_code == 302
     assert 'auth_error=google_state_invalid' in bad_cb.location
 
-    # Re-initiate & complete valid callback -> new Google user lands on /pricing
+    # Re-initiate & complete valid callback -> sends PKCE code_verifier & lands new user on /pricing
     init_resp2 = g_client.get('/api/auth/google/login')
     state2 = parse_qs(urlparse(init_resp2.location).query)['state'][0]
     cb = g_client.get(f'/api/auth/google/callback?code=validcode&state={state2}')
     assert cb.status_code == 302
     assert cb.location.endswith('/pricing')
+    assert seen_token_posts[-1].get('code_verifier')
 
     # Select Free & verify Google returning login routes straight to /dashboard
     assert g_client.post('/api/subscription/activate-free').status_code == 200
@@ -366,7 +377,7 @@ def test_email_otp_registration_and_login_flow(tmp_path, monkeypatch):
     assert status['required'] is True
 
     # Missing OTP blocked during registration
-    no_otp = c2.post('/api/register', json={'username': 'otpuser', 'email': 'otpuser@example.in', 'password': 'password123'})
+    no_otp = c2.post('/api/register', json={'username': 'otpuser', 'email': 'otpuser@example.in', 'password': 'StrongPass!2026'})
     assert no_otp.status_code == 400
     assert no_otp.get_json()['code'] == 'OTP_REQUIRED'
 
@@ -382,14 +393,14 @@ def test_email_otp_registration_and_login_flow(tmp_path, monkeypatch):
 
     # Wrong OTP rejected
     wrong_res = c2.post('/api/register', json={
-        'username': 'otpuser', 'email': 'otpuser@example.in', 'password': 'password123', 'otp_code': '000000'
+        'username': 'otpuser', 'email': 'otpuser@example.in', 'password': 'StrongPass!2026', 'otp_code': '000000'
     })
     assert wrong_res.status_code == 400
     assert wrong_res.get_json()['code'] == 'OTP_INVALID'
 
     # Valid OTP registers & activates session -> redirects to /pricing
     reg_res = c2.post('/api/register', json={
-        'username': 'otpuser', 'email': 'otpuser@example.in', 'password': 'password123', 'otp_code': code1
+        'username': 'otpuser', 'email': 'otpuser@example.in', 'password': 'StrongPass!2026', 'otp_code': code1
     })
     assert reg_res.status_code == 200
     assert reg_res.get_json()['redirect_url'] == '/pricing'
@@ -400,7 +411,7 @@ def test_email_otp_registration_and_login_flow(tmp_path, monkeypatch):
 
     # Logout and sign in via Email OTP (case-insensitive username lookup)
     assert c2.post('/api/logout').status_code == 200
-    assert c2.post('/api/login', json={'username': 'otpuser', 'password': 'password123'}).status_code == 400
+    assert c2.post('/api/login', json={'username': 'otpuser', 'password': 'StrongPass!2026'}).status_code == 400
 
     send_login = c2.post('/api/auth/otp/send', json={'identifier': 'OtpUser', 'purpose': 'login'})
     assert send_login.status_code == 200
@@ -414,3 +425,91 @@ def test_email_otp_registration_and_login_flow(tmp_path, monkeypatch):
     assert forgot.status_code == 200
     assert forgot.get_json()['email_delivery_configured'] is True
     assert any('reset' in m['subject'].lower() for m in sent_emails)
+
+
+def test_zero_trust_security_architecture(tmp_path, monkeypatch):
+    import base64
+    import re
+    import pyotp
+    import pytest
+    from db.models import User
+
+    # 1. Production startup guards must fail closed
+    with pytest.raises(RuntimeError, match='CAPTCHA_ENABLED'):
+        create_app({'TESTING': False, 'ENVIRONMENT': 'production', 'CAPTCHA_ENABLED': False, 'SECRET_KEY': 'x' * 32})
+
+    # 2. Argon2id hashing, password policy & Redis fail-closed outage guard
+    app = create_app({
+        'TESTING': True,
+        'SECRET_KEY': 'zero-trust-secret-key-long',
+        'USERS_FILE': os.path.join(tmp_path, 'zt_u.json'),
+        'USER_DATA_DIR': os.path.join(tmp_path, 'zt_d'),
+        'CSRF_ENABLED': False,
+        'RATE_LIMIT_ENABLED': False,
+        'CAPTCHA_ENABLED': False,
+        'ADMIN_EMAIL': 'ishurajgupta618@gamil.com',
+    })
+    c = app.test_client()
+
+    # Weak / username-containing passwords rejected
+    assert c.post('/api/register', json={'username': 'alice', 'email': 'alice@example.in', 'password': 'short'}).status_code == 400
+    assert c.post('/api/register', json={'username': 'alice', 'email': 'alice@example.in', 'password': 'AliceStrong!2026'}).status_code == 400
+
+    # Register valid Argon2id admin user & verify headers
+    reg = c.post('/api/register', json={'username': 'ztadmin', 'email': 'ishurajgupta618@gamil.com', 'password': 'Vault!Guard#2026'})
+    assert reg.status_code == 200
+    assert reg.headers.get('X-Frame-Options') == 'DENY'
+    assert 'object-src' in (reg.headers.get('Content-Security-Policy') or '')
+    assert 'no-store' in (reg.headers.get('Cache-Control') or '')
+
+    with app.app_context():
+        u = User.query.filter_by(username='ztadmin').first()
+        assert u.password_hash.startswith('$argon2id$')
+
+    # Refresh token rotation & replay detection
+    cookies_1 = c.get_cookie('rf_refresh_token', path='/api')
+    assert cookies_1 is not None
+    assert c.get_cookie('rf_access_token') is not None
+    r1 = c.post('/api/auth/refresh')
+    assert r1.status_code == 200
+    # Replay the old rotated refresh token -> must revoke session (401 REFRESH_REUSE_DETECTED)
+    replay = c.post('/api/auth/refresh', json={'refresh_token': cookies_1.value})
+    assert replay.status_code == 401
+    assert replay.get_json()['code'] == 'REFRESH_REUSE_DETECTED'
+
+    # Re-login & verify Admin TOTP MFA enrollment, replay check, and challenge
+    l1 = c.post('/api/login', json={'username': 'ztadmin', 'password': 'Vault!Guard#2026'})
+    assert l1.status_code == 200
+    enr = c.post('/api/auth/mfa/totp/enroll').get_json()
+    assert enr['success'] is True
+    assert len(enr['recovery_codes']) == 8
+    secret = enr['otpauth_uri'].split('secret=')[1].split('&')[0]
+    code = pyotp.TOTP(secret).now()
+    assert c.post('/api/auth/mfa/totp/verify-enroll', json={'code': code}).status_code == 200
+
+    # New admin login requires MFA challenge before accessing /api/admin/overview
+    c.post('/api/logout')
+    l2 = c.post('/api/login', json={'username': 'ztadmin', 'password': 'Vault!Guard#2026'})
+    assert l2.status_code == 200
+    assert l2.get_json()['mfa_required'] is True
+    assert c.get('/api/admin/overview').status_code == 403
+    # Using a single-use recovery code passes MFA & unlocks admin API
+    assert c.post('/api/auth/mfa/totp/challenge', json={'code': enr['recovery_codes'][0]}).status_code == 200
+    assert c.get('/api/admin/overview').status_code == 200
+
+    # Logout all revokes all sessions cleanly
+    assert c.post('/api/auth/logout-all').status_code == 200
+    assert c.get('/api/user').status_code == 401
+
+    # Redis unreachable fails closed with HTTP 503 during CAPTCHA check
+    app.config['CAPTCHA_ENABLED'] = True
+    app.config['REDIS_URL'] = 'redis://127.0.0.1:6399/0'
+    ch = c.get('/api/auth/captcha').get_json()
+    svg_xml = base64.b64decode(ch['svg_data_uri'].split(',', 1)[1]).decode('utf-8')
+    ans = ''.join(re.findall(r'>([A-Z0-9])<', svg_xml))
+    outage = c.post('/api/login', json={
+        'username': 'ztadmin', 'password': 'Vault!Guard#2026',
+        'captcha_token': ch['captcha_token'], 'captcha_answer': ans,
+    })
+    assert outage.status_code == 503
+    assert outage.get_json()['code'] == 'SECURITY_CACHE_UNAVAILABLE'

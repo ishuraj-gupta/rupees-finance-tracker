@@ -286,6 +286,7 @@ async function checkAuth() {
             delInput.type = 'text';
             delInput.placeholder = 'DELETE';
         }
+        if (typeof loadActiveSessions === 'function') loadActiveSessions();
 
         const aiInc = document.getElementById('aiIncome');
         if (aiInc && !aiInc.value && userData.default_monthly_income) {

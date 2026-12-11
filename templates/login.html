@@ -175,16 +175,30 @@
                     <div class="cf-turnstile" id="loginTurnstile" data-sitekey="{{ turnstile_site_key }}"></div>
                     {% else %}
                     <div class="captcha-row">
-                        <img id="loginCaptchaImg" src="" alt="Security challenge" width="156" height="42" class="captcha-svg-img">
-                        <input type="text" id="loginCaptchaAnswer" inputmode="numeric" placeholder="Answer" autocomplete="off" required>
+                        <img id="loginCaptchaImg" src="" alt="5-character security code" width="168" height="46" class="captcha-svg-img">
+                        <input type="text" id="loginCaptchaAnswer" maxlength="5" autocapitalize="characters" oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,5)" placeholder="5-char code" autocomplete="off" required>
                     </div>
                     {% endif %}
                 </div>
                 {% endif %}
 
+                <label style="display:flex;align-items:center;gap:8px;font-size:0.8rem;color:var(--text-secondary);cursor:pointer;">
+                    <input type="checkbox" id="loginRememberMe" style="width:15px;height:15px;">
+                    <span>Keep me signed in for 30 days on this trusted device</span>
+                </label>
+
                 <button type="submit" id="loginSubmitBtn" class="btn btn-primary btn-full">
                     Sign in
                 </button>
+            </form>
+
+            <!-- Admin TOTP MFA Challenge Step (shown only when mfa_required=true) -->
+            <form id="mfaChallengeTab" class="tab-content auth-form-stack" onsubmit="handleMfaChallenge(event)" novalidate>
+                <div class="field-group">
+                    <label for="mfaCodeInput">Administrator Authenticator Code (or Recovery Code)</label>
+                    <input type="text" id="mfaCodeInput" placeholder="6-digit TOTP or XXXX-XXXX" autocomplete="one-time-code" required>
+                </div>
+                <button type="submit" id="mfaVerifyBtn" class="btn btn-primary btn-full">Verify &amp; Continue</button>
             </form>
 
             <!-- Register Form -->
@@ -224,7 +238,7 @@
                 <div class="field-group">
                     <label for="regPassword">Password</label>
                     <div class="password-field">
-                        <input type="password" id="regPassword" name="password" placeholder="Minimum 6 characters" autocomplete="new-password" minlength="6" required>
+                        <input type="password" id="regPassword" name="password" placeholder="12+ chars: A-Z, a-z, 0-9 &amp; symbol" autocomplete="new-password" minlength="12" required>
                         <button type="button" class="password-toggle" onclick="togglePassword('regPassword', this)" aria-label="Show password">
                             <i data-lucide="eye" class="icon-sm"></i>
                         </button>
@@ -245,8 +259,8 @@
                     <div class="cf-turnstile" id="regTurnstile" data-sitekey="{{ turnstile_site_key }}"></div>
                     {% else %}
                     <div class="captcha-row">
-                        <img id="regCaptchaImg" src="" alt="Security challenge" width="156" height="42" class="captcha-svg-img">
-                        <input type="text" id="regCaptchaAnswer" inputmode="numeric" placeholder="Answer" autocomplete="off" required>
+                        <img id="regCaptchaImg" src="" alt="5-character security code" width="168" height="46" class="captcha-svg-img">
+                        <input type="text" id="regCaptchaAnswer" maxlength="5" autocapitalize="characters" oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,5)" placeholder="5-char code" autocomplete="off" required>
                     </div>
                     {% endif %}
                 </div>
@@ -279,7 +293,7 @@
                     <div class="field-group">
                         <label for="resetNewPassword">New Password</label>
                         <div class="password-field">
-                            <input type="password" id="resetNewPassword" placeholder="Minimum 6 characters" minlength="6" required>
+                            <input type="password" id="resetNewPassword" placeholder="12+ chars: A-Z, a-z, 0-9 &amp; symbol" minlength="12" required>
                             <button type="button" class="password-toggle" onclick="togglePassword('resetNewPassword', this)" aria-label="Show password">
                                 <i data-lucide="eye" class="icon-sm"></i>
                             </button>
@@ -370,7 +384,56 @@ const TURNSTILE_SITE_KEY = {{ turnstile_site_key | tojson }};
 const EMAIL_OTP_REQUIRED = {{ email_otp_required | tojson }};
 const captchaTokens = { login: '', register: '' };
 let otpOnlyLoginMode = false;
+let pendingMfaRedirect = '/dashboard';
 const otpCooldownTimers = { login: null, register: null };
+
+function readCookie(name) {
+    const m = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));
+    return m ? decodeURIComponent(m[1]) : '';
+}
+
+function validateStrongPasswordClient(pw, uname, email) {
+    if (!pw || pw.length < 12) return 'Password must be at least 12 characters long.';
+    if (!/[A-Z]/.test(pw) || !/[a-z]/.test(pw) || !/\d/.test(pw) || !/[^A-Za-z0-9\s]/.test(pw)) {
+        return 'Password must include uppercase, lowercase, digit, and symbol.';
+    }
+    const low = pw.toLowerCase();
+    const u = (uname || '').trim().toLowerCase();
+    const eLocal = (email || '').trim().toLowerCase().split('@')[0];
+    if (u.length >= 3 && low.includes(u)) return 'Password cannot contain your username.';
+    if (eLocal.length >= 3 && low.includes(eLocal)) return 'Password cannot contain your email name.';
+    return '';
+}
+
+async function handleMfaChallenge(event) {
+    event.preventDefault();
+    hideAuthMessages();
+    const code = document.getElementById('mfaCodeInput')?.value.trim() || '';
+    const btn = document.getElementById('mfaVerifyBtn');
+    if (!code) {
+        showAuthError('Enter your 6-digit authenticator code or recovery code.');
+        return;
+    }
+    btn.disabled = true;
+    try {
+        const csrf = readCookie('rf_csrf_token') || document.querySelector('meta[name="csrf-token"]')?.content || '';
+        const res = await fetch('/api/auth/mfa/totp/challenge', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+            body: JSON.stringify({ code }),
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+            window.location.href = pendingMfaRedirect || '/dashboard';
+        } else {
+            showAuthError(data.error || 'Invalid MFA code.');
+        }
+    } catch {
+        showAuthError('Network error during MFA check.');
+    } finally {
+        btn.disabled = false;
+    }
+}
 
 function toggleOtpLoginMode() {
     otpOnlyLoginMode = !otpOnlyLoginMode;
@@ -514,6 +577,7 @@ async function handleLogin(event) {
                 identifier: username,
                 password,
                 otp_code,
+                remember_me: Boolean(document.getElementById('loginRememberMe')?.checked),
                 website_url,
                 captcha_token: captchaTokens.login,
                 captcha_answer,
@@ -522,7 +586,15 @@ async function handleLogin(event) {
         });
         const data = await response.json();
         if (response.ok && data.success) {
-            window.location.href = data.redirect_url || '/dashboard';
+            if (data.mfa_required) {
+                pendingMfaRedirect = data.redirect_url || '/dashboard';
+                document.getElementById('loginTab').classList.remove('active');
+                document.getElementById('mfaChallengeTab').classList.add('active');
+                document.getElementById('authHeading').textContent = 'Two-Factor Authentication';
+                document.getElementById('authSubheading').textContent = 'Enter your administrator TOTP code';
+            } else {
+                window.location.href = data.redirect_url || '/dashboard';
+            }
         } else {
             showAuthError(data.error || 'Invalid credentials.');
             loadCaptchaChallenge('login');
@@ -551,8 +623,9 @@ async function handleRegister(event) {
         showAuthError('All registration fields are required.');
         return;
     }
-    if (password.length < 6) {
-        showAuthError('Password must be at least 6 characters.');
+    const pwErr = validateStrongPasswordClient(password, username, email);
+    if (pwErr) {
+        showAuthError(pwErr);
         return;
     }
     if (EMAIL_OTP_REQUIRED && !otp_code) {
@@ -637,8 +710,9 @@ async function handleResetConfirm(event) {
     const token = document.getElementById('resetToken').value.trim();
     const newPassword = document.getElementById('resetNewPassword').value;
     const btn = document.getElementById('resetConfirmBtn');
-    if (!token || newPassword.length < 6) {
-        showAuthError('Provide a valid reset token and a new password (min 6 characters).');
+    const pwErr = validateStrongPasswordClient(newPassword, '', '');
+    if (!token || pwErr) {
+        showAuthError(pwErr || 'Provide a valid reset token.');
         return;
     }
     btn.disabled = true;

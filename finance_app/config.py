@@ -25,27 +25,39 @@ class Config:
     ADMIN_EMAIL = os.getenv('ADMIN_EMAIL', 'ishurajgupta618@gamil.com').strip().lower()
     ADMIN_EMAILS = os.getenv('ADMIN_EMAILS', '').strip()
 
-    # Security flags
+    # Security flags & Environment
+    ENVIRONMENT = os.getenv('ENVIRONMENT', os.getenv('FLASK_ENV', 'development')).strip().lower()
+    REDIS_URL = os.getenv('REDIS_URL', '').strip()
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = 'Lax'
-    SESSION_COOKIE_SECURE = os.getenv('SESSION_COOKIE_SECURE', 'false').lower() == 'true'
+    SESSION_COOKIE_SECURE = (
+        os.getenv('SESSION_COOKIE_SECURE', '').strip().lower() == 'true'
+        or ENVIRONMENT == 'production'
+    )
     CSRF_ENABLED = os.getenv('CSRF_ENABLED', 'true').lower() == 'true'
     RATE_LIMIT_ENABLED = os.getenv('RATE_LIMIT_ENABLED', 'true').lower() == 'true'
     CAPTCHA_ENABLED = os.getenv('CAPTCHA_ENABLED', 'true').lower() == 'true'
     TURNSTILE_SITE_KEY = os.getenv('TURNSTILE_SITE_KEY', '').strip()
     TURNSTILE_SECRET_KEY = os.getenv('TURNSTILE_SECRET_KEY', '').strip()
+    ACCESS_TOKEN_TTL_MINUTES = int(os.getenv('ACCESS_TOKEN_TTL_MINUTES', '15'))
+    REFRESH_TOKEN_TTL_DAYS = int(os.getenv('REFRESH_TOKEN_TTL_DAYS', '7'))
+    REMEMBER_ME_TTL_DAYS = int(os.getenv('REMEMBER_ME_TTL_DAYS', '30'))
 
-    # Google OAuth 2.0 ("Continue with Google")
+    # Google OAuth 2.0 + OIDC + PKCE ("Continue with Google")
     GOOGLE_OAUTH_CLIENT_ID = os.getenv('GOOGLE_OAUTH_CLIENT_ID', '').strip()
     GOOGLE_OAUTH_CLIENT_SECRET = os.getenv('GOOGLE_OAUTH_CLIENT_SECRET', '').strip()
+    GOOGLE_REDIRECT_URI_ALLOWLIST = os.getenv('GOOGLE_REDIRECT_URI_ALLOWLIST', '').strip()
 
-    # Email OTP Verification (auto-enforced when SMTP or Resend credentials are present)
+    # Email OTP Verification (auto-enforced when SendGrid / Resend / SMTP credentials are present)
+    EMAIL_PROVIDER = os.getenv('EMAIL_PROVIDER', 'auto').strip().lower()
     EMAIL_OTP_MODE = os.getenv('EMAIL_OTP_MODE', 'auto').strip().lower()
+    EMAIL_FROM_ADDRESS = (os.getenv('EMAIL_FROM_ADDRESS') or os.getenv('SMTP_FROM') or '').strip()
+    SENDGRID_API_KEY = os.getenv('SENDGRID_API_KEY', '').strip()
     SMTP_HOST = os.getenv('SMTP_HOST', '').strip()
     SMTP_PORT = int(os.getenv('SMTP_PORT', '587'))
     SMTP_USER = os.getenv('SMTP_USER', '').strip()
     SMTP_PASSWORD = os.getenv('SMTP_PASSWORD', '').strip()
-    SMTP_FROM = os.getenv('SMTP_FROM', '').strip()
+    SMTP_FROM = EMAIL_FROM_ADDRESS or os.getenv('SMTP_FROM', '').strip()
     RESEND_API_KEY = os.getenv('RESEND_API_KEY', '').strip()
 
     # AI Provider configuration (backend-only)

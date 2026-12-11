@@ -38,6 +38,20 @@ def _allowed_cors_origins(app_config) -> list[str]:
     return sorted(origins)
 
 
+def _validate_production_guards(app):
+    env = (app.config.get('ENVIRONMENT') or 'development').strip().lower()
+    if env != 'production' or app.config.get('TESTING'):
+        return
+    if not app.config.get('CAPTCHA_ENABLED', True):
+        raise RuntimeError('SECURITY GUARD: CAPTCHA_ENABLED must be true in production.')
+    sec = str(app.config.get('SECRET_KEY') or '')
+    if sec == 'rupees-finance-tracker-dev-secret-key' or len(sec) < 16:
+        raise RuntimeError('SECURITY GUARD: A strong non-default SECRET_KEY (>=16 chars) is required in production.')
+    raw_cors = (os.getenv('CORS_ORIGINS', '') or '').strip()
+    if '*' in [p.strip() for p in raw_cors.split(',') if p.strip()]:
+        raise RuntimeError('SECURITY GUARD: Wildcard CORS origin "*" is forbidden in production.')
+
+
 def create_app(test_config=None):
     """Application factory pattern"""
     app = Flask(
@@ -50,6 +64,8 @@ def create_app(test_config=None):
     app.config.from_object(Config)
     if test_config:
         app.config.update(test_config)
+
+    _validate_production_guards(app)
 
     app.secret_key = app.config.get('SECRET_KEY') or os.getenv('SECRET_KEY', 'rupees-finance-tracker-dev-secret-key')
     app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(days=7)
@@ -85,15 +101,40 @@ def create_app(test_config=None):
         )
         if path.startswith('/api/') or path in protected_paths:
             response.headers['X-Robots-Tag'] = 'noindex, nofollow'
-            response.headers.setdefault('Cache-Control', 'no-store, private')
+            response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate'
+            response.headers['Vary'] = 'Cookie, Authorization'
         response.headers.setdefault('X-Content-Type-Options', 'nosniff')
-        response.headers.setdefault('X-Frame-Options', 'SAMEORIGIN')
+        response.headers.setdefault('X-Frame-Options', 'DENY')
         response.headers.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
         response.headers.setdefault('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
         response.headers.setdefault('Cross-Origin-Opener-Policy', 'same-origin-allow-popups')
+        response.headers.setdefault(
+            'Content-Security-Policy',
+            "default-src 'self'; "
+            "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com https://checkout.razorpay.com; "
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+            "font-src 'self' https://fonts.gstatic.com data:; "
+            "img-src 'self' data: blob:; "
+            "connect-src 'self' https://api.razorpay.com https://challenges.cloudflare.com; "
+            "frame-src 'self' https://challenges.cloudflare.com https://api.razorpay.com https://checkout.stripe.com; "
+            "object-src 'none'; base-uri 'self'; frame-ancestors 'none';",
+        )
         if app.config.get('SESSION_COOKIE_SECURE') or request.is_secure:
             response.headers.setdefault('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
         return response
+
+    from core.security import CacheUnavailableError
+    from flask import jsonify
+
+    @app.errorhandler(CacheUnavailableError)
+    def handle_cache_unavailable(err):
+        return jsonify({'success': False, 'error': str(err), 'code': 'SECURITY_CACHE_UNAVAILABLE'}), 503
+
+    @app.errorhandler(500)
+    def handle_internal_error(err):
+        if (request.path or '').startswith('/api/'):
+            return jsonify({'success': False, 'error': 'Internal server error', 'code': 'INTERNAL_ERROR'}), 500
+        return 'Internal Server Error', 500
 
     from api.router import api_bp
     app.register_blueprint(api_bp)

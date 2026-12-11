@@ -5,8 +5,8 @@ from sqlalchemy import func
 from core.audit import log_audit
 from core.security import csrf_protect
 from db.database import db
-from db.models import AuditLog, FinancialAccount, Payment, User, UserSubscription
-from services.entitlement_service import EntitlementService, get_authenticated_user, require_admin
+from db.models import AuditLog, FinancialAccount, MFARecoveryCode, Payment, User, UserSession, UserSubscription
+from services.entitlement_service import EntitlementService, get_authenticated_user, require_admin, require_recent_auth
 from services.payment_service import PaymentService
 from services.subscription_service import SubscriptionService
 
@@ -127,6 +127,30 @@ def api_admin_set_subscription(public_id):
               details={'target_username': target.username, 'new_plan': plan_id})
 
     return jsonify({'success': True, 'plan_id': plan_id})
+
+
+@admin_bp.route('/admin/users/<public_id>/mfa/reset', methods=['POST'])
+@require_admin
+@require_recent_auth(15)
+@csrf_protect
+def api_admin_reset_mfa(public_id):
+    from datetime import datetime, timezone
+    admin_user = get_authenticated_user()
+    target = User.query.filter_by(public_id=public_id).first()
+    if not target:
+        return jsonify({'success': False, 'error': 'User not found'}), 404
+
+    target.mfa_enabled = False
+    target.totp_secret_enc = None
+    target.session_version = int(target.session_version or 1) + 1
+    MFARecoveryCode.query.filter_by(user_id=target.id).delete()
+    UserSession.query.filter_by(user_id=target.id, revoked_at=None).update({'revoked_at': datetime.now(timezone.utc)})
+    db.session.commit()
+
+    log_audit('ADMIN_MFA_RESET', user_id=admin_user.id, actor_email=admin_user.email,
+              resource_type='user', resource_id=target.public_id,
+              details={'target_username': target.username})
+    return jsonify({'success': True, 'message': 'MFA reset and target sessions revoked.'})
 
 
 @admin_bp.route('/admin/audit-logs', methods=['GET'])

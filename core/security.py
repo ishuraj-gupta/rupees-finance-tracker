@@ -1,43 +1,120 @@
-"""Production security helpers: password hashing, Fernet encryption, CSRF, rate limiting"""
+"""Zero-trust security primitives: Argon2id, password policy, Redis/atomic cache, 5-char SVG CAPTCHA, JWT & cookies."""
 import base64
 import hashlib
 import hmac
+import re
 import secrets
 import threading
 import time
 from collections import defaultdict, deque
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 
 import bcrypt
+import jwt
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerifyMismatchError
 from cryptography.fernet import Fernet, InvalidToken
 from flask import current_app, has_app_context, jsonify, request, session
 
+# =============================================================================
+# 1. Argon2id Password Hashing & Policy
+# =============================================================================
+
+ARGON2_HASHER = PasswordHasher(
+    time_cost=3,
+    memory_cost=65536,
+    parallelism=4,
+    hash_len=32,
+    salt_len=16,
+)
+DUMMY_ARGON2_HASH = ARGON2_HASHER.hash('Dummy!Timing#Safe_Pass99')
+CAPTCHA_CHARSET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'  # Excludes 0, O, 1, I, L
+
+
+class CacheUnavailableError(RuntimeError):
+    """Raised when configured Redis backend is unreachable (fail closed -> HTTP 503)."""
+
 
 def hash_password(password: str) -> str:
-    """Hash password with bcrypt."""
-    hashed = bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt(rounds=12))
-    return f"bcrypt${hashed.decode('utf-8')}"
+    """Hash password using Argon2id with hardened parameters."""
+    return ARGON2_HASHER.hash(password)
 
 
 def verify_password(stored_password: str, provided_password: str) -> bool:
-    """Verify bcrypt hashes as well as legacy salt$sha256 hashes."""
+    """Verify Argon2id, bcrypt, and legacy SHA-256 hashes cleanly."""
     if not stored_password or not provided_password:
         return False
     try:
+        if stored_password.startswith('$argon2'):
+            return ARGON2_HASHER.verify(stored_password, provided_password)
         if stored_password.startswith('bcrypt$'):
             raw_hash = stored_password[len('bcrypt$'):].encode('utf-8')
             return bcrypt.checkpw(provided_password.encode('utf-8'), raw_hash)
-        # Legacy salt$sha256 format from users.json
         salt, digest = stored_password.split('$', 1)
         computed = hashlib.sha256((provided_password + salt).encode('utf-8')).hexdigest()
         return hmac.compare_digest(computed, digest)
-    except Exception:
+    except (VerifyMismatchError, InvalidHashError, ValueError, Exception):
         return False
 
 
-def needs_password_rehash(stored_password: str) -> bool:
-    return not str(stored_password or '').startswith('bcrypt$')
+def dummy_password_verify(provided_password: str) -> None:
+    """Run constant-cost Argon2id verification on unknown users to thwart timing enumeration."""
+    try:
+        ARGON2_HASHER.verify(DUMMY_ARGON2_HASH, provided_password or 'invalid')
+    except Exception:
+        pass
 
+
+def needs_password_rehash(stored_password: str) -> bool:
+    """True for legacy hashes or outdated Argon2id parameters."""
+    s = str(stored_password or '')
+    if not s.startswith('$argon2id$'):
+        return True
+    try:
+        return ARGON2_HASHER.check_needs_rehash(s)
+    except Exception:
+        return True
+
+
+def validate_password_strength(password: str, username: str = '', email: str = '') -> tuple[bool, str]:
+    """Enforce >=12 chars, upper, lower, digit, symbol, and block username/email substrings."""
+    pw = password or ''
+    if len(pw) < 12:
+        return False, 'Password must be at least 12 characters long.'
+    if not re.search(r'[A-Z]', pw):
+        return False, 'Password must include at least one uppercase letter.'
+    if not re.search(r'[a-z]', pw):
+        return False, 'Password must include at least one lowercase letter.'
+    if not re.search(r'\d', pw):
+        return False, 'Password must include at least one digit.'
+    if not re.search(r'[^A-Za-z0-9\s]', pw):
+        return False, 'Password must include at least one symbol (e.g. !@#$%).'
+
+    pw_lower = pw.lower()
+    tokens = set()
+    uname = (username or '').strip().lower()
+    if len(uname) >= 3:
+        tokens.add(uname)
+        for part in re.split(r'[^a-z0-9]+', uname):
+            if len(part) >= 3:
+                tokens.add(part)
+    em_local = ((email or '').strip().lower().split('@')[0] if '@' in (email or '') else '').strip()
+    if len(em_local) >= 3:
+        tokens.add(em_local)
+        for part in re.split(r'[^a-z0-9]+', em_local):
+            if len(part) >= 3:
+                tokens.add(part)
+
+    for tok in tokens:
+        if tok in pw_lower:
+            return False, 'Password must not contain parts of your username or email.'
+    return True, ''
+
+
+# =============================================================================
+# 2. Symmetric Field Encryption (Fernet)
+# =============================================================================
 
 def _get_fernet() -> Fernet:
     raw_key = ''
@@ -64,6 +141,153 @@ def decrypt_sensitive(ciphertext: str) -> str:
         return ''
 
 
+# =============================================================================
+# 3. Atomic Cache Layer (Redis fail-closed when configured; bounded memory in dev)
+# =============================================================================
+
+_redis_clients = {}
+_redis_lock = threading.Lock()
+
+
+def _get_redis_client():
+    redis_url = (current_app.config.get('REDIS_URL') or '').strip() if has_app_context() else ''
+    if not redis_url:
+        return None
+    with _redis_lock:
+        client = _redis_clients.get(redis_url)
+        if client is None:
+            import redis
+            client = redis.from_url(redis_url, socket_connect_timeout=2, socket_timeout=2, decode_responses=True)
+            _redis_clients[redis_url] = client
+        return client
+
+
+class _BoundedAtomicMemoryStore:
+    """Process-local bounded store used only when REDIS_URL is not configured."""
+
+    def __init__(self, max_entries: int = 50000):
+        self._data = {}
+        self._lock = threading.Lock()
+        self._max_entries = max_entries
+
+    def _evict_locked(self, now: float):
+        expired = [k for k, (_, exp) in self._data.items() if exp < now]
+        for k in expired:
+            self._data.pop(k, None)
+        if len(self._data) > self._max_entries:
+            overflow = len(self._data) - self._max_entries
+            for k in list(self._data.keys())[:overflow]:
+                self._data.pop(k, None)
+
+    def set_nx(self, key: str, value: str, ttl_seconds: int) -> bool:
+        now = time.time()
+        with self._lock:
+            self._evict_locked(now)
+            existing = self._data.get(key)
+            if existing and existing[1] >= now:
+                return False
+            self._data[key] = (value, now + max(1, int(ttl_seconds)))
+            return True
+
+    def get(self, key: str):
+        now = time.time()
+        with self._lock:
+            entry = self._data.get(key)
+            if not entry or entry[1] < now:
+                self._data.pop(key, None)
+                return None
+            return entry[0]
+
+    def delete(self, key: str):
+        with self._lock:
+            return self._data.pop(key, None)
+
+    def reset(self):
+        with self._lock:
+            self._data.clear()
+
+
+_memory_cache = _BoundedAtomicMemoryStore()
+
+
+def cache_set_nx(key: str, value: str, ttl_seconds: int) -> bool:
+    """Atomically set key only if absent (`SET key val EX ttl NX`). Fails closed on Redis outage."""
+    client = _get_redis_client()
+    if client is not None:
+        try:
+            res = client.set(key, value, ex=max(1, int(ttl_seconds)), nx=True)
+            return bool(res)
+        except Exception as exc:
+            raise CacheUnavailableError('Security cache service is temporarily unavailable.') from exc
+    return _memory_cache.set_nx(key, value, ttl_seconds)
+
+
+def cache_set(key: str, value: str, ttl_seconds: int) -> None:
+    client = _get_redis_client()
+    if client is not None:
+        try:
+            client.set(key, value, ex=max(1, int(ttl_seconds)))
+            return
+        except Exception as exc:
+            raise CacheUnavailableError('Security cache service is temporarily unavailable.') from exc
+    with _memory_cache._lock:
+        _memory_cache._evict_locked(time.time())
+        _memory_cache._data[key] = (value, time.time() + max(1, int(ttl_seconds)))
+
+
+def cache_pop(key: str):
+    """Fetch and delete a single-use key atomically."""
+    client = _get_redis_client()
+    if client is not None:
+        try:
+            pipe = client.pipeline()
+            pipe.get(key)
+            pipe.delete(key)
+            val, _ = pipe.execute()
+            return val
+        except Exception as exc:
+            raise CacheUnavailableError('Security cache service is temporarily unavailable.') from exc
+    val = _memory_cache.get(key)
+    if val is not None:
+        _memory_cache.delete(key)
+    return val
+
+
+def cache_incr_window(key: str, window_seconds: int) -> tuple[int, int]:
+    """Atomic Redis sliding/fixed window counter; raises CacheUnavailableError if Redis fails."""
+    client = _get_redis_client()
+    if client is not None:
+        try:
+            pipe = client.pipeline()
+            pipe.incr(key)
+            pipe.ttl(key)
+            count, ttl_val = pipe.execute()
+            if count == 1 or ttl_val < 0:
+                client.expire(key, window_seconds)
+                ttl_val = window_seconds
+            return int(count), max(1, int(ttl_val))
+        except Exception as exc:
+            raise CacheUnavailableError('Rate-limit store unavailable.') from exc
+    return 0, 0
+
+
+# Legacy alias kept for existing tests that import captcha_replay_store
+class CaptchaReplayStore:
+    def consume(self, nonce: str, exp: int) -> bool:
+        ttl = max(1, int(exp) - int(time.time()))
+        return cache_set_nx(f'captcha_used:{nonce}', '1', ttl)
+
+    def reset(self):
+        _memory_cache.reset()
+
+
+captcha_replay_store = CaptchaReplayStore()
+
+
+# =============================================================================
+# 4. CSRF Double-Submit & Rate Limiting
+# =============================================================================
+
 def get_or_create_csrf_token() -> str:
     token = session.get('csrf_token')
     if not token:
@@ -75,11 +299,16 @@ def get_or_create_csrf_token() -> str:
 def validate_csrf() -> bool:
     if has_app_context() and not current_app.config.get('CSRF_ENABLED', True):
         return True
-    expected = session.get('csrf_token')
+    expected_sess = session.get('csrf_token')
+    expected_cookie = request.cookies.get('rf_csrf_token')
     provided = request.headers.get('X-CSRF-Token') or (request.get_json(silent=True) or {}).get('csrf_token')
-    if not expected or not provided:
+    if not provided:
         return False
-    return hmac.compare_digest(str(expected), str(provided))
+    if expected_sess and hmac.compare_digest(str(expected_sess), str(provided)):
+        return True
+    if expected_cookie and hmac.compare_digest(str(expected_cookie), str(provided)):
+        return True
+    return False
 
 
 def csrf_protect(fn):
@@ -93,7 +322,7 @@ def csrf_protect(fn):
 
 
 class SlidingWindowRateLimiter:
-    """Thread-safe memory-bounded sliding window rate limiter."""
+    """Memory-bounded sliding window rate limiter fallback (used when REDIS_URL unset)."""
 
     def __init__(self, max_keys: int = 50000):
         self._hits = defaultdict(deque)
@@ -102,6 +331,12 @@ class SlidingWindowRateLimiter:
         self._ops = 0
 
     def is_allowed(self, key: str, limit: int, window_seconds: int) -> tuple[bool, int]:
+        if _get_redis_client() is not None:
+            count, ttl = cache_incr_window(f'rl:{key}', window_seconds)
+            if count > limit:
+                return False, ttl
+            return True, 0
+
         now = time.monotonic()
         cutoff = now - window_seconds
         with self._lock:
@@ -110,7 +345,7 @@ class SlidingWindowRateLimiter:
                 stale = [k for k, q in self._hits.items() if not q or q[-1] < cutoff]
                 for k in stale:
                     self._hits.pop(k, None)
-                if len(self._hits) > self._max_keys:
+                if len(self._hits) > self._max_entries_limit():
                     overflow = len(self._hits) - self._max_keys
                     for k in list(self._hits.keys())[:overflow]:
                         self._hits.pop(k, None)
@@ -123,6 +358,9 @@ class SlidingWindowRateLimiter:
                 return False, retry_after
             dq.append(now)
             return True, 0
+
+    def _max_entries_limit(self):
+        return self._max_keys
 
     def reset(self):
         with self._lock:
@@ -142,7 +380,10 @@ def rate_limit(limit: int, window_seconds: int = 60, scope: str = 'default'):
             ip = request.headers.get('X-Forwarded-For', request.remote_addr or 'unknown').split(',')[0].strip()
             user_part = session.get('user_id') or ip
             key = f"{scope}:{user_part}"
-            allowed, retry_after = rate_limiter.is_allowed(key, limit, window_seconds)
+            try:
+                allowed, retry_after = rate_limiter.is_allowed(key, limit, window_seconds)
+            except CacheUnavailableError as exc:
+                return jsonify({'success': False, 'error': str(exc), 'code': 'SECURITY_CACHE_UNAVAILABLE'}), 503
             if not allowed:
                 return jsonify({
                     'success': False,
@@ -155,45 +396,23 @@ def rate_limit(limit: int, window_seconds: int = 60, scope: str = 'default'):
     return decorator
 
 
-class CaptchaReplayStore:
-    """Single-use bounded CAPTCHA nonce tracker preventing replay attacks."""
+# =============================================================================
+# 5. Built-In Single-Use 5-Character Alphanumeric SVG CAPTCHA (JWT + Redis NX)
+# =============================================================================
 
-    def __init__(self, max_entries: int = 50000):
-        self._used = {}
-        self._lock = threading.Lock()
-        self._max_entries = max_entries
-
-    def consume(self, nonce: str, exp: int) -> bool:
-        now = int(time.time())
-        with self._lock:
-            expired = [k for k, v in self._used.items() if v < now]
-            for k in expired:
-                self._used.pop(k, None)
-            if len(self._used) > self._max_entries:
-                overflow = len(self._used) - self._max_entries
-                for k in list(self._used.keys())[:overflow]:
-                    self._used.pop(k, None)
-            if nonce in self._used:
-                return False
-            self._used[nonce] = exp
-            return True
-
-    def reset(self):
-        with self._lock:
-            self._used.clear()
-
-
-captcha_replay_store = CaptchaReplayStore()
-
-
-def _captcha_secret() -> str:
+def _jwt_secret() -> str:
     if has_app_context():
         return str(current_app.config.get('SECRET_KEY') or 'rupees-captcha-dev-secret')
     return 'rupees-captcha-dev-secret'
 
 
+def _captcha_code_hash(jti: str, normalized_code: str) -> str:
+    msg = f"{jti}:{normalized_code}".encode('utf-8')
+    return hmac.new(_jwt_secret().encode('utf-8'), msg, hashlib.sha256).hexdigest()
+
+
 def generate_captcha_challenge() -> dict:
-    """Create a Turnstile descriptor (if configured) or an SVG + HMAC single-use human check."""
+    """Create Turnstile descriptor or 5-char unambiguous distorted SVG + JWT challenge."""
     turnstile_site = current_app.config.get('TURNSTILE_SITE_KEY', '') if has_app_context() else ''
     turnstile_secret = current_app.config.get('TURNSTILE_SECRET_KEY', '') if has_app_context() else ''
     if turnstile_site and turnstile_secret:
@@ -204,48 +423,66 @@ def generate_captcha_challenge() -> dict:
             'svg_data_uri': '',
         }
 
-    op = '+' if secrets.randbelow(2) == 0 else '-'
-    if op == '+':
-        a = secrets.randbelow(14) + 2
-        b = secrets.randbelow(12) + 2
-        ans = a + b
-    else:
-        a = secrets.randbelow(12) + 8
-        b = secrets.randbelow(6) + 1
-        ans = a - b
+    code = ''.join(secrets.choice(CAPTCHA_CHARSET) for _ in range(5))
+    jti = secrets.token_urlsafe(12)
+    now = int(time.time())
+    exp = now + 300
+    token = jwt.encode(
+        {
+            'purpose': 'captcha',
+            'jti': jti,
+            'code_hash': _captcha_code_hash(jti, code),
+            'iat': now,
+            'exp': exp,
+        },
+        _jwt_secret(),
+        algorithm='HS256',
+    )
 
-    nonce = secrets.token_urlsafe(12)
-    exp = int(time.time()) + 300
-    msg = f"{nonce}:{exp}:{ans}".encode('utf-8')
-    sig = hmac.new(_captcha_secret().encode('utf-8'), msg, hashlib.sha256).hexdigest()[:32]
-    token = f"{nonce}.{exp}.{sig}"
+    chars_svg = []
+    colors = ('#000078', '#1E3A8A', '#0F172A', '#1B9B0C', '#000078')
+    for idx, ch in enumerate(code):
+        cx = 24 + idx * 28 + (secrets.randbelow(5) - 2)
+        cy = 29 + (secrets.randbelow(7) - 3)
+        rot = secrets.randbelow(26) - 13
+        col = colors[idx % len(colors)]
+        chars_svg.append(
+            f'<text x="{cx}" y="{cy}" font-family="Inter,Segoe UI,monospace" font-size="21" '
+            f'font-weight="700" fill="{col}" transform="rotate({rot} {cx} {cy})">{ch}</text>'
+        )
 
-    # Render distorted SVG visual challenge so raw digits aren't trivial DOM text
-    text_expr = f"{a} {op} {b} = ?"
-    r1 = secrets.randbelow(7) - 3
-    r2 = secrets.randbelow(7) - 3
-    y1 = 12 + secrets.randbelow(18)
-    y2 = 10 + secrets.randbelow(22)
+    noise = []
+    for _ in range(4):
+        x1, y1 = secrets.randbelow(30), 6 + secrets.randbelow(34)
+        x2, y2 = 135 + secrets.randbelow(30), 6 + secrets.randbelow(34)
+        qx, qy = 50 + secrets.randbelow(68), 4 + secrets.randbelow(38)
+        stroke = '#F49437' if secrets.randbelow(2) == 0 else '#1B9B0C'
+        noise.append(
+            f'<path d="M{x1} {y1} Q {qx} {qy}, {x2} {y2}" stroke="{stroke}" stroke-opacity="0.45" stroke-width="1.4" fill="none"/>'
+        )
+    for _ in range(14):
+        dx, dy = 8 + secrets.randbelow(152), 5 + secrets.randbelow(36)
+        r = 1 + secrets.randbelow(2)
+        noise.append(f'<circle cx="{dx}" cy="{dy}" r="{r}" fill="#64748B" fill-opacity="0.35"/>')
+
     svg = (
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="156" height="42" viewBox="0 0 156 42">'
-        f'<rect width="156" height="42" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>'
-        f'<path d="M6 {y1} Q 78 {y2}, 150 {y1 + r1}" stroke="#F49437" stroke-opacity="0.45" stroke-width="1.6" fill="none"/>'
-        f'<path d="M10 {y2 + 6} Q 76 {y1 - 4}, 148 {y2}" stroke="#1B9B0C" stroke-opacity="0.35" stroke-width="1.4" fill="none"/>'
-        f'<text x="78" y="27" text-anchor="middle" font-family="Inter,Segoe UI,sans-serif" font-size="18" '
-        f'font-weight="700" letter-spacing="2" fill="#000078" transform="rotate({r2} 78 21)">{text_expr}</text>'
-        f'</svg>'
+        '<svg xmlns="http://www.w3.org/2000/svg" width="168" height="46" viewBox="0 0 168 46">'
+        '<rect width="168" height="46" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>'
+        + ''.join(noise)
+        + ''.join(chars_svg)
+        + '</svg>'
     )
     svg_b64 = base64.b64encode(svg.encode('utf-8')).decode('ascii')
     return {
         'mode': 'builtin',
         'captcha_token': token,
         'svg_data_uri': f'data:image/svg+xml;base64,{svg_b64}',
-        'prompt': 'Solve the security check',
+        'prompt': 'Type the 5 characters shown',
     }
 
 
 def verify_captcha_challenge(payload: dict) -> tuple[bool, str]:
-    """Enforce honeypot + Cloudflare Turnstile or signed single-use CAPTCHA verification."""
+    """Single-use JWT + Redis-NX CAPTCHA verification (raises CacheUnavailableError if Redis down)."""
     data = payload or {}
     if str(data.get('website_url', '')).strip():
         return False, 'Automated submission blocked.'
@@ -273,26 +510,114 @@ def verify_captcha_challenge(payload: dict) -> tuple[bool, str]:
             return False, 'Unable to verify CAPTCHA right now. Please retry.'
 
     token = str(data.get('captcha_token') or '').strip()
-    answer = str(data.get('captcha_answer') or '').strip()
+    answer = str(data.get('captcha_answer') or '').strip().upper()
     if not token or not answer:
-        return False, 'Complete the human verification security check.'
+        return False, 'Complete the 5-character human verification check.'
 
-    parts = token.split('.')
-    if len(parts) != 3:
-        return False, 'Invalid security challenge token. Refresh and retry.'
-    nonce, exp_str, provided_sig = parts
     try:
-        exp = int(exp_str)
-    except ValueError:
-        return False, 'Invalid security challenge expiry.'
-    if exp < int(time.time()):
+        claims = jwt.decode(token, _jwt_secret(), algorithms=['HS256'])
+    except jwt.ExpiredSignatureError:
         return False, 'Security challenge expired. Please refresh and try again.'
+    except jwt.InvalidTokenError:
+        return False, 'Invalid security challenge token. Refresh and retry.'
 
-    msg = f"{nonce}:{exp}:{answer}".encode('utf-8')
-    expected_sig = hmac.new(_captcha_secret().encode('utf-8'), msg, hashlib.sha256).hexdigest()[:32]
-    if not hmac.compare_digest(expected_sig, provided_sig):
-        return False, 'Incorrect security answer. Please check and try again.'
+    if claims.get('purpose') != 'captcha' or not claims.get('jti') or not claims.get('code_hash'):
+        return False, 'Invalid security challenge payload.'
 
-    if not captcha_replay_store.consume(nonce, exp):
+    jti = str(claims['jti'])
+    exp = int(claims.get('exp') or (int(time.time()) + 300))
+    ttl = max(1, exp - int(time.time()))
+
+    # Consume atomically upon first inspection so concurrent/brute-force replay fails
+    consumed = cache_set_nx(f'captcha_used:{jti}', '1', ttl)
+    if not consumed:
         return False, 'Security check already used. Refresh and solve the new check.'
+
+    expected_hash = _captcha_code_hash(jti, answer)
+    if not hmac.compare_digest(str(claims['code_hash']), expected_hash):
+        return False, 'Incorrect security code. Refresh and try again.'
     return True, ''
+
+
+# =============================================================================
+# 6. Access JWTs, Rotating Refresh Tokens & HttpOnly Cookies
+# =============================================================================
+
+def issue_access_token(user, session_uid: str, mfa_verified: bool = False) -> str:
+    ttl_min = int(current_app.config.get('ACCESS_TOKEN_TTL_MINUTES', 15)) if has_app_context() else 15
+    now = datetime.now(timezone.utc)
+    role_name = user.role.name if getattr(user, 'role', None) else 'user'
+    payload = {
+        'type': 'access',
+        'sub': user.public_id,
+        'uid': user.id,
+        'sid': session_uid,
+        'sv': int(getattr(user, 'session_version', 1) or 1),
+        'role': role_name,
+        'mfa': bool(mfa_verified),
+        'iat': int(now.timestamp()),
+        'exp': int((now + timedelta(minutes=ttl_min)).timestamp()),
+    }
+    return jwt.encode(payload, _jwt_secret(), algorithm='HS256')
+
+
+def decode_access_token(token: str) -> dict | None:
+    if not token:
+        return None
+    try:
+        claims = jwt.decode(token, _jwt_secret(), algorithms=['HS256'])
+        if claims.get('type') != 'access':
+            return None
+        return claims
+    except jwt.InvalidTokenError:
+        return None
+
+
+def generate_refresh_token() -> str:
+    return secrets.token_urlsafe(48)
+
+
+def hash_refresh_token(raw_token: str) -> str:
+    return hashlib.sha256(str(raw_token).encode('utf-8')).hexdigest()
+
+
+def set_auth_cookies(response, access_token: str, refresh_token: str, csrf_token: str, max_age_days: int = 7):
+    secure = bool(current_app.config.get('SESSION_COOKIE_SECURE', False)) if has_app_context() else False
+    access_ttl = int(current_app.config.get('ACCESS_TOKEN_TTL_MINUTES', 15)) * 60 if has_app_context() else 900
+    refresh_ttl = max(1, int(max_age_days)) * 86400
+
+    response.set_cookie(
+        'rf_access_token',
+        access_token,
+        max_age=access_ttl,
+        httponly=True,
+        secure=secure,
+        samesite='Lax',
+        path='/',
+    )
+    response.set_cookie(
+        'rf_refresh_token',
+        refresh_token,
+        max_age=refresh_ttl,
+        httponly=True,
+        secure=secure,
+        samesite='Lax',
+        path='/api',
+    )
+    response.set_cookie(
+        'rf_csrf_token',
+        csrf_token,
+        max_age=refresh_ttl,
+        httponly=False,
+        secure=secure,
+        samesite='Lax',
+        path='/',
+    )
+    return response
+
+
+def clear_auth_cookies(response):
+    response.delete_cookie('rf_access_token', path='/')
+    response.delete_cookie('rf_refresh_token', path='/api')
+    response.delete_cookie('rf_csrf_token', path='/')
+    return response

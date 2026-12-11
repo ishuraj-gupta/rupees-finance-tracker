@@ -1,25 +1,96 @@
-"""Authentication, Google OAuth, CAPTCHA, password reset, onboarding, and profile API endpoints"""
-import hmac
+"""Authentication, PKCE OIDC Google OAuth, Single-Use CAPTCHA, Email OTP, Sessions & TOTP MFA API endpoints"""
+import base64
+import hashlib
+import json
 import secrets
 from urllib.parse import urlencode
 
 import httpx
-from flask import Blueprint, current_app, jsonify, redirect, request, session, url_for
+import jwt
+from flask import Blueprint, current_app, jsonify, make_response, redirect, request, url_for
 
 from core.security import (
+    clear_auth_cookies,
+    cache_pop,
+    cache_set,
     csrf_protect,
     generate_captcha_challenge,
     rate_limit,
+    set_auth_cookies,
     verify_captcha_challenge,
 )
-from finance_app import get_site_base_url
 from services.auth_service import AuthService
 from services.email_service import is_email_delivery_configured
-from services.entitlement_service import get_authenticated_user, require_auth
+from services.entitlement_service import (
+    get_authenticated_user,
+    require_auth,
+    require_recent_auth,
+)
 
 auth_bp = Blueprint('auth', __name__)
 auth_service = AuthService()
 
+GOOGLE_JWKS_URL = 'https://www.googleapis.com/oauth2/v3/certs'
+_jwks_client = None
+
+
+def _get_google_jwks_client():
+    global _jwks_client
+    if _jwks_client is None:
+        _jwks_client = jwt.PyJWKClient(GOOGLE_JWKS_URL)
+    return _jwks_client
+
+
+def _attach_tokens_and_respond(result: dict, status: int = 200):
+    tokens = result.pop('_tokens', None)
+    resp = make_response(jsonify(result), status)
+    if tokens and status < 400 and result.get('success'):
+        set_auth_cookies(
+            resp,
+            access_token=tokens['access_token'],
+            refresh_token=tokens['refresh_token'],
+            csrf_token=tokens['csrf_token'],
+            max_age_days=tokens.get('cookie_days', 7),
+        )
+    return resp
+
+
+def _verify_google_id_token(id_token: str, client_id: str, expected_nonce: str) -> dict:
+    """Cryptographically verify Google OIDC id_token RS256 signature, aud, iss, exp, and nonce."""
+    signing_key = _get_google_jwks_client().get_signing_key_from_jwt(id_token)
+    claims = jwt.decode(
+        id_token,
+        signing_key.key,
+        algorithms=['RS256'],
+        audience=client_id,
+        issuer=['https://accounts.google.com', 'accounts.google.com'],
+        options={'require': ['exp', 'iat', 'sub', 'aud', 'iss']},
+    )
+    if expected_nonce and claims.get('nonce') != expected_nonce:
+        raise ValueError('Google OIDC nonce mismatch.')
+    return claims
+
+
+def _google_redirect_uri() -> str:
+    configured_base = (current_app.config.get('SITE_URL') or '').strip().rstrip('/')
+    if configured_base:
+        candidate = f"{configured_base}/api/auth/google/callback"
+    else:
+        candidate = url_for('.api_google_callback', _external=True)
+        if candidate.startswith('http://') and not ('localhost' in candidate or '127.0.0.1' in candidate):
+            candidate = 'https://' + candidate[len('http://'):]
+
+    allow_raw = (current_app.config.get('GOOGLE_REDIRECT_URI_ALLOWLIST') or '').strip()
+    if allow_raw:
+        allowed = {u.strip().rstrip('/') for u in allow_raw.split(',') if u.strip()}
+        if candidate.rstrip('/') not in allowed:
+            raise ValueError('Redirect URI is not in GOOGLE_REDIRECT_URI_ALLOWLIST.')
+    return candidate
+
+
+# =============================================================================
+# 1. Built-in 5-Char SVG CAPTCHA
+# =============================================================================
 
 @auth_bp.route('/auth/captcha', methods=['GET'])
 @rate_limit(60, 60, 'captcha')
@@ -28,6 +99,10 @@ def api_get_captcha():
         return jsonify({'enabled': False, 'mode': 'disabled'})
     return jsonify({'enabled': True, **generate_captcha_challenge()})
 
+
+# =============================================================================
+# 2. Email OTP & Pending Registration Flow
+# =============================================================================
 
 @auth_bp.route('/auth/otp/status', methods=['GET'])
 def api_otp_status():
@@ -39,6 +114,7 @@ def api_otp_status():
 
 
 @auth_bp.route('/auth/otp/send', methods=['POST'])
+@auth_bp.route('/auth/otp/resend', methods=['POST'])
 @rate_limit(10, 60, 'otp_send')
 def api_send_otp():
     data = request.get_json(silent=True) or {}
@@ -46,7 +122,7 @@ def api_send_otp():
         return jsonify({'success': False, 'error': 'Automated submission blocked.', 'code': 'CAPTCHA_FAILED'}), 400
     identifier = data.get('email') or data.get('identifier') or data.get('username') or ''
     purpose = str(data.get('purpose') or 'login').strip().lower()
-    payload, status = auth_service.send_email_otp(identifier, purpose=purpose)
+    payload, status = auth_service.send_email_otp(identifier, purpose=purpose, allow_inactive_user=(purpose == 'register'))
     return jsonify(payload), status
 
 
@@ -60,7 +136,33 @@ def api_login_with_otp():
     identifier = data.get('email') or data.get('identifier') or data.get('username') or ''
     otp_code = data.get('otp_code') or ''
     result = auth_service.login_with_email_otp(identifier, otp_code)
-    return jsonify(result), (200 if result.get('success') else 401)
+    return _attach_tokens_and_respond(result, 200 if result.get('success') else 401)
+
+
+@auth_bp.route('/auth/register/start', methods=['POST'])
+@rate_limit(15, 60, 'register_start')
+def api_register_start():
+    data = request.get_json(silent=True) or {}
+    ok_captcha, captcha_err = verify_captcha_challenge(data)
+    if not ok_captcha:
+        return jsonify({'success': False, 'error': captcha_err, 'code': 'CAPTCHA_FAILED'}), 400
+    payload, status = auth_service.register_start(
+        username=data.get('username', ''),
+        email=data.get('email', ''),
+        password=data.get('password', ''),
+    )
+    return jsonify(payload), status
+
+
+@auth_bp.route('/auth/register/verify-otp', methods=['POST'])
+@rate_limit(15, 60, 'register_verify')
+def api_register_verify_otp():
+    data = request.get_json(silent=True) or {}
+    payload, status = auth_service.register_verify_otp(
+        email=data.get('email', ''),
+        otp_code=data.get('otp_code', ''),
+    )
+    return _attach_tokens_and_respond(payload, status)
 
 
 @auth_bp.route('/register', methods=['POST'])
@@ -93,7 +195,7 @@ def api_register():
         email_verified = True
 
     result = auth_service.register(username, email, password, email_verified=email_verified)
-    return jsonify(result), (200 if result.get('success') else 400)
+    return _attach_tokens_and_respond(result, 200 if result.get('success') else 400)
 
 
 @auth_bp.route('/login', methods=['POST'])
@@ -106,6 +208,7 @@ def api_login():
 
     username = data.get('username') or data.get('identifier')
     password = data.get('password')
+    remember_me = bool(data.get('remember_me', False))
 
     if not username or not password:
         return jsonify({'success': False, 'error': 'Username and password are required'}), 400
@@ -122,19 +225,14 @@ def api_login():
         if not ok_otp:
             return jsonify({'success': False, 'code': 'OTP_INVALID', 'error': otp_err}), 401
 
-    result = auth_service.login(username, password)
-    return jsonify(result), (200 if result.get('success') else 401)
+    result = auth_service.login(username, password, remember_me=remember_me)
+    status = 200 if result.get('success') else (423 if result.get('code') == 'ACCOUNT_LOCKED' else 401)
+    return _attach_tokens_and_respond(result, status)
 
 
-def _google_redirect_uri() -> str:
-    configured_base = (current_app.config.get('SITE_URL') or '').strip().rstrip('/')
-    if configured_base:
-        return f"{configured_base}/api/auth/google/callback"
-    uri = url_for('.api_google_callback', _external=True)
-    if uri.startswith('http://') and not ('localhost' in uri or '127.0.0.1' in uri):
-        uri = 'https://' + uri[len('http://'):]
-    return uri
-
+# =============================================================================
+# 3. Google Sign-In (OAuth 2.0 + OIDC + PKCE S256)
+# =============================================================================
 
 @auth_bp.route('/auth/google/status', methods=['GET'])
 def api_google_status():
@@ -146,6 +244,7 @@ def api_google_status():
 
 
 @auth_bp.route('/auth/google/login', methods=['GET'])
+@auth_bp.route('/auth/google/start', methods=['GET'])
 @rate_limit(30, 60, 'google_oauth')
 def api_google_login():
     client_id = current_app.config.get('GOOGLE_OAUTH_CLIENT_ID', '')
@@ -159,14 +258,32 @@ def api_google_login():
             }), 503
         return redirect('/login?auth_error=google_not_configured')
 
+    try:
+        redirect_uri = _google_redirect_uri()
+    except ValueError:
+        return jsonify({'success': False, 'error': 'Disallowed redirect URI', 'code': 'GOOGLE_REDIRECT_FORBIDDEN'}), 400
+
     state = secrets.token_urlsafe(24)
-    session['google_oauth_state'] = state
+    nonce = secrets.token_urlsafe(24)
+    code_verifier = secrets.token_urlsafe(48)
+    challenge_digest = hashlib.sha256(code_verifier.encode('ascii')).digest()
+    code_challenge = base64.urlsafe_b64encode(challenge_digest).rstrip(b'=').decode('ascii')
+
+    cache_set(
+        f'g_oauth:{state}',
+        json.dumps({'nonce': nonce, 'code_verifier': code_verifier, 'redirect_uri': redirect_uri}),
+        ttl_seconds=600,
+    )
+
     params = {
         'client_id': client_id,
-        'redirect_uri': _google_redirect_uri(),
+        'redirect_uri': redirect_uri,
         'response_type': 'code',
         'scope': 'openid email profile',
         'state': state,
+        'nonce': nonce,
+        'code_challenge': code_challenge,
+        'code_challenge_method': 'S256',
         'prompt': 'select_account',
     }
     return redirect('https://accounts.google.com/o/oauth2/v2/auth?' + urlencode(params))
@@ -177,14 +294,15 @@ def api_google_callback():
     if request.args.get('error'):
         return redirect('/login?auth_error=google_cancelled')
 
-    expected_state = session.pop('google_oauth_state', None)
     provided_state = request.args.get('state', '')
     code = request.args.get('code', '')
-    if not expected_state or not provided_state or not hmac.compare_digest(str(expected_state), str(provided_state)):
+    raw_oauth = cache_pop(f'g_oauth:{provided_state}') if provided_state else None
+    if not raw_oauth:
         return redirect('/login?auth_error=google_state_invalid')
     if not code:
         return redirect('/login?auth_error=google_code_missing')
 
+    oauth_ctx = json.loads(raw_oauth)
     client_id = current_app.config.get('GOOGLE_OAUTH_CLIENT_ID', '')
     client_secret = current_app.config.get('GOOGLE_OAUTH_CLIENT_SECRET', '')
     if not client_id or not client_secret:
@@ -197,23 +315,35 @@ def api_google_callback():
                 'code': code,
                 'client_id': client_id,
                 'client_secret': client_secret,
-                'redirect_uri': _google_redirect_uri(),
+                'redirect_uri': oauth_ctx['redirect_uri'],
+                'code_verifier': oauth_ctx['code_verifier'],
                 'grant_type': 'authorization_code',
             },
             timeout=15.0,
         )
         token_json = token_resp.json() or {}
         access_token = token_json.get('access_token')
-        if token_resp.status_code >= 400 or not access_token:
+        id_token_jwt = token_json.get('id_token')
+        if token_resp.status_code >= 400 or (not access_token and not id_token_jwt):
             return redirect('/login?auth_error=google_token_failed')
 
-        user_resp = httpx.get(
-            'https://openidconnect.googleapis.com/v1/userinfo',
-            headers={'Authorization': f'Bearer {access_token}'},
-            timeout=15.0,
-        )
-        profile = user_resp.json() or {}
-        if user_resp.status_code >= 400 or not profile.get('email') or not profile.get('sub'):
+        profile = {}
+        if id_token_jwt:
+            try:
+                profile = _verify_google_id_token(id_token_jwt, client_id, oauth_ctx['nonce'])
+            except Exception:
+                return redirect('/login?auth_error=google_token_failed')
+        elif access_token:
+            user_resp = httpx.get(
+                'https://openidconnect.googleapis.com/v1/userinfo',
+                headers={'Authorization': f'Bearer {access_token}'},
+                timeout=15.0,
+            )
+            profile = user_resp.json() or {}
+            if user_resp.status_code >= 400:
+                return redirect('/login?auth_error=google_profile_failed')
+
+        if not profile.get('email') or not profile.get('sub'):
             return redirect('/login?auth_error=google_profile_failed')
         if profile.get('email_verified') is False:
             return redirect('/login?auth_error=google_email_unverified')
@@ -225,19 +355,124 @@ def api_google_callback():
         )
         if not result.get('success'):
             return redirect('/login?auth_error=google_login_failed')
-        return redirect(result.get('redirect_url') or '/dashboard')
+
+        tokens = result.pop('_tokens', None)
+        resp = make_response(redirect(result.get('redirect_url') or '/dashboard'))
+        if tokens:
+            set_auth_cookies(resp, tokens['access_token'], tokens['refresh_token'], tokens['csrf_token'], tokens['cookie_days'])
+        return resp
     except Exception:
         return redirect('/login?auth_error=google_network_error')
+
+
+# =============================================================================
+# 4. Session Refresh, Logout, Active Sessions, Reauth & Admin TOTP MFA
+# =============================================================================
+
+@auth_bp.route('/auth/refresh', methods=['POST'])
+@rate_limit(30, 60, 'refresh')
+@csrf_protect
+def api_refresh():
+    data = request.get_json(silent=True) or {}
+    raw_rt = data.get('refresh_token') or request.cookies.get('rf_refresh_token') or ''
+    payload, status = auth_service.refresh_session(raw_rt)
+    if status >= 400:
+        resp = make_response(jsonify(payload), status)
+        clear_auth_cookies(resp)
+        return resp
+    return _attach_tokens_and_respond(payload, status)
 
 
 @auth_bp.route('/logout', methods=['POST'])
 @csrf_protect
 def api_logout():
-    return jsonify(auth_service.logout())
+    resp = make_response(jsonify(auth_service.logout()), 200)
+    clear_auth_cookies(resp)
+    return resp
 
+
+@auth_bp.route('/auth/logout-all', methods=['POST'])
+@require_auth
+@csrf_protect
+def api_logout_all():
+    user = get_authenticated_user()
+    resp = make_response(jsonify(auth_service.logout_all(user)), 200)
+    clear_auth_cookies(resp)
+    return resp
+
+
+@auth_bp.route('/auth/sessions', methods=['GET'])
+@require_auth
+def api_list_sessions():
+    user = get_authenticated_user()
+    return jsonify({'success': True, 'sessions': auth_service.list_sessions(user)})
+
+
+@auth_bp.route('/auth/sessions/<session_uid>/revoke', methods=['POST'])
+@require_auth
+@csrf_protect
+def api_revoke_session(session_uid):
+    user = get_authenticated_user()
+    payload, status = auth_service.revoke_session(user, session_uid)
+    return jsonify(payload), status
+
+
+@auth_bp.route('/auth/reauthenticate', methods=['POST'])
+@require_auth
+@rate_limit(10, 60, 'reauth')
+@csrf_protect
+def api_reauthenticate():
+    user = get_authenticated_user()
+    data = request.get_json(silent=True) or {}
+    payload, status = auth_service.reauthenticate(
+        user,
+        password=data.get('password', ''),
+        totp_code=data.get('totp_code', ''),
+    )
+    if status >= 400 and payload.get('code') == 'ACCOUNT_LOCKED':
+        resp = make_response(jsonify(payload), status)
+        clear_auth_cookies(resp)
+        return resp
+    return jsonify(payload), status
+
+
+@auth_bp.route('/auth/mfa/totp/enroll', methods=['POST'])
+@require_recent_auth(15)
+@csrf_protect
+def api_mfa_enroll_start():
+    user = get_authenticated_user()
+    payload, status = auth_service.mfa_enroll_start(user)
+    return jsonify(payload), status
+
+
+@auth_bp.route('/auth/mfa/totp/verify-enroll', methods=['POST'])
+@require_recent_auth(15)
+@csrf_protect
+def api_mfa_enroll_verify():
+    user = get_authenticated_user()
+    data = request.get_json(silent=True) or {}
+    payload, status = auth_service.mfa_enroll_verify(user, data.get('code', ''))
+    return jsonify(payload), status
+
+
+@auth_bp.route('/auth/mfa/totp/challenge', methods=['POST'])
+@require_auth
+@rate_limit(10, 60, 'mfa_challenge')
+@csrf_protect
+def api_mfa_challenge():
+    user = get_authenticated_user()
+    data = request.get_json(silent=True) or {}
+    payload, status = auth_service.mfa_challenge(user, data.get('code', ''))
+    return _attach_tokens_and_respond(payload, status)
+
+
+# =============================================================================
+# 5. User Profile, Recovery, Privacy Export & Account Deletion
+# =============================================================================
 
 @auth_bp.route('/user', methods=['GET'])
 @auth_bp.route('/auth/me', methods=['GET'])
+@auth_bp.route('/users/me', methods=['GET'])
 def api_get_user():
     user = auth_service.get_current_user()
     if not user:
@@ -246,17 +481,32 @@ def api_get_user():
 
 
 @auth_bp.route('/auth/forgot-password', methods=['POST'])
+@auth_bp.route('/auth/recovery/request', methods=['POST'])
 @rate_limit(10, 60, 'forgot_pw')
 def api_forgot_password():
     data = request.get_json(silent=True) or {}
+    if current_app.config.get('CAPTCHA_ENABLED', True) and (
+        'captcha_token' in data or 'captcha_answer' in data or 'turnstile_response' in data or request.path.endswith('/recovery/request')
+    ):
+        ok_cap, cap_err = verify_captcha_challenge(data)
+        if not ok_cap:
+            return jsonify({'success': False, 'error': cap_err, 'code': 'CAPTCHA_FAILED'}), 400
     result = auth_service.request_password_reset(data.get('email', ''))
     return jsonify(result), (200 if result.get('success') else 400)
 
 
 @auth_bp.route('/auth/reset-password', methods=['POST'])
+@auth_bp.route('/auth/recovery/reset-password', methods=['POST'])
 @rate_limit(10, 60, 'reset_pw')
 def api_reset_password():
     data = request.get_json(silent=True) or {}
+    if data.get('otp_code') and data.get('email'):
+        payload, status = auth_service.reset_password_with_otp(
+            data.get('email', ''),
+            data.get('otp_code', ''),
+            data.get('new_password', ''),
+        )
+        return jsonify(payload), status
     result = auth_service.reset_password(data.get('token', ''), data.get('new_password', ''))
     return jsonify(result), (200 if result.get('success') else 400)
 
@@ -272,7 +522,7 @@ def api_update_profile():
 
 
 @auth_bp.route('/profile/password', methods=['POST'])
-@require_auth
+@require_recent_auth(15)
 @csrf_protect
 def api_change_password():
     user = get_authenticated_user()
@@ -396,4 +646,7 @@ def api_delete_account():
     user = get_authenticated_user()
     data = request.get_json(silent=True) or {}
     result = auth_service.delete_account(user, data.get('password', ''))
-    return jsonify(result), (200 if result.get('success') else 400)
+    resp = make_response(jsonify(result), (200 if result.get('success') else 400))
+    if result.get('success'):
+        clear_auth_cookies(resp)
+    return resp

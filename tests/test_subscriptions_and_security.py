@@ -46,8 +46,8 @@ def test_entitlement_enforcement_across_tiers(app, auth_client):
 
 def test_admin_unrestricted_access_and_rbac(app, client):
     # Register normal user -> cannot access admin
-    client.post('/api/register', json={'username': 'regular', 'email': 'reg@example.in', 'password': 'password123'})
-    client.post('/api/login', json={'username': 'regular', 'password': 'password123'})
+    client.post('/api/register', json={'username': 'regular', 'email': 'reg@example.in', 'password': 'StrongPass!2026'})
+    client.post('/api/login', json={'username': 'regular', 'password': 'StrongPass!2026'})
     assert client.get('/api/admin/overview').status_code == 403
 
     # Attempt role escalation via profile update -> rejected
@@ -57,8 +57,8 @@ def test_admin_unrestricted_access_and_rbac(app, client):
     client.post('/api/logout')
 
     # Register configured admin email (ishurajgupta618@gamil.com)
-    client.post('/api/register', json={'username': 'siteadmin', 'email': 'ishurajgupta618@gamil.com', 'password': 'password123'})
-    login = client.post('/api/login', json={'username': 'siteadmin', 'password': 'password123'})
+    client.post('/api/register', json={'username': 'siteadmin', 'email': 'ishurajgupta618@gamil.com', 'password': 'StrongPass!2026'})
+    login = client.post('/api/login', json={'username': 'siteadmin', 'password': 'StrongPass!2026'})
     assert login.status_code == 200
     assert login.get_json()['redirect_url'] == '/dashboard'
     ent = login.get_json()['entitlements']
@@ -152,8 +152,8 @@ def test_csrf_and_rate_limiting_enforced_when_enabled(tmp_path):
         'CAPTCHA_ENABLED': False,
     })
     c = app.test_client()
-    c.post('/api/register', json={'username': 'secuser', 'email': 'sec@example.in', 'password': 'password123'})
-    login = c.post('/api/login', json={'username': 'secuser', 'password': 'password123'})
+    c.post('/api/register', json={'username': 'secuser', 'email': 'sec@example.in', 'password': 'StrongPass!2026'})
+    login = c.post('/api/login', json={'username': 'secuser', 'password': 'StrongPass!2026'})
     csrf_tok = login.get_json()['entitlements']  # token via /api/auth/me
     me = c.get('/api/auth/me').get_json()
 
@@ -193,7 +193,7 @@ def test_google_play_verification_fail_closed_and_account_deletion(auth_client):
     assert bad_del.status_code == 400
 
     # Correct password permanently deletes account & clears session
-    good_del = auth_client.post('/api/account/delete', json={'password': 'password123'})
+    good_del = auth_client.post('/api/account/delete', json={'password': 'StrongPass!2026'})
     assert good_del.status_code == 200
     assert good_del.get_json()['success'] is True
     assert auth_client.get('/api/user').status_code == 401

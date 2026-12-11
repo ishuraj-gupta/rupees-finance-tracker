@@ -283,6 +283,32 @@ def _migration_006_add_email_otp_support(app):
         db.session.commit()
 
 
+def _migration_007_zero_trust_security_upgrade(app):
+    """Safely add zero-trust session_version, lockout, MFA, and salted OTP columns."""
+    inspector = inspect(db.engine)
+    user_cols = {c['name'] for c in inspector.get_columns('users')}
+    if 'is_active' not in user_cols:
+        db.session.execute(text('ALTER TABLE users ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT 1'))
+    if 'session_version' not in user_cols:
+        db.session.execute(text('ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 1'))
+    if 'failed_login_attempts' not in user_cols:
+        db.session.execute(text('ALTER TABLE users ADD COLUMN failed_login_attempts INTEGER NOT NULL DEFAULT 0'))
+    if 'locked_until' not in user_cols:
+        db.session.execute(text('ALTER TABLE users ADD COLUMN locked_until DATETIME'))
+    if 'last_reauth_at' not in user_cols:
+        db.session.execute(text('ALTER TABLE users ADD COLUMN last_reauth_at DATETIME'))
+    if 'mfa_enabled' not in user_cols:
+        db.session.execute(text('ALTER TABLE users ADD COLUMN mfa_enabled BOOLEAN NOT NULL DEFAULT 0'))
+    if 'totp_secret_enc' not in user_cols:
+        db.session.execute(text('ALTER TABLE users ADD COLUMN totp_secret_enc TEXT'))
+
+    if 'email_otp_challenges' in inspector.get_table_names():
+        otp_cols = {c['name'] for c in inspector.get_columns('email_otp_challenges')}
+        if 'otp_salt' not in otp_cols:
+            db.session.execute(text("ALTER TABLE email_otp_challenges ADD COLUMN otp_salt VARCHAR(64) NOT NULL DEFAULT ''"))
+    db.session.commit()
+
+
 MIGRATIONS = [
     ('001_seed_roles_and_plans', 'Seed roles, Free/Pro/Premium plans, and feature entitlements', _migration_001_seed_roles_and_plans),
     ('002_import_legacy_json', 'Non-destructive import of legacy users.json and user_data JSON files', _migration_002_import_legacy_json),
@@ -290,6 +316,7 @@ MIGRATIONS = [
     ('004_add_transaction_client_request_id', 'Add client_request_id column for offline transaction idempotency', _migration_004_add_transaction_client_request_id),
     ('005_add_user_oauth_fields', 'Add auth_provider and google_sub columns to users table', _migration_005_add_user_oauth_fields),
     ('006_add_email_otp_support', 'Add email_verified flag and email_otp_challenges schema support', _migration_006_add_email_otp_support),
+    ('007_zero_trust_security_upgrade', 'Add zero-trust Argon2id/MFA/session_version/lockout/OTP-salt columns', _migration_007_zero_trust_security_upgrade),
 ]
 
 

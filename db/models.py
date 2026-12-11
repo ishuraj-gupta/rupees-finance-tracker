@@ -54,6 +54,13 @@ class User(db.Model):
     auth_provider = db.Column(db.String(32), nullable=False, default='password')
     google_sub = db.Column(db.String(128), unique=True, nullable=True, index=True)
     email_verified = db.Column(db.Boolean, nullable=False, default=False)
+    is_active = db.Column(db.Boolean, nullable=False, default=True)
+    session_version = db.Column(db.Integer, nullable=False, default=1)
+    failed_login_attempts = db.Column(db.Integer, nullable=False, default=0)
+    locked_until = db.Column(db.DateTime(timezone=True), nullable=True)
+    last_reauth_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    mfa_enabled = db.Column(db.Boolean, nullable=False, default=False)
+    totp_secret_enc = db.Column(db.Text, nullable=True)
     role_id = db.Column(db.Integer, db.ForeignKey('roles.id'), nullable=False)
     plan_selection_completed = db.Column(db.Boolean, nullable=False, default=False)
     onboarding_completed = db.Column(db.Boolean, nullable=False, default=False)
@@ -83,12 +90,39 @@ class EmailOTPChallenge(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     challenge_uid = db.Column(db.String(64), unique=True, nullable=False, index=True)
     email = db.Column(db.String(255), nullable=False, index=True)
-    purpose = db.Column(db.String(32), nullable=False)  # register, login
+    purpose = db.Column(db.String(32), nullable=False)  # register, login, recovery
     otp_hash = db.Column(db.String(128), nullable=False)
+    otp_salt = db.Column(db.String(64), nullable=False, default='')
     attempts = db.Column(db.Integer, nullable=False, default=0)
     max_attempts = db.Column(db.Integer, nullable=False, default=5)
     expires_at = db.Column(db.DateTime(timezone=True), nullable=False)
     consumed_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class UserSession(db.Model):
+    __tablename__ = 'user_sessions'
+    id = db.Column(db.Integer, primary_key=True)
+    session_uid = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    refresh_token_hash = db.Column(db.String(128), unique=True, nullable=False, index=True)
+    device_info = db.Column(db.String(255), nullable=False, default='')
+    ip_address = db.Column(db.String(64), nullable=True)
+    mfa_verified = db.Column(db.Boolean, nullable=False, default=False)
+    remember_me = db.Column(db.Boolean, nullable=False, default=False)
+    last_reauth_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    expires_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    revoked_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    last_seen_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class MFARecoveryCode(db.Model):
+    __tablename__ = 'mfa_recovery_codes'
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    code_hash = db.Column(db.String(128), nullable=False, index=True)
+    used_at = db.Column(db.DateTime(timezone=True), nullable=True)
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
 
 

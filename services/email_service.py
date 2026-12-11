@@ -16,18 +16,69 @@ def _cfg(key: str, default: str = '') -> str:
     return os.getenv(key, default).strip()
 
 
+def _active_provider() -> str:
+    mode = _cfg('EMAIL_PROVIDER', 'auto').lower()
+    if mode == 'disabled':
+        return 'disabled'
+    if mode in ('sendgrid', 'resend', 'smtp'):
+        return mode
+    if _cfg('SENDGRID_API_KEY'):
+        return 'sendgrid'
+    if _cfg('RESEND_API_KEY'):
+        return 'resend'
+    if _cfg('SMTP_HOST') and _cfg('SMTP_USER') and _cfg('SMTP_PASSWORD'):
+        return 'smtp'
+    return 'disabled'
+
+
 def is_email_delivery_configured() -> bool:
-    resend_key = _cfg('RESEND_API_KEY')
-    smtp_ok = bool(_cfg('SMTP_HOST') and _cfg('SMTP_USER') and _cfg('SMTP_PASSWORD'))
-    return bool(resend_key or smtp_ok)
+    prov = _active_provider()
+    if prov == 'sendgrid':
+        return bool(_cfg('SENDGRID_API_KEY'))
+    if prov == 'resend':
+        return bool(_cfg('RESEND_API_KEY'))
+    if prov == 'smtp':
+        return bool(_cfg('SMTP_HOST') and _cfg('SMTP_USER') and _cfg('SMTP_PASSWORD'))
+    return False
 
 
 def _send_email(recipient_email: str, subject: str, text_body: str, html_body: str) -> tuple[bool, str]:
-    """Send transactional email via Resend API or SMTP. Returns (sent, error_message)."""
-    resend_key = _cfg('RESEND_API_KEY')
-    from_addr = _cfg('SMTP_FROM') or _cfg('SMTP_USER') or 'Rupees Finance <onboarding@resend.dev>'
+    """Send transactional email via configured provider (SendGrid, Resend, or SMTP)."""
+    prov = _active_provider()
+    from_addr = _cfg('EMAIL_FROM_ADDRESS') or _cfg('SMTP_FROM') or _cfg('SMTP_USER') or 'Rupees Finance <onboarding@resend.dev>'
 
-    if resend_key:
+    if prov == 'disabled':
+        return False, 'Email delivery credentials are not configured on the server.'
+
+    if prov == 'sendgrid':
+        sg_key = _cfg('SENDGRID_API_KEY')
+        if not sg_key:
+            return False, 'SendGrid API key is missing.'
+        try:
+            resp = httpx.post(
+                'https://api.sendgrid.com/v3/mail/send',
+                headers={'Authorization': f'Bearer {sg_key}', 'Content-Type': 'application/json'},
+                json={
+                    'personalizations': [{'to': [{'email': recipient_email}]}],
+                    'from': {'email': from_addr.split('<')[-1].rstrip('>') if '<' in from_addr else from_addr},
+                    'subject': subject,
+                    'content': [
+                        {'type': 'text/plain', 'value': text_body},
+                        {'type': 'text/html', 'value': html_body},
+                    ],
+                },
+                timeout=12.0,
+            )
+            if resp.status_code < 400:
+                return True, ''
+            return False, 'SendGrid rejected message delivery.'
+        except Exception:
+            return False, 'Unable to reach SendGrid email service.'
+
+    if prov == 'resend':
+        resend_key = _cfg('RESEND_API_KEY')
+        if not resend_key:
+            return False, 'Resend API key is missing.'
         try:
             resp = httpx.post(
                 'https://api.resend.com/emails',

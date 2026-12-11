@@ -1,11 +1,12 @@
 """Centralized server-side feature entitlement and RBAC service"""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import wraps
-from flask import current_app, g, has_app_context, jsonify, session
+from flask import current_app, g, has_app_context, jsonify, request, session
 
+from core.security import decode_access_token
 from db.database import db
 from db.migrations import FEATURE_MATRIX
-from db.models import FeatureEntitlement, User, UserSubscription
+from db.models import FeatureEntitlement, User, UserSession, UserSubscription
 
 ALL_FEATURES = list(FEATURE_MATRIX['free'].keys())
 
@@ -168,15 +169,94 @@ class EntitlementService:
 def get_authenticated_user() -> User | None:
     if hasattr(g, 'current_user') and g.current_user is not None:
         return g.current_user
+
+    # 1. Check HttpOnly JWT cookie or Authorization: Bearer token first
+    auth_hdr = request.headers.get('Authorization', '') if request else ''
+    raw_jwt = ''
+    if auth_hdr.startswith('Bearer '):
+        raw_jwt = auth_hdr[7:].strip()
+    elif request:
+        raw_jwt = request.cookies.get('rf_access_token', '')
+
+    if raw_jwt:
+        claims = decode_access_token(raw_jwt)
+        if claims:
+            user = db.session.get(User, claims.get('uid'))
+            sess_uid = claims.get('sid')
+            user_sess = UserSession.query.filter_by(session_uid=sess_uid).first() if sess_uid else None
+            now = datetime.now(timezone.utc)
+            if (
+                user
+                and user.is_active
+                and int(user.session_version or 1) == int(claims.get('sv') or 0)
+                and user_sess
+                and user_sess.revoked_at is None
+                and ((user_sess.expires_at.replace(tzinfo=timezone.utc) if user_sess.expires_at.tzinfo is None else user_sess.expires_at) > now)
+            ):
+                g.current_user = user
+                g.current_session = user_sess
+                g.auth_claims = claims
+                return user
+            return None
+
+    # 2. Fall back to signed Flask session while enforcing session_version & revocation
     username = session.get('username')
     if not username:
         return None
     user = User.query.filter_by(username=username).first()
-    if not user:
+    if not user or not user.is_active:
         session.clear()
         return None
+
+    sess_sv = session.get('session_version')
+    if sess_sv is not None and int(sess_sv) != int(user.session_version or 1):
+        session.clear()
+        return None
+
+    sess_uid = session.get('session_uid')
+    if sess_uid:
+        user_sess = UserSession.query.filter_by(session_uid=sess_uid).first()
+        now = datetime.now(timezone.utc)
+        if not user_sess or user_sess.revoked_at is not None:
+            session.clear()
+            return None
+        exp = user_sess.expires_at.replace(tzinfo=timezone.utc) if user_sess.expires_at.tzinfo is None else user_sess.expires_at
+        if exp <= now:
+            session.clear()
+            return None
+        g.current_session = user_sess
+
     g.current_user = user
     return user
+
+
+def has_recent_reauth(user: User, max_age_minutes: int = 15) -> bool:
+    """Verify the user authenticated or reauthenticated within the recent window."""
+    sess = getattr(g, 'current_session', None)
+    ts = (sess.last_reauth_at if sess else None) or user.last_reauth_at or user.last_login
+    if not ts:
+        return False
+    if ts.tzinfo is None:
+        ts = ts.replace(tzinfo=timezone.utc)
+    return (datetime.now(timezone.utc) - ts) <= timedelta(minutes=max_age_minutes)
+
+
+def require_recent_auth(max_age_minutes: int = 15):
+    def decorator(fn):
+        @wraps(fn)
+        def wrapper(*args, **kwargs):
+            user = get_authenticated_user()
+            if not user:
+                return jsonify({'success': False, 'error': 'Authentication required', 'code': 'UNAUTHORIZED'}), 401
+            if not has_recent_reauth(user, max_age_minutes=max_age_minutes):
+                return jsonify({
+                    'success': False,
+                    'error': 'Recent authentication required. Reauthenticate to continue.',
+                    'code': 'REAUTH_REQUIRED',
+                }), 403
+            return fn(*args, **kwargs)
+        return wrapper
+    return decorator
 
 
 def require_auth(fn):
@@ -224,5 +304,15 @@ def require_admin(fn):
             return jsonify({'success': False, 'error': 'Authentication required', 'code': 'UNAUTHORIZED'}), 401
         if not EntitlementService.is_admin_user(user):
             return jsonify({'success': False, 'error': 'Administrator access required', 'code': 'ADMIN_REQUIRED'}), 403
+        if user.mfa_enabled:
+            sess = getattr(g, 'current_session', None)
+            claims = getattr(g, 'auth_claims', None) or {}
+            mfa_ok = bool(claims.get('mfa')) or bool(sess and sess.mfa_verified) or bool(session.get('mfa_verified'))
+            if not mfa_ok:
+                return jsonify({
+                    'success': False,
+                    'error': 'Administrator TOTP MFA verification is required.',
+                    'code': 'MFA_REQUIRED',
+                }), 403
         return fn(*args, **kwargs)
     return wrapper
