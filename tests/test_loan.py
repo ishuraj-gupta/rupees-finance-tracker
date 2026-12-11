@@ -10,7 +10,8 @@ def test_loan_emi_and_affordability(auth_client):
     assert emi_data['details']['principal'] == 5000000.0
     assert emi_data['details']['interest_percentage'] == 108.28
     assert emi_data['details']['tax_benefits']['section_24'] == 200000.0
-    assert emi_data['details']['tax_benefits']['section_80c'] == 150000.0
+    # Year-1 amortized principal repayment on ₹50L @ 8.5% / 20yr is ₹99,511.43 (< ₹1.5L cap)
+    assert emi_data['details']['tax_benefits']['section_80c'] == 99511.43
 
     aff_resp = auth_client.post('/api/loan/affordability', json={
         'monthly_income': 100000,

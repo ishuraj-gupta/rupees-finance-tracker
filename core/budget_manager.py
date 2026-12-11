@@ -85,30 +85,38 @@ class IndianBudgetPlanner:
             'category_progress': progress
         }
 
-    def get_budget_suggestions(self, income, savings_target_percent=20):
-        """Get recommended budget allocation for Indian households"""
-        savings_target = income * (savings_target_percent / 100)
-        expenses_target = income - savings_target
+    @staticmethod
+    def compute_budget_suggestions(income, savings_target_percent=20):
+        """Pure Decimal budget allocation calculation without filesystem I/O."""
+        from decimal import Decimal
+        from core.finance_tracker import round_decimal, to_decimal
 
-        suggestions = {
+        inc = to_decimal(income)
+        pct = to_decimal(savings_target_percent)
+        savings_target = round_decimal(inc * (pct / Decimal('100')), 2)
+        expenses_target = inc - savings_target
+
+        return {
             'Essentials': {
-                'Rent/EMI': round(expenses_target * 0.30, 2),
-                'Groceries': round(expenses_target * 0.18, 2),
-                'Utilities': round(expenses_target * 0.09, 2),
-                'Transportation': round(expenses_target * 0.08, 2),
-                'Insurance': round(expenses_target * 0.05, 2)
+                'Rent/EMI': float(round_decimal(expenses_target * Decimal('0.30'), 2)),
+                'Groceries': float(round_decimal(expenses_target * Decimal('0.18'), 2)),
+                'Utilities': float(round_decimal(expenses_target * Decimal('0.09'), 2)),
+                'Transportation': float(round_decimal(expenses_target * Decimal('0.08'), 2)),
+                'Insurance': float(round_decimal(expenses_target * Decimal('0.05'), 2)),
             },
             'Lifestyle': {
-                'Dining Out': round(expenses_target * 0.09, 2),
-                'Entertainment': round(expenses_target * 0.07, 2),
-                'Shopping': round(expenses_target * 0.07, 2),
-                'Travel': round(expenses_target * 0.07, 2)
+                'Dining Out': float(round_decimal(expenses_target * Decimal('0.09'), 2)),
+                'Entertainment': float(round_decimal(expenses_target * Decimal('0.07'), 2)),
+                'Shopping': float(round_decimal(expenses_target * Decimal('0.07'), 2)),
+                'Travel': float(round_decimal(expenses_target * Decimal('0.07'), 2)),
             },
             'Savings & Investments': {
-                'Mutual Fund SIP': round(savings_target * 0.50, 2),
-                'Stock Investments': round(savings_target * 0.30, 2),
-                'Emergency Fund': round(savings_target * 0.20, 2)
-            }
+                'Mutual Fund SIP': float(round_decimal(savings_target * Decimal('0.50'), 2)),
+                'Stock Investments': float(round_decimal(savings_target * Decimal('0.30'), 2)),
+                'Emergency Fund': float(round_decimal(savings_target * Decimal('0.20'), 2)),
+            },
         }
 
-        return suggestions
+    def get_budget_suggestions(self, income, savings_target_percent=20):
+        """Get recommended budget allocation for Indian households"""
+        return self.compute_budget_suggestions(income, savings_target_percent)

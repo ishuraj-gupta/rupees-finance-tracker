@@ -5,7 +5,36 @@ import os
 import re
 import threading
 from datetime import datetime, timedelta
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from collections import defaultdict, OrderedDict
+
+
+def to_decimal(value, default: str = '0') -> Decimal:
+    """Convert numeric input to a finite Decimal safely."""
+    if isinstance(value, Decimal):
+        d = value
+    elif value is None or value == '':
+        d = Decimal(default)
+    else:
+        try:
+            d = Decimal(str(value).replace(',', '').strip())
+        except (InvalidOperation, ValueError, TypeError) as exc:
+            raise ValueError('Invalid numeric amount') from exc
+    if not d.is_finite():
+        raise ValueError('Numeric value must be finite')
+    return d
+
+
+def round_money(value, places: int = 2) -> float:
+    """Quantize monetary values with financial ROUND_HALF_UP precision."""
+    q = Decimal('1') if places <= 0 else Decimal(f"0.{'0' * (places - 1)}1")
+    return float(to_decimal(value).quantize(q, rounding=ROUND_HALF_UP))
+
+
+def round_decimal(value, places: int = 2) -> Decimal:
+    """Quantize a Decimal value with ROUND_HALF_UP."""
+    q = Decimal('1') if places <= 0 else Decimal(f"0.{'0' * (places - 1)}1")
+    return to_decimal(value).quantize(q, rounding=ROUND_HALF_UP)
 
 _TRACKER_LOCK = threading.Lock()
 
@@ -37,13 +66,26 @@ INDIAN_CATEGORIES = {
     ]
 }
 
-# GST Rates for common items (for tax calculation)
+# GST Rates for common items (for tax calculation in India)
 GST_RATES = {
-    'Groceries': 0,  # Most groceries are GST exempt
+    'Groceries': 0,             # Essential groceries (mostly GST exempt)
     'Restaurants': 5,
+    'Dining Out': 5,            # Restaurant services (5% GST)
     'Mobile Recharge': 18,
     'Internet Bill': 18,
-    'Electricity Bill': 0,  # Exempt
+    'Electricity Bill': 0,      # Exempt
+    'Water Bill': 0,            # Exempt
+    'Rent/EMI': 0,              # Residential rent / loan EMI exempt
+    'Insurance Premium': 0,     # Excluded / financial protection tracking
+    'Mutual Fund SIP': 0,       # Investment exempt
+    'Stock Investments': 0,     # Securities exempt
+    'Education': 0,             # Exempt
+    'Medical Expenses': 0,      # Healthcare exempt
+    'Donations': 0,             # Exempt
+    'Gifts': 0,                 # Exempt
+    'Domestic Help': 0,         # Household service exempt
+    'Society Maintenance': 0,   # Exempt
+    'Gold Purchase': 3,         # Bullion & jewellery 3% GST slab
     'Shopping': 12,
     'Clothing': 5,
     'Entertainment': 18,

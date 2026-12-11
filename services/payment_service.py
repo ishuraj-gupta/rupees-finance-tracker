@@ -14,7 +14,7 @@ from flask import current_app
 
 from core.audit import log_audit
 from db.database import db
-from db.models import Payment, SubscriptionPlan, User, WebhookEvent
+from db.models import Payment, SubscriptionPlan, User, UserSubscription, WebhookEvent
 from services.entitlement_service import EntitlementService
 from services.subscription_service import SubscriptionService
 
@@ -278,10 +278,17 @@ class PaymentService:
             payload_hash=payload_hash,
         ))
 
-        entity = (((payload.get('payload') or {}).get('payment') or {}).get('entity') or {})
-        order_id = entity.get('order_id')
-        payment_id = entity.get('id')
-        payment = Payment.query.filter_by(provider='razorpay', provider_order_id=order_id).first() if order_id else None
+        payload_obj = payload.get('payload') or {}
+        entity = ((payload_obj.get('payment') or {}).get('entity') or {})
+        refund_entity = ((payload_obj.get('refund') or {}).get('entity') or {})
+        order_id = entity.get('order_id') or refund_entity.get('order_id')
+        payment_id = entity.get('id') or refund_entity.get('payment_id')
+
+        payment = None
+        if order_id:
+            payment = Payment.query.filter_by(provider='razorpay', provider_order_id=order_id).first()
+        if not payment and payment_id:
+            payment = Payment.query.filter_by(provider='razorpay', provider_payment_id=payment_id).first()
 
         if payment:
             user = db.session.get(User, payment.user_id)
@@ -294,117 +301,18 @@ class PaymentService:
             elif event_type == 'payment.failed':
                 payment.status = 'failed'
                 payment.failure_reason = entity.get('error_description') or 'Payment failed'
+            elif event_type in ('refund.processed', 'refund.created') and user:
+                if payment.status != 'refunded':
+                    payment.status = 'refunded'
+                    payment.failure_reason = 'Refunded via Razorpay webhook'
+                    db.session.flush()
+                    SubscriptionService.activate_free_plan(user, reason=f'razorpay_{event_type}')
+                    log_audit('PAYMENT_REFUNDED', user_id=user.id, actor_email=user.email,
+                              resource_type='payment', resource_id=payment.payment_uid,
+                              details={'provider': 'razorpay', 'event_type': event_type, 'payment_id': payment_id})
 
         db.session.commit()
         return {'success': True}, 200
-
-    @staticmethod
-    def verify_google_play_purchase(user: User, product_id: str, purchase_token: str, order_id: str = '') -> tuple[dict, int]:
-        """Verify Google Play Billing Library 8 subscription purchase token server-side via AndroidPublisher API."""
-        product_id = (product_id or '').strip()
-        purchase_token = (purchase_token or '').strip()
-        order_id = (order_id or '').strip()
-
-        plan_id = GOOGLE_PLAY_PRODUCTS.get(product_id)
-        if not plan_id:
-            return {'success': False, 'error': 'Invalid Google Play subscription product ID'}, 400
-        if not purchase_token or len(purchase_token) < 12:
-            return {'success': False, 'error': 'Valid Google Play purchase token is required'}, 400
-
-        existing_payment = Payment.query.filter_by(provider='google_play', provider_payment_id=purchase_token).first()
-        if existing_payment:
-            if existing_payment.user_id != user.id:
-                return {'success': False, 'error': 'Purchase token is already linked to another account'}, 403
-            if existing_payment.status == 'verified':
-                return {
-                    'success': True,
-                    'duplicate': True,
-                    'redirect_url': '/dashboard',
-                    'entitlements': EntitlementService.resolve_user_entitlements(user),
-                }, 200
-
-        sa_info = _load_play_service_account()
-        if not sa_info or not sa_info.get('private_key') or not sa_info.get('client_email'):
-            return {
-                'success': False,
-                'error': 'Google Play Developer verification credentials are not configured on the server.',
-                'code': 'PLAY_BILLING_NOT_CONFIGURED',
-                'missing_env': ['GOOGLE_PLAY_SERVICE_ACCOUNT_JSON'],
-            }, 503
-
-        package_name = (os.getenv('GOOGLE_PLAY_PACKAGE_NAME') or 'com.istaron.rupeesfinance').strip()
-        try:
-            now_ts = int(time.time())
-            header = _b64url(json.dumps({'alg': 'RS256', 'typ': 'JWT'}).encode('utf-8'))
-            claims = _b64url(json.dumps({
-                'iss': sa_info['client_email'],
-                'scope': 'https://www.googleapis.com/auth/androidpublisher',
-                'aud': 'https://oauth2.googleapis.com/token',
-                'iat': now_ts,
-                'exp': now_ts + 3600,
-            }).encode('utf-8'))
-            signing_input = f'{header}.{claims}'.encode('ascii')
-            private_key = serialization.load_pem_private_key(sa_info['private_key'].encode('utf-8'), password=None)
-            sig = private_key.sign(signing_input, padding.PKCS1v15(), hashes.SHA256())
-            assertion = f'{header}.{claims}.{_b64url(sig)}'
-
-            token_resp = httpx.post(
-                'https://oauth2.googleapis.com/token',
-                data={'grant_type': 'urn:ietf:params:oauth:grant-type:jwt-bearer', 'assertion': assertion},
-                timeout=15.0,
-            )
-            access_token = (token_resp.json() or {}).get('access_token')
-            if token_resp.status_code >= 400 or not access_token:
-                return {'success': False, 'error': 'Unable to authenticate with Google Play Developer API'}, 502
-
-            play_url = f'https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{package_name}/purchases/subscriptionsv2/tokens/{purchase_token}'
-            play_resp = httpx.get(
-                play_url,
-                headers={'Authorization': f'Bearer {access_token}'},
-                timeout=15.0,
-            )
-            if play_resp.status_code >= 400:
-                return {'success': False, 'error': 'Google Play purchase verification rejected'}, 400
-
-            sub_data = play_resp.json() or {}
-            state = sub_data.get('subscriptionState', '')
-            if state not in ('SUBSCRIPTION_STATE_ACTIVE', 'SUBSCRIPTION_STATE_IN_GRACE_PERIOD'):
-                return {'success': False, 'error': f'Subscription is not active ({state or "unknown"})'}, 400
-
-            line_items = sub_data.get('lineItems') or []
-            matched_product = any(item.get('productId') == product_id for item in line_items) if line_items else True
-            if not matched_product:
-                return {'success': False, 'error': 'Verified product does not match requested plan'}, 400
-
-            plan = db.session.get(SubscriptionPlan, plan_id)
-            payment = Payment(
-                payment_uid=f"pay_{secrets.token_hex(10)}",
-                user_id=user.id,
-                plan_id=plan_id,
-                amount_cents=(plan.price_usd * 100) if plan else (600 if plan_id == 'pro' else 1900),
-                currency='USD',
-                status='verified',
-                provider='google_play',
-                provider_order_id=order_id or sub_data.get('latestOrderId') or product_id,
-                provider_payment_id=purchase_token,
-                invoice_number=f"INV-{secrets.token_hex(4).upper()}",
-            )
-            db.session.add(payment)
-            sub = SubscriptionService.activate_paid_plan(user, plan_id, 'google_play', purchase_token)
-            payment.subscription_id = sub.subscription_id
-            db.session.commit()
-
-            log_audit('GOOGLE_PLAY_VERIFIED', user_id=user.id, actor_email=user.email,
-                      resource_type='payment', resource_id=payment.payment_uid,
-                      details={'product_id': product_id, 'plan_id': plan_id})
-            return {
-                'success': True,
-                'redirect_url': '/dashboard',
-                'entitlements': EntitlementService.resolve_user_entitlements(user),
-            }, 200
-        except Exception as e:
-            db.session.rollback()
-            return {'success': False, 'error': f'Google Play verification failed: {str(e)}'}, 502
 
     @staticmethod
     def handle_stripe_webhook(raw_body: bytes, sig_header: str) -> tuple[dict, int]:
@@ -442,11 +350,35 @@ class PaymentService:
         elif event['type'] == 'invoice.payment_failed':
             sub_ref = data_obj.get('subscription')
             if sub_ref:
-                from db.models import UserSubscription
                 sub = UserSubscription.query.filter_by(provider_reference_id=sub_ref).first()
                 if sub:
                     sub.status = 'past_due'
                     sub.payment_status = 'failed'
+        elif event['type'] == 'charge.refunded':
+            pi_id = data_obj.get('payment_intent')
+            if pi_id:
+                payment = Payment.query.filter_by(provider='stripe', provider_payment_id=pi_id).first()
+                if payment and payment.status != 'refunded':
+                    payment.status = 'refunded'
+                    payment.failure_reason = 'Refunded via Stripe webhook'
+                    db.session.flush()
+                    user = db.session.get(User, payment.user_id)
+                    if user:
+                        SubscriptionService.activate_free_plan(user, reason='stripe_charge_refunded')
+                        log_audit('PAYMENT_REFUNDED', user_id=user.id, actor_email=user.email,
+                                  resource_type='payment', resource_id=payment.payment_uid,
+                                  details={'provider': 'stripe', 'event_type': 'charge.refunded', 'payment_intent': pi_id})
+        elif event['type'] == 'customer.subscription.deleted':
+            sub_ref = data_obj.get('id')
+            if sub_ref:
+                sub = UserSubscription.query.filter_by(provider_reference_id=sub_ref).first()
+                if sub and sub.status != 'cancelled':
+                    user = db.session.get(User, sub.user_id)
+                    if user:
+                        SubscriptionService.activate_free_plan(user, reason='stripe_subscription_deleted')
+                        log_audit('SUBSCRIPTION_DELETED_WEBHOOK', user_id=user.id, actor_email=user.email,
+                                  resource_type='subscription', resource_id=sub.subscription_id,
+                                  details={'provider': 'stripe', 'sub_ref': sub_ref})
 
         db.session.commit()
         return {'success': True}, 200

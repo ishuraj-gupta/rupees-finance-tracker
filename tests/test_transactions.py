@@ -19,7 +19,8 @@ def test_transaction_crud_and_user_isolation(app, auth_client):
     assert stats['totals']['income'] == 50000.0
     assert stats['totals']['expense'] == 7222.0
     assert stats['totals']['savings'] == 42778.0
-    assert stats['totals']['gst_paid'] == 399.96
+    # Rent/EMI is GST-exempt (0%), Groceries (0%), Books defaults to 18% on 1111 = 199.98
+    assert stats['totals']['gst_paid'] == 199.98
 
     txs = auth_client.get('/api/transactions').get_json()['transactions']
     assert len(txs) == 5

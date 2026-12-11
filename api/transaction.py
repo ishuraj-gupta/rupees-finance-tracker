@@ -45,8 +45,16 @@ def api_get_transactions():
         'category': request.args.get('category'),
         'search': request.args.get('search'),
     }
-    transactions = transaction_service.get_transactions(filters=filters)
-    return jsonify({'transactions': transactions})
+    raw_limit = request.args.get('limit')
+    raw_offset = request.args.get('offset')
+    try:
+        limit = int(raw_limit) if raw_limit not in (None, '') else None
+        offset = int(raw_offset) if raw_offset not in (None, '') else 0
+    except ValueError:
+        return jsonify({'success': False, 'error': 'Invalid pagination parameters'}), 400
+
+    result = transaction_service.get_transactions_paginated(filters=filters, limit=limit, offset=offset)
+    return jsonify(result)
 
 
 @transactions_bp.route('/export', methods=['GET'])

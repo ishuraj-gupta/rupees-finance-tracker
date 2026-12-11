@@ -1,10 +1,10 @@
 """Database-backed transaction, analytics, and financial reporting service"""
-import math
 import re
 from collections import OrderedDict, defaultdict
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 
-from core.finance_tracker import GST_RATES, INDIAN_CATEGORIES, _current_fy_bounds
+from core.finance_tracker import GST_RATES, INDIAN_CATEGORIES, _current_fy_bounds, round_decimal, round_money, to_decimal
 from db.database import db
 from db.models import Transaction, User
 from services.entitlement_service import get_authenticated_user
@@ -14,7 +14,7 @@ def _tx_to_dict(tx: Transaction) -> dict:
     return {
         'id': tx.id,
         'type': tx.type,
-        'amount': round(float(tx.amount), 2),
+        'amount': round_money(tx.amount, 2),
         'category': tx.category,
         'date': tx.date,
         'description': tx.description or '',
@@ -22,7 +22,7 @@ def _tx_to_dict(tx: Transaction) -> dict:
         'month': tx.month,
         'year': tx.year,
         'currency': tx.currency or 'INR',
-        'gst_amount': tx.gst_amount,
+        'gst_amount': round_money(tx.gst_amount, 2) if tx.gst_amount is not None else None,
         'gst_rate': tx.gst_rate,
         'source': tx.source or 'manual',
     }
@@ -45,9 +45,8 @@ class TransactionService:
             if tx_type not in ('income', 'expense'):
                 return {'success': False, 'error': 'Invalid transaction type'}
 
-            amount_str = str(data.get('amount', '')).replace(',', '').strip()
-            amount = float(amount_str)
-            if not math.isfinite(amount) or amount <= 0:
+            amount_dec = round_decimal(to_decimal(data.get('amount', '')), 2)
+            if amount_dec <= 0:
                 return {'success': False, 'error': 'Amount must be greater than zero'}
 
             category = str(data.get('category', '')).strip()
@@ -66,15 +65,15 @@ class TransactionService:
             gst_amount = None
             gst_rate = None
             if tx_type == 'expense':
-                rate = GST_RATES.get(category, GST_RATES['default'])
+                rate = Decimal(str(GST_RATES.get(category, GST_RATES['default'])))
                 if rate > 0:
                     gst_rate = float(rate)
-                    gst_amount = round((amount * rate) / 100.0, 2)
+                    gst_amount = float(round_decimal((amount_dec * rate) / Decimal('100'), 2))
 
             tx = Transaction(
                 user_id=user.id,
                 type=tx_type,
-                amount=round(amount, 2),
+                amount=float(amount_dec),
                 category=category[:64],
                 date=parsed_date.strftime('%Y-%m-%d'),
                 description=str(data.get('description') or '').strip()[:500],
@@ -111,10 +110,10 @@ class TransactionService:
                 tx.type = data['type']
 
             if 'amount' in data:
-                amount = float(str(data['amount']).replace(',', '').strip())
-                if not math.isfinite(amount) or amount <= 0:
+                amount_dec = round_decimal(to_decimal(data['amount']), 2)
+                if amount_dec <= 0:
                     return {'success': False, 'error': 'Amount must be greater than zero'}
-                tx.amount = round(amount, 2)
+                tx.amount = float(amount_dec)
 
             if 'category' in data:
                 cat = str(data['category'] or '').strip()
@@ -132,9 +131,9 @@ class TransactionService:
                 tx.description = str(data['description'] or '').strip()[:500]
 
             if tx.type == 'expense':
-                rate = GST_RATES.get(tx.category, GST_RATES['default'])
+                rate = Decimal(str(GST_RATES.get(tx.category, GST_RATES['default'])))
                 tx.gst_rate = float(rate) if rate > 0 else None
-                tx.gst_amount = round((tx.amount * rate) / 100.0, 2) if rate > 0 else None
+                tx.gst_amount = float(round_decimal((to_decimal(tx.amount) * rate) / Decimal('100'), 2)) if rate > 0 else None
             else:
                 tx.gst_rate = None
                 tx.gst_amount = None
@@ -158,11 +157,7 @@ class TransactionService:
         db.session.commit()
         return {'success': True}
 
-    def get_transactions(self, filters: dict | None = None, user: User | None = None) -> list:
-        user = user or self._current_user()
-        if not user:
-            return []
-
+    def _build_filtered_query(self, filters: dict | None, user: User):
         q = Transaction.query.filter_by(user_id=user.id)
         if filters:
             if filters.get('type') in ('income', 'expense'):
@@ -176,9 +171,46 @@ class TransactionService:
             if filters.get('search'):
                 term = f"%{filters['search'].strip()}%"
                 q = q.filter((Transaction.description.ilike(term)) | (Transaction.category.ilike(term)))
+        return q.order_by(Transaction.date.desc(), Transaction.id.desc())
 
-        rows = q.order_by(Transaction.date.desc(), Transaction.id.desc()).all()
+    def get_transactions(self, filters: dict | None = None, user: User | None = None) -> list:
+        user = user or self._current_user()
+        if not user:
+            return []
+        rows = self._build_filtered_query(filters, user).all()
         return [_tx_to_dict(r) for r in rows]
+
+    def get_transactions_paginated(
+        self,
+        filters: dict | None = None,
+        limit: int | None = None,
+        offset: int = 0,
+        user: User | None = None,
+    ) -> dict:
+        user = user or self._current_user()
+        if not user:
+            return {'transactions': [], 'total': 0, 'limit': limit, 'offset': offset, 'has_more': False}
+
+        q = self._build_filtered_query(filters, user)
+        total = q.count()
+        safe_offset = max(0, int(offset or 0))
+
+        if limit is not None:
+            safe_limit = max(1, min(int(limit), 500))
+            rows = q.offset(safe_offset).limit(safe_limit).all()
+            has_more = (safe_offset + len(rows)) < total
+        else:
+            safe_limit = None
+            rows = q.offset(safe_offset).all() if safe_offset else q.all()
+            has_more = False
+
+        return {
+            'transactions': [_tx_to_dict(r) for r in rows],
+            'total': total,
+            'limit': safe_limit,
+            'offset': safe_offset,
+            'has_more': has_more,
+        }
 
     def get_stats(self, user: User | None = None) -> dict:
         user = user or self._current_user()
@@ -201,75 +233,77 @@ class TransactionService:
         income_txs = [t for t in rows if t.type == 'income']
         expense_txs = [t for t in rows if t.type == 'expense']
 
-        total_income = sum(t.amount for t in income_txs)
-        total_expense = sum(t.amount for t in expense_txs)
+        total_income = sum((to_decimal(t.amount) for t in income_txs), Decimal('0'))
+        total_expense = sum((to_decimal(t.amount) for t in expense_txs), Decimal('0'))
         total_savings = total_income - total_expense
 
-        fy_income = 0.0
-        fy_expense = 0.0
+        fy_income = Decimal('0')
+        fy_expense = Decimal('0')
         six_months_ago = datetime.now() - timedelta(days=180)
-        monthly_recent = defaultdict(lambda: {'income': 0.0, 'expense': 0.0})
+        monthly_recent = defaultdict(lambda: {'income': Decimal('0'), 'expense': Decimal('0')})
 
         for t in rows:
             try:
+                amt = to_decimal(t.amount)
                 tx_dt = datetime.strptime(str(t.date)[:10], '%Y-%m-%d')
                 if fy_start <= tx_dt <= fy_end:
                     if t.type == 'income':
-                        fy_income += t.amount
+                        fy_income += amt
                     else:
-                        fy_expense += t.amount
+                        fy_expense += amt
                 if tx_dt >= six_months_ago:
                     if t.type == 'income':
-                        monthly_recent[t.month]['income'] += t.amount
+                        monthly_recent[t.month]['income'] += amt
                     else:
-                        monthly_recent[t.month]['expense'] += t.amount
+                        monthly_recent[t.month]['expense'] += amt
             except Exception:
                 continue
 
-        months_count = max(1, len(monthly_recent))
-        avg_monthly_income = sum(d['income'] for d in monthly_recent.values()) / months_count
-        avg_monthly_expense = sum(d['expense'] for d in monthly_recent.values()) / months_count
-        savings_rate = (total_savings / total_income * 100) if total_income > 0 else 0
+        months_count = Decimal(max(1, len(monthly_recent)))
+        avg_monthly_income = sum((d['income'] for d in monthly_recent.values()), Decimal('0')) / months_count
+        avg_monthly_expense = sum((d['expense'] for d in monthly_recent.values()), Decimal('0')) / months_count
+        savings_rate = (total_savings / total_income * Decimal('100')) if total_income > 0 else Decimal('0')
 
-        expense_by_cat = defaultdict(float)
+        expense_by_cat = defaultdict(lambda: Decimal('0'))
         for t in expense_txs:
-            expense_by_cat[t.category] += t.amount
+            expense_by_cat[t.category] += to_decimal(t.amount)
 
-        income_by_cat = defaultdict(float)
+        income_by_cat = defaultdict(lambda: Decimal('0'))
         for t in income_txs:
-            income_by_cat[t.category] += t.amount
+            income_by_cat[t.category] += to_decimal(t.amount)
 
-        gst_paid = sum((t.gst_amount or 0) for t in expense_txs)
-        emergency_fund_months = (total_savings / avg_monthly_expense) if avg_monthly_expense > 0 else 0
-        savings_to_income_ratio = (total_savings / total_income) if total_income > 0 else 0
+        gst_paid = sum((to_decimal(t.gst_amount or 0) for t in expense_txs), Decimal('0'))
+        emergency_fund_months = (total_savings / avg_monthly_expense) if avg_monthly_expense > 0 else Decimal('0')
+        savings_to_income_ratio = (total_savings / total_income) if total_income > 0 else Decimal('0')
+        expense_to_income_ratio = (total_expense / total_income) if total_income > 0 else Decimal('0')
 
         return {
             'totals': {
-                'income': round(total_income, 2),
-                'expense': round(total_expense, 2),
-                'savings': round(total_savings, 2),
-                'gst_paid': round(gst_paid, 2),
+                'income': float(round_decimal(total_income, 2)),
+                'expense': float(round_decimal(total_expense, 2)),
+                'savings': float(round_decimal(total_savings, 2)),
+                'gst_paid': float(round_decimal(gst_paid, 2)),
             },
             'financial_year': {
-                'income': round(fy_income, 2),
-                'expense': round(fy_expense, 2),
-                'savings': round(fy_income - fy_expense, 2),
+                'income': float(round_decimal(fy_income, 2)),
+                'expense': float(round_decimal(fy_expense, 2)),
+                'savings': float(round_decimal(fy_income - fy_expense, 2)),
                 'year': fy_label,
             },
             'averages': {
-                'monthly_income': round(avg_monthly_income, 2),
-                'monthly_expense': round(avg_monthly_expense, 2),
-                'monthly_savings': round(avg_monthly_income - avg_monthly_expense, 2),
+                'monthly_income': float(round_decimal(avg_monthly_income, 2)),
+                'monthly_expense': float(round_decimal(avg_monthly_expense, 2)),
+                'monthly_savings': float(round_decimal(avg_monthly_income - avg_monthly_expense, 2)),
             },
             'metrics': {
-                'savings_rate': round(savings_rate, 1),
-                'emergency_fund_months': round(emergency_fund_months, 1),
-                'savings_ratio': round(savings_to_income_ratio, 2),
-                'expense_ratio': round(total_expense / total_income, 2) if total_income > 0 else 0,
+                'savings_rate': float(round_decimal(savings_rate, 1)),
+                'emergency_fund_months': float(round_decimal(emergency_fund_months, 1)),
+                'savings_ratio': float(round_decimal(savings_to_income_ratio, 2)),
+                'expense_ratio': float(round_decimal(expense_to_income_ratio, 2)),
             },
             'categories': {
-                'expense': dict(sorted(expense_by_cat.items(), key=lambda x: x[1], reverse=True)[:10]),
-                'income': dict(sorted(income_by_cat.items(), key=lambda x: x[1], reverse=True)[:5]),
+                'expense': {k: float(round_decimal(v, 2)) for k, v in sorted(expense_by_cat.items(), key=lambda x: x[1], reverse=True)[:10]},
+                'income': {k: float(round_decimal(v, 2)) for k, v in sorted(income_by_cat.items(), key=lambda x: x[1], reverse=True)[:5]},
             },
             'transaction_counts': {
                 'total': len(rows),
@@ -284,14 +318,15 @@ class TransactionService:
             return {'months': [], 'income': [], 'expense': [], 'savings': []}
 
         rows = Transaction.query.filter_by(user_id=user.id).all()
-        monthly_totals = defaultdict(lambda: {'income': 0.0, 'expense': 0.0, 'savings': 0.0})
+        monthly_totals = defaultdict(lambda: {'income': Decimal('0'), 'expense': Decimal('0'), 'savings': Decimal('0')})
         for t in rows:
             if not re.match(r'^\d{4}-\d{2}$', t.month or ''):
                 continue
+            amt = to_decimal(t.amount)
             if t.type == 'income':
-                monthly_totals[t.month]['income'] += t.amount
+                monthly_totals[t.month]['income'] += amt
             else:
-                monthly_totals[t.month]['expense'] += t.amount
+                monthly_totals[t.month]['expense'] += amt
 
         for m in monthly_totals:
             monthly_totals[m]['savings'] = monthly_totals[m]['income'] - monthly_totals[m]['expense']
@@ -300,9 +335,9 @@ class TransactionService:
         return {
             'months': [datetime.strptime(m, '%Y-%m').strftime('%b %y') for m in sorted_months],
             'raw_months': sorted_months,
-            'income': [round(monthly_totals[m]['income'], 2) for m in sorted_months],
-            'expense': [round(monthly_totals[m]['expense'], 2) for m in sorted_months],
-            'savings': [round(monthly_totals[m]['savings'], 2) for m in sorted_months],
+            'income': [float(round_decimal(monthly_totals[m]['income'], 2)) for m in sorted_months],
+            'expense': [float(round_decimal(monthly_totals[m]['expense'], 2)) for m in sorted_months],
+            'savings': [float(round_decimal(monthly_totals[m]['savings'], 2)) for m in sorted_months],
         }
 
     def get_daily_data(self, days: int = 30, user: User | None = None) -> dict:
@@ -323,11 +358,12 @@ class TransactionService:
         for r in rows:
             by_day[r.date].append(r)
 
-        running = 0.0
+        running = Decimal('0')
         for d in daily_balance:
             for t in by_day.get(d, []):
-                running += t.amount if t.type == 'income' else -t.amount
-            daily_balance[d] = round(running, 2)
+                amt = to_decimal(t.amount)
+                running += amt if t.type == 'income' else -amt
+            daily_balance[d] = float(round_decimal(running, 2))
 
         return {
             'dates': [datetime.strptime(d, '%Y-%m-%d').strftime('%d %b') for d in daily_balance],
@@ -342,16 +378,16 @@ class TransactionService:
         monthly = self.get_monthly_data(12, user)
         rows = Transaction.query.filter_by(user_id=user.id).all()
 
-        gst_by_category = defaultdict(float)
+        gst_by_category = defaultdict(lambda: Decimal('0'))
         for t in rows:
             if t.type == 'expense' and (t.gst_amount or 0) > 0:
-                gst_by_category[t.category] += t.gst_amount
+                gst_by_category[t.category] += to_decimal(t.gst_amount)
 
         return {
             'stats': stats,
             'monthly_series': monthly,
             'gst_breakdown': [
-                {'category': k, 'gst_amount': round(v, 2)}
+                {'category': k, 'gst_amount': float(round_decimal(v, 2))}
                 for k, v in sorted(gst_by_category.items(), key=lambda x: x[1], reverse=True)
             ],
             'categories_reference': INDIAN_CATEGORIES,

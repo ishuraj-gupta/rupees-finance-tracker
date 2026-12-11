@@ -1,8 +1,10 @@
 """Database-backed monthly budget planning service (Free tier & shared)"""
 import json
 from collections import defaultdict
+from decimal import Decimal
 
 from core.budget_manager import IndianBudgetPlanner
+from core.finance_tracker import round_decimal, round_money, to_decimal
 from db.database import db
 from db.models import Budget, Transaction, User
 from services.entitlement_service import get_authenticated_user
@@ -20,8 +22,17 @@ class BudgetService:
         if not user:
             return {'success': False, 'error': 'Not authenticated'}
 
-        cleaned = {str(k): round(float(v), 2) for k, v in category_budgets.items() if float(v) >= 0}
-        total = round(sum(cleaned.values()), 2)
+        cleaned_dec = {}
+        for k, v in (category_budgets or {}).items():
+            try:
+                val = to_decimal(v)
+            except ValueError:
+                continue
+            if val >= 0:
+                cleaned_dec[str(k)] = round_decimal(val, 2)
+
+        cleaned = {k: float(v) for k, v in cleaned_dec.items()}
+        total = float(round_decimal(sum(cleaned_dec.values(), Decimal('0')), 2))
 
         existing = Budget.query.filter_by(user_id=user.id, month_year=month_year).first()
         if existing:
@@ -53,32 +64,34 @@ class BudgetService:
 
         categories = json.loads(budget.categories_json or '{}')
         expenses = Transaction.query.filter_by(user_id=user.id, month=month_year, type='expense').all()
-        actual_expenses = defaultdict(float)
+        actual_expenses = defaultdict(lambda: Decimal('0'))
         for t in expenses:
-            actual_expenses[t.category] += t.amount
+            actual_expenses[t.category] += to_decimal(t.amount)
 
         progress = {}
         for category, budget_amount in categories.items():
-            actual = actual_expenses.get(category, 0.0)
-            pct = (actual / budget_amount * 100) if budget_amount > 0 else 0.0
+            b_dec = to_decimal(budget_amount)
+            a_dec = actual_expenses.get(category, Decimal('0'))
+            pct = (a_dec / b_dec * Decimal('100')) if b_dec > 0 else Decimal('0')
             progress[category] = {
-                'budget': round(budget_amount, 2),
-                'actual': round(actual, 2),
-                'remaining': round(budget_amount - actual, 2),
-                'percentage': round(pct, 1),
-                'overspent': actual > budget_amount,
+                'budget': float(round_decimal(b_dec, 2)),
+                'actual': float(round_decimal(a_dec, 2)),
+                'remaining': float(round_decimal(b_dec - a_dec, 2)),
+                'percentage': float(round_decimal(pct, 1)),
+                'overspent': a_dec > b_dec,
             }
 
-        total_budget = float(budget.total_budget or 0)
-        total_actual = sum(actual_expenses.values())
+        total_budget = to_decimal(budget.total_budget or 0)
+        total_actual = sum(actual_expenses.values(), Decimal('0'))
+        total_pct = (total_actual / total_budget * Decimal('100')) if total_budget > 0 else Decimal('0')
         return {
             'success': True,
             'progress': {
                 'month': month_year,
-                'total_budget': round(total_budget, 2),
-                'total_actual': round(total_actual, 2),
-                'total_remaining': round(total_budget - total_actual, 2),
-                'total_percentage': round((total_actual / total_budget * 100), 1) if total_budget > 0 else 0,
+                'total_budget': float(round_decimal(total_budget, 2)),
+                'total_actual': float(round_decimal(total_actual, 2)),
+                'total_remaining': float(round_decimal(total_budget - total_actual, 2)),
+                'total_percentage': float(round_decimal(total_pct, 1)) if total_budget > 0 else 0,
                 'category_progress': progress,
             },
         }
@@ -87,16 +100,21 @@ class BudgetService:
         user = user or self._current_user()
         if not user:
             return {'success': False, 'error': 'Not authenticated'}
-        if income <= 0:
+        try:
+            inc = to_decimal(income)
+            target = to_decimal(savings_target)
+        except ValueError:
+            return {'success': False, 'error': 'Invalid numeric input'}
+
+        if inc <= 0:
             return {'success': False, 'error': 'Income must be greater than zero'}
-        if savings_target < 0 or savings_target > 90:
+        if target < 0 or target > 90:
             return {'success': False, 'error': 'Savings target must be between 0% and 90%'}
 
-        planner = IndianBudgetPlanner(user.username)
-        suggestions = planner.get_budget_suggestions(income, savings_target)
+        suggestions = IndianBudgetPlanner.compute_budget_suggestions(inc, target)
         return {
             'success': True,
-            'income': income,
-            'savings_target_percent': savings_target,
+            'income': round_money(inc, 2),
+            'savings_target_percent': int(target) if target == int(target) else float(target),
             'suggestions': suggestions,
         }
