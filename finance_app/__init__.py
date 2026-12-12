@@ -50,6 +50,10 @@ def _validate_production_guards(app):
     raw_cors = (os.getenv('CORS_ORIGINS', '') or '').strip()
     if '*' in [p.strip() for p in raw_cors.split(',') if p.strip()]:
         raise RuntimeError('SECURITY GUARD: Wildcard CORS origin "*" is forbidden in production.')
+    if not (app.config.get('FIELD_ENCRYPTION_KEY') or '').strip():
+        app.logger.warning(
+            'SECURITY NOTICE: FIELD_ENCRYPTION_KEY is not set; field encryption derives from SECRET_KEY.'
+        )
 
 
 def create_app(test_config=None):

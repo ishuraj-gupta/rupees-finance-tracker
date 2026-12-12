@@ -1,8 +1,10 @@
 """Subscription lifecycle, billing history, and plan catalog service"""
 import secrets
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 
 from core.audit import log_audit
+from core.finance_tracker import round_money, to_decimal
 from db.database import db
 from db.models import Payment, SubscriptionPlan, User, UserSubscription
 from services.entitlement_service import EntitlementService
@@ -20,7 +22,7 @@ class SubscriptionService:
                 'name': p.name,
                 'price_usd': p.price_usd,
                 'price_inr_paise': p.price_inr_paise,
-                'price_inr': round(p.price_inr_paise / 100, 2),
+                'price_inr': round_money(to_decimal(p.price_inr_paise) / Decimal('100'), 2),
                 'billing_cycle': p.billing_cycle,
                 'description': p.description,
             }
@@ -136,7 +138,7 @@ class SubscriptionService:
                     'payment_uid': p.payment_uid,
                     'invoice_number': p.invoice_number,
                     'plan_id': p.plan_id,
-                    'amount': round(p.amount_cents / 100, 2),
+                    'amount': round_money(to_decimal(p.amount_cents) / Decimal('100'), 2),
                     'currency': p.currency,
                     'status': p.status,
                     'provider': p.provider,

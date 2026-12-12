@@ -4,11 +4,13 @@ import json
 import secrets
 from collections import defaultdict
 from datetime import datetime, timezone
+from decimal import Decimal
 
 import httpx
 from flask import current_app
 
 from core.audit import log_audit
+from core.finance_tracker import round_decimal, to_decimal
 from db.database import db
 from db.models import AIBudgetPlan, Transaction, User
 from services.budget_service import BudgetService
@@ -42,13 +44,13 @@ class AIBudgetService:
         txs = Transaction.query.filter_by(user_id=user.id).order_by(Transaction.date.desc()).all()
         month_txs = [t for t in txs if t.month == month_year]
 
-        recorded_income = round(sum(t.amount for t in month_txs if t.type == 'income'), 2)
-        recorded_expenses = round(sum(t.amount for t in month_txs if t.type == 'expense'), 2)
+        recorded_income = sum((to_decimal(t.amount) for t in month_txs if t.type == 'income'), Decimal('0'))
+        recorded_expenses = sum((to_decimal(t.amount) for t in month_txs if t.type == 'expense'), Decimal('0'))
 
-        by_category = defaultdict(float)
+        by_category = defaultdict(lambda: Decimal('0'))
         for t in month_txs:
             if t.type == 'expense':
-                by_category[t.category] += t.amount
+                by_category[t.category] += to_decimal(t.amount)
 
         missing = []
         if not txs:
@@ -67,21 +69,28 @@ class AIBudgetService:
         except Exception:
             days_in_month = 30
 
-        discretionary_pool = max(0.0, monthly_income * (1.0 - savings_target_percent / 100.0))
+        inc_dec = to_decimal(monthly_income)
+        fix_dec = to_decimal(fixed_expenses)
+        var_dec = to_decimal(variable_expenses)
+        sav_pct = to_decimal(savings_target_percent)
+        discretionary_pool = max(Decimal('0'), inc_dec * (Decimal('1') - sav_pct / Decimal('100')))
 
         context = {
             'month_year': month_year,
             'days_in_month': days_in_month,
-            'monthly_income': round(monthly_income, 2),
-            'fixed_expenses': round(fixed_expenses, 2),
-            'variable_expenses': round(variable_expenses, 2),
-            'savings_target_percent': round(savings_target_percent, 1),
-            'target_savings_amount': round(monthly_income * savings_target_percent / 100.0, 2),
-            'spendable_monthly_budget': round(discretionary_pool, 2),
+            'monthly_income': float(round_decimal(inc_dec, 2)),
+            'fixed_expenses': float(round_decimal(fix_dec, 2)),
+            'variable_expenses': float(round_decimal(var_dec, 2)),
+            'savings_target_percent': float(round_decimal(sav_pct, 1)),
+            'target_savings_amount': float(round_decimal(inc_dec * sav_pct / Decimal('100'), 2)),
+            'spendable_monthly_budget': float(round_decimal(discretionary_pool, 2)),
             'recorded_transaction_count': len(txs),
-            'recorded_month_income': recorded_income,
-            'recorded_month_expenses': recorded_expenses,
-            'recorded_category_spend': {k: round(v, 2) for k, v in sorted(by_category.items(), key=lambda x: x[1], reverse=True)[:10]},
+            'recorded_month_income': float(round_decimal(recorded_income, 2)),
+            'recorded_month_expenses': float(round_decimal(recorded_expenses, 2)),
+            'recorded_category_spend': {
+                k: float(round_decimal(v, 2))
+                for k, v in sorted(by_category.items(), key=lambda x: x[1], reverse=True)[:10]
+            },
         }
         return context, missing
 

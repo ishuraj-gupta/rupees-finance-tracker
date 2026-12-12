@@ -330,5 +330,8 @@ def favicon():
 def health():
     from sqlalchemy import text
     from db.database import db
-    db.session.execute(text('SELECT 1'))
-    return jsonify({'status': 'ok', 'database': 'connected'})
+    try:
+        db.session.execute(text('SELECT 1'))
+        return jsonify({'status': 'ok', 'database': 'connected'}), 200
+    except Exception:
+        return jsonify({'status': 'degraded', 'database': 'unavailable'}), 503

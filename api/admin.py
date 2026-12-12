@@ -1,8 +1,11 @@
 """Administrator API endpoints with strict backend RBAC"""
+from decimal import Decimal
+
 from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy import func
 
 from core.audit import log_audit
+from core.finance_tracker import round_money, to_decimal
 from core.security import csrf_protect
 from db.database import db
 from db.models import AuditLog, FinancialAccount, MFARecoveryCode, Payment, User, UserSession, UserSubscription
@@ -38,8 +41,8 @@ def api_admin_overview():
         .all()
     )
     rev_map = {cur: int(cents) for cur, cents in rev_rows}
-    total_revenue_usd = rev_map.get('USD', 0) / 100.0
-    total_revenue_inr = rev_map.get('INR', 0) / 100.0
+    total_revenue_usd = round_money(to_decimal(rev_map.get('USD', 0)) / Decimal('100'), 2)
+    total_revenue_inr = round_money(to_decimal(rev_map.get('INR', 0)) / Decimal('100'), 2)
 
     gateways = PaymentService.gateway_status()
     ai_configured = bool(current_app.config.get('GEMINI_API_KEY') or current_app.config.get('OPENAI_API_KEY'))
@@ -55,8 +58,8 @@ def api_admin_overview():
             'active_paid_subscriptions': active_paid,
             'expired_subscriptions': expired_subs,
             'verified_payments_count': verified_payments_count,
-            'revenue_usd': round(total_revenue_usd, 2),
-            'revenue_inr': round(total_revenue_inr, 2),
+            'revenue_usd': total_revenue_usd,
+            'revenue_inr': total_revenue_inr,
             'connected_financial_accounts': FinancialAccount.query.filter_by(status='connected').count(),
         },
         'system_health': {

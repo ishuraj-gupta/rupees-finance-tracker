@@ -35,3 +35,10 @@ All feature checks are enforced server-side via `services/entitlement_service.py
 ## 6. Administrator Configuration
 - Default configured `ADMIN_EMAIL` is `ishurajgupta618@gamil.com` (preserved verbatim; verify spelling via `ADMIN_EMAIL` or `ADMIN_EMAILS` env vars before production deployment).
 - Admin role grants unrestricted entitlement across all Free, Pro, Premium, and Admin features without purchasing a subscription.
+
+
+## 7. Financial Precision, Observability & Production Hardening
+- **Decimal Financial Arithmetic**: All monetary calculations across `core/finance_tracker.py`, `core/loan_calculator.py`, `core/budget_manager.py`, `services/transaction_service.py`, `services/budget_service.py`, `services/currency_service.py`, `services/loan_service.py`, `services/ai_budget_service.py`, `services/subscription_service.py`, and `api/admin.py` use `decimal.Decimal` (`ROUND_HALF_UP`) and reject non-finite (`NaN`/`Infinity`) inputs.
+- **Indian Financial Year & GST**: FY bounds run April 1 through March 31 (`_current_fy_bounds`). `GST_RATES` maps exempt categories (`Rent/EMI`, `Insurance Premium`, `Mutual Fund SIP`, `Stock Investments`, `Education`, `Medical Expenses`, `Donations`, `Gifts`, `Water Bill`, `Domestic Help`, `Society Maintenance`) to `0%`, `Dining Out` to `5%`, and `Gold Purchase` to `3%` (estimates only, not official tax determinations).
+- **CAPTCHA & Session Security**: `/api/auth/forgot-password` and `/api/auth/recovery/request` enforce CAPTCHA whenever `CAPTCHA_ENABLED=true`. Production startup validates strong `SECRET_KEY`, forbids wildcard CORS, and warns if `FIELD_ENCRYPTION_KEY` is unset.
+- **Health & Rollback**: `GET /health` executes `SELECT 1` and returns HTTP `200` (`ok`) or `503` (`degraded`). Before schema changes, snapshot PostgreSQL/SQLite; roll back application releases via Render deploy history or `git revert <commit>` on `main`.

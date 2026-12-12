@@ -196,3 +196,72 @@ def test_razorpay_refund_and_stripe_cancellation_webhooks(app, auth_client):
         user = User.query.filter_by(username='testuser').first()
         assert EntitlementService.resolve_user_entitlements(user)['plan_id'] == 'free'
         assert AuditLog.query.filter_by(user_id=user.id, action='SUBSCRIPTION_DELETED_WEBHOOK', resource_id=sub2_id).first() is not None
+
+
+def test_indian_fy_boundaries_and_leap_year():
+    """Verify April 1 - March 31 Indian financial year transitions and leap year dates."""
+    from core.finance_tracker import _current_fy_bounds
+
+    mar_31 = datetime(2026, 3, 31, 23, 59, 59)
+    s1, e1, l1 = _current_fy_bounds(mar_31)
+    assert s1 == datetime(2025, 4, 1)
+    assert e1 == datetime(2026, 3, 31)
+    assert l1 == '2025-26'
+
+    apr_1 = datetime(2026, 4, 1, 0, 0, 0)
+    s2, e2, l2 = _current_fy_bounds(apr_1)
+    assert s2 == datetime(2026, 4, 1)
+    assert e2 == datetime(2027, 3, 31)
+    assert l2 == '2026-27'
+
+    leap_day = datetime(2024, 2, 29, 12, 0, 0)
+    s3, e3, l3 = _current_fy_bounds(leap_day)
+    assert s3 == datetime(2023, 4, 1)
+    assert e3 == datetime(2024, 3, 31)
+    assert l3 == '2023-24'
+
+
+def test_health_endpoint_ok_and_degraded(client):
+    """Verify /health checks database connectivity and returns 503 when DB fails."""
+    ok_resp = client.get('/health')
+    assert ok_resp.status_code == 200
+    assert ok_resp.get_json() == {'status': 'ok', 'database': 'connected'}
+
+    with patch('db.database.db.session.execute', side_effect=RuntimeError('db down')):
+        bad_resp = client.get('/health')
+        assert bad_resp.status_code == 503
+        assert bad_resp.get_json() == {'status': 'degraded', 'database': 'unavailable'}
+
+
+def test_non_finite_rejected_across_financial_apis(auth_client):
+    """Verify NaN/Infinity inputs are rejected cleanly on currency and loan APIs."""
+    c_resp = auth_client.post('/api/currency/convert', json={
+        'amount': 'NaN', 'from_currency': 'INR', 'to_currency': 'USD'
+    })
+    assert c_resp.status_code == 400
+    assert c_resp.get_json()['success'] is False
+
+    l_resp = auth_client.post('/api/loan/affordability', json={
+        'monthly_income': 'Infinity', 'existing_emis': 0,
+        'loan_amount': 500000, 'tenure_years': 5, 'interest_rate': 9.0,
+    })
+    assert l_resp.status_code == 400
+    assert l_resp.get_json()['success'] is False
+
+
+def test_ai_budget_context_uses_decimal_totals(app, auth_client):
+    """Verify AIBudgetService._build_real_context computes exact Decimal category & total sums."""
+    from services.ai_budget_service import AIBudgetService
+
+    auth_client.post('/api/transaction', json={
+        'type': 'expense', 'amount': '100.10', 'category': 'Groceries', 'date': '2026-04-05'
+    })
+    auth_client.post('/api/transaction', json={
+        'type': 'expense', 'amount': '200.20', 'category': 'Groceries', 'date': '2026-04-06'
+    })
+    with app.app_context():
+        user = User.query.filter_by(username='testuser').first()
+        ctx, _ = AIBudgetService._build_real_context(user, '2026-04', 50000, 15000, 10000, 20)
+        assert ctx['recorded_month_expenses'] == 300.3
+        assert ctx['recorded_category_spend']['Groceries'] == 300.3
+        assert ctx['spendable_monthly_budget'] == 40000.0

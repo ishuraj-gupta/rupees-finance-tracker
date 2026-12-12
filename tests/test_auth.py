@@ -239,6 +239,11 @@ def test_captcha_bot_protection_and_google_oauth_flow(tmp_path, monkeypatch):
     assert replay.status_code == 400
     assert replay.get_json()['code'] == 'CAPTCHA_FAILED'
 
+    # Forgot-password endpoint must also enforce CAPTCHA when CAPTCHA_ENABLED=True
+    fp_no_cap = c.post('/api/auth/forgot-password', json={'email': 'human@example.in'})
+    assert fp_no_cap.status_code == 400
+    assert fp_no_cap.get_json()['code'] == 'CAPTCHA_FAILED'
+
     # Google OAuth fail-closed when unconfigured
     unconf = c.get('/api/auth/google/login', headers={'Accept': 'application/json'})
     assert unconf.status_code == 503

@@ -14,10 +14,7 @@ currency_service = CurrencyService()
 @csrf_protect
 def api_convert_currency():
     data = request.get_json(silent=True) or {}
-    try:
-        amount = float(data.get('amount', 0))
-    except (TypeError, ValueError):
-        return jsonify({'success': False, 'error': 'Invalid amount'}), 400
+    amount = data.get('amount', 0)
     from_currency = data.get('from_currency', 'INR')
     to_currency = data.get('to_currency', 'INR')
 

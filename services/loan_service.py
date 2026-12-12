@@ -1,4 +1,7 @@
-"""Loan service for EMI calculations"""
+"""Loan service for EMI calculations using Decimal precision."""
+from decimal import Decimal
+
+from core.finance_tracker import round_decimal, round_money, to_decimal
 from core.loan_calculator import IndianLoanEMICalculator
 
 
@@ -11,15 +14,18 @@ class LoanService:
     def calculate_emi(self, principal: float, annual_rate: float, tenure_years: int) -> dict:
         """Calculate loan EMI"""
         try:
-            if principal <= 0 or annual_rate < 0 or tenure_years <= 0:
+            p = to_decimal(principal)
+            r = to_decimal(annual_rate)
+            t = int(tenure_years)
+            if p <= 0 or r < 0 or t <= 0:
                 return {'success': False, 'error': 'Invalid input values'}
 
-            details = self.calculator.get_loan_breakup(principal, annual_rate, tenure_years)
+            details = self.calculator.get_loan_breakup(p, r, t)
 
             return {
                 'success': True,
                 'emi': details['emi'],
-                'details': details
+                'details': details,
             }
         except Exception as e:
             return {'success': False, 'error': str(e)}
@@ -29,38 +35,51 @@ class LoanService:
         if not loans:
             return {'success': False, 'error': 'No loan data provided'}
 
-        comparisons = self.calculator.compare_loans(loans)
+        try:
+            comparisons = self.calculator.compare_loans(loans)
+        except Exception as e:
+            return {'success': False, 'error': str(e)}
 
         return {
             'success': True,
             'comparisons': comparisons,
-            'best_option': comparisons[0] if comparisons else None
+            'best_option': comparisons[0] if comparisons else None,
         }
 
     def check_affordability(self, monthly_income: float, existing_emis: float,
                             loan_amount: float, tenure_years: int, interest_rate: float) -> dict:
-        """Check loan affordability based on income"""
-        if monthly_income <= 0 or existing_emis < 0 or loan_amount <= 0 or tenure_years <= 0 or interest_rate < 0:
+        """Check loan affordability based on income using Decimal precision."""
+        try:
+            inc = to_decimal(monthly_income)
+            ex_emi = to_decimal(existing_emis)
+            amt = to_decimal(loan_amount)
+            rate = to_decimal(interest_rate)
+            t = int(tenure_years)
+        except (ValueError, TypeError):
             return {'success': False, 'error': 'Invalid input values for affordability check'}
 
-        proposed_emi = self.calculator.calculate_emi(loan_amount, interest_rate, tenure_years)
+        if inc <= 0 or ex_emi < 0 or amt <= 0 or t <= 0 or rate < 0:
+            return {'success': False, 'error': 'Invalid input values for affordability check'}
 
-        # Indian banking norms: EMI should not exceed 40-50% of monthly income
-        total_emi = existing_emis + proposed_emi
-        emi_ratio = (total_emi / monthly_income) * 100 if monthly_income > 0 else 0
+        proposed_emi = to_decimal(self.calculator.calculate_emi(amt, rate, t))
+
+        # Indian banking norms: total EMI should not exceed 40-50% of monthly income
+        total_emi = ex_emi + proposed_emi
+        emi_ratio = (total_emi / inc) * Decimal('100') if inc > 0 else Decimal('0')
+        emi_ratio_val = float(round_decimal(emi_ratio, 2))
 
         affordability = {
-            'monthly_income': monthly_income,
-            'existing_emis': existing_emis,
-            'proposed_emi': round(proposed_emi, 2),
-            'total_emi': round(total_emi, 2),
-            'emi_ratio': round(emi_ratio, 2),
-            'is_affordable': emi_ratio <= 50,
-            'recommended_max_emi': round(monthly_income * 0.4, 2),
-            'risk_level': 'Low' if emi_ratio <= 40 else 'Medium' if emi_ratio <= 50 else 'High'
+            'monthly_income': round_money(inc, 2),
+            'existing_emis': round_money(ex_emi, 2),
+            'proposed_emi': round_money(proposed_emi, 2),
+            'total_emi': round_money(total_emi, 2),
+            'emi_ratio': emi_ratio_val,
+            'is_affordable': emi_ratio <= Decimal('50'),
+            'recommended_max_emi': round_money(inc * Decimal('0.40'), 2),
+            'risk_level': 'Low' if emi_ratio <= Decimal('40') else 'Medium' if emi_ratio <= Decimal('50') else 'High',
         }
 
         return {
             'success': True,
-            'affordability': affordability
+            'affordability': affordability,
         }

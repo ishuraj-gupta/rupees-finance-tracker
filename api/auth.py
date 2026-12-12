@@ -485,9 +485,7 @@ def api_get_user():
 @rate_limit(10, 60, 'forgot_pw')
 def api_forgot_password():
     data = request.get_json(silent=True) or {}
-    if current_app.config.get('CAPTCHA_ENABLED', True) and (
-        'captcha_token' in data or 'captcha_answer' in data or 'turnstile_response' in data or request.path.endswith('/recovery/request')
-    ):
+    if current_app.config.get('CAPTCHA_ENABLED', True):
         ok_cap, cap_err = verify_captcha_challenge(data)
         if not ok_cap:
             return jsonify({'success': False, 'error': cap_err, 'code': 'CAPTCHA_FAILED'}), 400
