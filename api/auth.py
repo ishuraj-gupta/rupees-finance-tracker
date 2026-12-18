@@ -269,9 +269,13 @@ def api_google_login():
     challenge_digest = hashlib.sha256(code_verifier.encode('ascii')).digest()
     code_challenge = base64.urlsafe_b64encode(challenge_digest).rstrip(b'=').decode('ascii')
 
+    intent = (request.args.get('intent') or 'login').strip().lower()
+    if intent not in ('login', 'register'):
+        intent = 'login'
+
     cache_set(
         f'g_oauth:{state}',
-        json.dumps({'nonce': nonce, 'code_verifier': code_verifier, 'redirect_uri': redirect_uri}),
+        json.dumps({'nonce': nonce, 'code_verifier': code_verifier, 'redirect_uri': redirect_uri, 'intent': intent}),
         ttl_seconds=600,
     )
 
@@ -352,6 +356,7 @@ def api_google_callback():
             google_sub=str(profile['sub']),
             email=str(profile['email']),
             full_name=str(profile.get('name', '')),
+            intent=str(oauth_ctx.get('intent', 'login')),
         )
         if not result.get('success'):
             return redirect('/login?auth_error=google_login_failed')
@@ -519,6 +524,47 @@ def api_update_profile():
     return jsonify(result), (200 if result.get('success') else 400)
 
 
+@auth_bp.route('/auth/google/set-password', methods=['POST'])
+@require_auth
+@rate_limit(10, 60, 'google_set_pw')
+@csrf_protect
+def api_google_set_password():
+    user = get_authenticated_user()
+    data = request.get_json(silent=True) or {}
+    payload, status = auth_service.set_initial_google_password(
+        user,
+        new_password=data.get('new_password', ''),
+        repeat_password=data.get('repeat_password', ''),
+    )
+    return jsonify(payload), status
+
+
+@auth_bp.route('/profile/email/request', methods=['POST'])
+@require_recent_auth(15)
+@rate_limit(10, 60, 'email_change')
+@csrf_protect
+def api_request_email_change():
+    user = get_authenticated_user()
+    data = request.get_json(silent=True) or {}
+    payload, status = auth_service.request_email_change(user, data.get('new_email', ''))
+    return jsonify(payload), status
+
+
+@auth_bp.route('/profile/email/verify', methods=['POST'])
+@require_recent_auth(15)
+@rate_limit(15, 60, 'email_change_verify')
+@csrf_protect
+def api_verify_email_change():
+    user = get_authenticated_user()
+    data = request.get_json(silent=True) or {}
+    payload, status = auth_service.verify_email_change(
+        user,
+        new_email=data.get('new_email', ''),
+        otp_code=data.get('otp_code', ''),
+    )
+    return jsonify(payload), status
+
+
 @auth_bp.route('/profile/password', methods=['POST'])
 @require_recent_auth(15)
 @csrf_protect
@@ -530,7 +576,7 @@ def api_change_password():
         data.get('current_password', ''),
         data.get('new_password', ''),
     )
-    return jsonify(result), (200 if result.get('success') else 400)
+    return _attach_tokens_and_respond(result, (200 if result.get('success') else 400))
 
 
 @auth_bp.route('/onboarding', methods=['POST'])

@@ -54,6 +54,20 @@ def _validate_production_guards(app):
         app.logger.warning(
             'SECURITY NOTICE: FIELD_ENCRYPTION_KEY is not set; field encryption derives from SECRET_KEY.'
         )
+    redis_url = (app.config.get('REDIS_URL') or '').strip()
+    require_redis = os.getenv('REQUIRE_REDIS', '').strip().lower() == 'true'
+    try:
+        workers = int(os.getenv('WEB_CONCURRENCY', '1') or '1')
+    except ValueError:
+        workers = 1
+    if not redis_url:
+        if require_redis or workers > 1:
+            raise RuntimeError(
+                'SECURITY GUARD: REDIS_URL is required in multi-worker production deployments (or when REQUIRE_REDIS=true).'
+            )
+        app.logger.warning(
+            'SECURITY NOTICE: REDIS_URL is not set; distributed security state uses process-local memory (single-worker only).'
+        )
 
 
 def create_app(test_config=None):
@@ -97,7 +111,7 @@ def create_app(test_config=None):
     def apply_security_and_robots_headers(response):
         path = request.path or ''
         protected_paths = (
-            '/login', '/register', '/forgot-password', '/pricing', '/select-plan',
+            '/login', '/register', '/forgot-password', '/set-password', '/pricing', '/select-plan',
             '/dashboard', '/transactions', '/analytics', '/budgets',
             '/ai-budget-planner', '/ai-planner', '/reports', '/calculators',
             '/loan-calculators', '/currency-converter', '/currency',

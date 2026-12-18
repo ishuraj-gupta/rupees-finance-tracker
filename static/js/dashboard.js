@@ -848,6 +848,56 @@ function renderFullTransactions() {
     refreshIcons();
 }
 
+let _exportExcelInFlight = false;
+
+async function exportExcel(btn) {
+    if (_exportExcelInFlight) return;
+    _exportExcelInFlight = true;
+    const origHtml = btn ? btn.innerHTML : '';
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Exporting...';
+    }
+    try {
+        const res = await fetch('/api/export/excel', {
+            method: 'GET',
+            credentials: 'same-origin',
+        });
+        if (!res.ok) {
+            let msg = 'Error exporting Excel workbook.';
+            try {
+                const errData = await res.json();
+                if (errData && errData.error) msg = errData.error;
+            } catch {}
+            showNotification(msg, 'error');
+            return;
+        }
+        const blob = await res.blob();
+        const disposition = res.headers.get('Content-Disposition') || '';
+        const match = disposition.match(/filename="?([^";\n]+)"?/i);
+        const filename = match ? match[1] : `Rupees_Finance_Transactions_${getLocalTodayISO()}.xlsx`;
+
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+        showNotification('Excel workbook downloaded.');
+    } catch {
+        showNotification('Network error exporting Excel file. Please retry.', 'error');
+    } finally {
+        _exportExcelInFlight = false;
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = origHtml;
+            refreshIcons();
+        }
+    }
+}
+
 async function exportData() {
     const { ok, data } = await apiFetch('/api/export');
     if (!ok) {

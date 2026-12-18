@@ -53,6 +53,7 @@ class User(db.Model):
     password_hash = db.Column(db.String(255), nullable=False)
     auth_provider = db.Column(db.String(32), nullable=False, default='password')
     google_sub = db.Column(db.String(128), unique=True, nullable=True, index=True)
+    needs_password_setup = db.Column(db.Boolean, nullable=False, default=False)
     email_verified = db.Column(db.Boolean, nullable=False, default=False)
     is_active = db.Column(db.Boolean, nullable=False, default=True)
     session_version = db.Column(db.Integer, nullable=False, default=1)

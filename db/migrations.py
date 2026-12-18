@@ -309,6 +309,15 @@ def _migration_007_zero_trust_security_upgrade(app):
     db.session.commit()
 
 
+def _migration_008_add_needs_password_setup(app):
+    """Safely add needs_password_setup column on users table (existing users default to FALSE)."""
+    inspector = inspect(db.engine)
+    cols = {c['name'] for c in inspector.get_columns('users')}
+    if 'needs_password_setup' not in cols:
+        db.session.execute(text('ALTER TABLE users ADD COLUMN needs_password_setup BOOLEAN NOT NULL DEFAULT FALSE'))
+        db.session.commit()
+
+
 MIGRATIONS = [
     ('001_seed_roles_and_plans', 'Seed roles, Free/Pro/Premium plans, and feature entitlements', _migration_001_seed_roles_and_plans),
     ('002_import_legacy_json', 'Non-destructive import of legacy users.json and user_data JSON files', _migration_002_import_legacy_json),
@@ -317,6 +326,7 @@ MIGRATIONS = [
     ('005_add_user_oauth_fields', 'Add auth_provider and google_sub columns to users table', _migration_005_add_user_oauth_fields),
     ('006_add_email_otp_support', 'Add email_verified flag and email_otp_challenges schema support', _migration_006_add_email_otp_support),
     ('007_zero_trust_security_upgrade', 'Add zero-trust Argon2id/MFA/session_version/lockout/OTP-salt columns', _migration_007_zero_trust_security_upgrade),
+    ('008_add_needs_password_setup', 'Add needs_password_setup flag for new Google registrations', _migration_008_add_needs_password_setup),
 ]
 
 

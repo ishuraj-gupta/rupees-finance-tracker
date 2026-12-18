@@ -129,6 +129,19 @@ def forgot_password_page():
     return render_template('login.html', **_login_template_context(is_home=False, auth_tab='forgot'))
 
 
+@main_bp.route('/set-password')
+def set_password_page():
+    """Post-Google-registration initial password setup page (eligible new Google users only)."""
+    user = auth_service.get_current_user_model()
+    if not user:
+        return redirect(url_for('main.login_page'))
+    if (user.auth_provider or 'password') != 'google' or not bool(user.needs_password_setup):
+        if not user.plan_selection_completed and not EntitlementService.is_admin_user(user):
+            return redirect(url_for('main.pricing_page'))
+        return redirect(url_for('main.dashboard'))
+    return render_template('set_password.html', user=user)
+
+
 @main_bp.route('/pricing')
 @main_bp.route('/select-plan')
 def pricing_page():

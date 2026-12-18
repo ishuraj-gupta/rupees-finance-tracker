@@ -60,6 +60,22 @@ USERNAME_PATTERN = re.compile(r'^[A-Za-z0-9_.-]{2,32}$')
 EMAIL_PATTERN = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
 
 
+def validate_google_setup_password(password: str) -> tuple[bool, str]:
+    """Enforce strictly the five criteria for new Google registration password setup (no trimming)."""
+    pw = password if isinstance(password, str) else ''
+    if len(pw) < 12:
+        return False, 'Password must be at least 12 characters.'
+    if not re.search(r'[A-Z]', pw):
+        return False, 'Password must contain at least one uppercase letter (A-Z).'
+    if not re.search(r'[a-z]', pw):
+        return False, 'Password must contain at least one lowercase letter (a-z).'
+    if not re.search(r'\d', pw):
+        return False, 'Password must contain at least one number (0-9).'
+    if not re.search(r'[^A-Za-z0-9\s]', pw):
+        return False, 'Password must contain at least one special character (e.g. @, #, $, %, !, or &).'
+    return True, ''
+
+
 def _client_ip() -> str:
     if not has_app_context() or not request:
         return ''
@@ -359,10 +375,11 @@ class AuthService:
             '_tokens': tokens,
         }
 
-    def login_or_register_google_user(self, google_sub: str, email: str, full_name: str = '') -> dict:
+    def login_or_register_google_user(self, google_sub: str, email: str, full_name: str = '', intent: str = 'login') -> dict:
         """Authenticate or register a verified Google OIDC user into the standard session & subscription flow."""
         email = (email or '').strip().lower()
         google_sub = (google_sub or '').strip()
+        intent = 'register' if (intent or '').strip().lower() == 'register' else 'login'
         if not email or not google_sub:
             return {'success': False, 'error': 'Google account email and identity are required.'}
 
@@ -370,8 +387,10 @@ class AuthService:
         admin_emails = get_configured_admin_emails()
         is_admin = email in admin_emails
         now = datetime.now(timezone.utc)
+        is_new_google_registration = False
 
         if not user:
+            is_new_google_registration = True
             base = re.sub(r'[^A-Za-z0-9_.-]', '', (full_name or email.split('@')[0]).replace(' ', '_'))[:22]
             if len(base) < 2:
                 base = 'user'
@@ -388,6 +407,7 @@ class AuthService:
                 password_hash=hash_password(secrets.token_urlsafe(32)),
                 auth_provider='google',
                 google_sub=google_sub,
+                needs_password_setup=(intent == 'register'),
                 email_verified=True,
                 is_active=True,
                 session_version=1,
@@ -400,7 +420,8 @@ class AuthService:
             db.session.add(user)
             db.session.commit()
             log_audit('GOOGLE_OAUTH_REGISTERED', user_id=user.id, actor_email=user.email,
-                      resource_type='user', resource_id=user.public_id)
+                      resource_type='user', resource_id=user.public_id,
+                      details={'intent': intent, 'needs_password_setup': bool(user.needs_password_setup)})
         else:
             if not user.google_sub:
                 user.google_sub = google_sub
@@ -419,15 +440,73 @@ class AuthService:
 
         tokens = self._create_session_tokens(user, remember_me=True, mfa_verified=(not bool(user.mfa_enabled)))
         ent = EntitlementService.resolve_user_entitlements(user)
-        redirect_url = '/dashboard' if ent['plan_selection_completed'] else '/pricing'
+        if is_new_google_registration and bool(user.needs_password_setup):
+            redirect_url = '/set-password'
+        else:
+            redirect_url = '/dashboard' if ent['plan_selection_completed'] else '/pricing'
         return {
             'success': True,
             'username': user.username,
             'mfa_required': bool(user.mfa_enabled),
+            'needs_password_setup': bool(user.needs_password_setup),
             'redirect_url': redirect_url,
             'entitlements': ent,
             '_tokens': tokens,
         }
+
+    def set_initial_google_password(self, user: User, new_password: str, repeat_password: str) -> tuple[dict, int]:
+        """Atomically assign the initial password for a newly registered Google account (single-use)."""
+        if not user:
+            return {'success': False, 'error': 'Authentication required.'}, 401
+        if (user.auth_provider or 'password') != 'google' or not bool(user.needs_password_setup):
+            return {
+                'success': False,
+                'code': 'PASSWORD_SETUP_NOT_ALLOWED',
+                'error': 'Initial password setup is not available for this account.',
+            }, 409
+
+        if not isinstance(new_password, str) or not isinstance(repeat_password, str):
+            return {'success': False, 'error': 'Both password fields are required.'}, 400
+        if new_password != repeat_password:
+            return {'success': False, 'code': 'PASSWORD_MISMATCH', 'error': 'Passwords do not match.'}, 400
+
+        ok_pw, pw_err = validate_google_setup_password(new_password)
+        if not ok_pw:
+            return {'success': False, 'code': 'PASSWORD_POLICY_FAILED', 'error': pw_err}, 400
+
+        new_hash = hash_password(new_password)
+        # Atomic single-use update prevents duplicate or concurrent overwrites
+        updated = User.query.filter_by(
+            id=user.id,
+            auth_provider='google',
+            needs_password_setup=True,
+        ).update(
+            {
+                'password_hash': new_hash,
+                'needs_password_setup': False,
+                'failed_login_attempts': 0,
+                'locked_until': None,
+            },
+            synchronize_session=False,
+        )
+        if updated != 1:
+            db.session.rollback()
+            return {
+                'success': False,
+                'code': 'PASSWORD_ALREADY_SET',
+                'error': 'A password has already been set for this account.',
+            }, 409
+        db.session.commit()
+        db.session.refresh(user)
+
+        log_audit('GOOGLE_INITIAL_PASSWORD_SET', user_id=user.id, actor_email=user.email, resource_type='auth')
+        ent = EntitlementService.resolve_user_entitlements(user)
+        redirect_url = '/dashboard' if ent['plan_selection_completed'] else '/pricing'
+        return {
+            'success': True,
+            'message': 'Password set successfully.',
+            'redirect_url': redirect_url,
+        }, 200
 
     def refresh_session(self, raw_refresh_token: str) -> tuple[dict, int]:
         """Rotate refresh token cleanly; detect & revoke session on refresh replay."""
@@ -693,6 +772,7 @@ class AuthService:
             'username': user.username,
             'email': user.email,
             'auth_provider': user.auth_provider or 'local',
+            'needs_password_setup': bool(user.needs_password_setup),
             'email_verified': bool(user.email_verified),
             'mfa_enabled': bool(user.mfa_enabled),
             'role': ent['role'],
@@ -798,10 +878,12 @@ class AuthService:
             new_email = str(data['email']).strip().lower()
             if not EMAIL_PATTERN.match(new_email):
                 return {'success': False, 'error': 'Invalid email format'}
-            existing = User.query.filter(User.email == new_email, User.id != user.id).first()
-            if existing:
-                return {'success': False, 'error': 'Email already in use'}
-            user.email = new_email
+            if new_email != (user.email or '').strip().lower():
+                return {
+                    'success': False,
+                    'code': 'EMAIL_VERIFICATION_REQUIRED',
+                    'error': 'To change your email address, request and verify an OTP sent to the new address.',
+                }
 
         if 'default_monthly_income' in data and data['default_monthly_income'] not in (None, ''):
             try:
@@ -820,6 +902,45 @@ class AuthService:
         db.session.commit()
         return {'success': True, 'user': self.get_current_user()}
 
+    def request_email_change(self, user: User, new_email: str) -> tuple[dict, int]:
+        """Initiate OTP-verified email change without altering the existing email until verified."""
+        target_email = (new_email or '').strip().lower()
+        if not EMAIL_PATTERN.match(target_email):
+            return {'success': False, 'error': 'Enter a valid new email address.'}, 400
+        if target_email == (user.email or '').strip().lower():
+            return {'success': False, 'error': 'New email must differ from your current email.'}, 400
+        existing = User.query.filter(User.email == target_email, User.id != user.id).first()
+        if existing:
+            return {'success': False, 'error': 'Unable to use this email address.'}, 400
+
+        payload, status = self.send_email_otp(target_email, purpose='email_change', allow_inactive_user=False)
+        if status < 400:
+            log_audit('EMAIL_CHANGE_REQUESTED', user_id=user.id, actor_email=user.email,
+                      resource_type='user', resource_id=user.public_id)
+        return payload, status
+
+    def verify_email_change(self, user: User, new_email: str, otp_code: str) -> tuple[dict, int]:
+        """Verify single-use OTP sent to new address and atomically update user.email."""
+        target_email = (new_email or '').strip().lower()
+        if not EMAIL_PATTERN.match(target_email):
+            return {'success': False, 'error': 'Enter a valid new email address.'}, 400
+        if target_email == (user.email or '').strip().lower():
+            return {'success': False, 'error': 'New email must differ from your current email.'}, 400
+        existing = User.query.filter(User.email == target_email, User.id != user.id).first()
+        if existing:
+            return {'success': False, 'error': 'Email address is already associated with another account.'}, 409
+
+        ok, err, _ = self.verify_email_otp(target_email, otp_code, purpose='email_change')
+        if not ok:
+            return {'success': False, 'code': 'OTP_INVALID', 'error': err or 'Invalid verification code.'}, 400
+
+        user.email = target_email
+        user.email_verified = True
+        db.session.commit()
+        log_audit('EMAIL_CHANGED', user_id=user.id, actor_email=target_email,
+                  resource_type='user', resource_id=user.public_id)
+        return {'success': True, 'message': 'Email address updated and verified.', 'user': self.get_current_user()}, 200
+
     def change_password(self, user: User, current_password: str, new_password: str) -> dict:
         if not verify_password(user.password_hash, current_password or ''):
             return {'success': False, 'error': 'Current password is incorrect'}
@@ -827,9 +948,14 @@ class AuthService:
         if not ok_pw:
             return {'success': False, 'error': pw_err}
         user.password_hash = hash_password(new_password)
-        db.session.commit()
+        self._revoke_all_user_sessions(user)
+        tokens = self._create_session_tokens(user, remember_me=False, mfa_verified=(not bool(user.mfa_enabled)))
         log_audit('PASSWORD_CHANGED', user_id=user.id, actor_email=user.email, resource_type='auth')
-        return {'success': True, 'message': 'Password updated successfully'}
+        return {
+            'success': True,
+            'message': 'Password updated successfully. All other sessions have been signed out.',
+            '_tokens': tokens,
+        }
 
     def delete_account(self, user: User, password: str) -> dict:
         """Permanently delete a user account and associated financial records (Google Play & DPDP compliant)."""
@@ -903,7 +1029,7 @@ class AuthService:
 
     def send_email_otp(self, identifier: str, purpose: str = 'login', allow_inactive_user: bool = False) -> tuple[dict, int]:
         purpose = (purpose or 'login').strip().lower()
-        if purpose not in ('register', 'login', 'recovery'):
+        if purpose not in ('register', 'login', 'recovery', 'email_change'):
             return {'success': False, 'error': 'Invalid OTP verification purpose.'}, 400
 
         if not is_email_delivery_configured():
@@ -922,6 +1048,10 @@ class AuthService:
             existing = User.query.filter_by(email=email).first()
             if existing and (existing.is_active or not allow_inactive_user):
                 return {'success': False, 'error': 'An account with this email already exists. Try signing in instead.'}, 400
+        elif purpose == 'email_change':
+            email = identifier.lower()
+            if not EMAIL_PATTERN.match(email):
+                return {'success': False, 'error': 'Enter a valid new email address.'}, 400
         else:
             email, user = self._resolve_login_email(identifier)
             if not email:
@@ -985,7 +1115,7 @@ class AuthService:
         if not otp_code or not otp_code.isdigit() or len(otp_code) != 6:
             return False, 'Enter the 6-digit verification code sent to your email.', None
 
-        if purpose == 'register':
+        if purpose in ('register', 'email_change'):
             email = (identifier or '').strip().lower()
             user = User.query.filter_by(email=email).first()
             if not EMAIL_PATTERN.match(email):

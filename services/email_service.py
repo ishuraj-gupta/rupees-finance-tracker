@@ -132,7 +132,13 @@ def _send_email(recipient_email: str, subject: str, text_body: str, html_body: s
 
 def send_otp_email(recipient_email: str, code: str, purpose: str) -> tuple[bool, str]:
     """Deliver a 6-digit OTP email via configured provider. Returns (sent, error_message)."""
-    action_label = 'create your account' if purpose == 'register' else 'sign in to your workspace'
+    purpose_labels = {
+        'register': 'create your account',
+        'login': 'sign in to your workspace',
+        'recovery': 'reset your password',
+        'email_change': 'confirm your new email address',
+    }
+    action_label = purpose_labels.get((purpose or '').lower(), 'verify your identity')
     subject = f"{code} is your Rupees Finance verification code"
     text_body = (
         f"Rupees Finance Security Verification\n\n"
