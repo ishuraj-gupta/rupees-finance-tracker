@@ -28,8 +28,19 @@ ARGON2_HASHER = PasswordHasher(
     hash_len=32,
     salt_len=16,
 )
-DUMMY_ARGON2_HASH = ARGON2_HASHER.hash('Dummy!Timing#Safe_Pass99')
+DUMMY_ARGON2_HASH = None
+_DUMMY_HASH_LOCK = threading.Lock()
 CAPTCHA_CHARSET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'  # Excludes 0, O, 1, I, L
+
+
+def _get_dummy_argon2_hash() -> str:
+    """Lazily compute the timing-safe dummy Argon2id hash to avoid blocking module import."""
+    global DUMMY_ARGON2_HASH
+    if DUMMY_ARGON2_HASH is None:
+        with _DUMMY_HASH_LOCK:
+            if DUMMY_ARGON2_HASH is None:
+                DUMMY_ARGON2_HASH = ARGON2_HASHER.hash('Dummy!Timing#Safe_Pass99')
+    return DUMMY_ARGON2_HASH
 
 
 class CacheUnavailableError(RuntimeError):
@@ -61,7 +72,7 @@ def verify_password(stored_password: str, provided_password: str) -> bool:
 def dummy_password_verify(provided_password: str) -> None:
     """Run constant-cost Argon2id verification on unknown users to thwart timing enumeration."""
     try:
-        ARGON2_HASHER.verify(DUMMY_ARGON2_HASH, provided_password or 'invalid')
+        ARGON2_HASHER.verify(_get_dummy_argon2_hash(), provided_password or 'invalid')
     except Exception:
         pass
 
@@ -377,7 +388,8 @@ def rate_limit(limit: int, window_seconds: int = 60, scope: str = 'default'):
         def wrapper(*args, **kwargs):
             if has_app_context() and not current_app.config.get('RATE_LIMIT_ENABLED', True):
                 return fn(*args, **kwargs)
-            ip = request.headers.get('X-Forwarded-For', request.remote_addr or 'unknown').split(',')[0].strip()
+            # Trust ProxyFix-normalized remote_addr rather than spoofable leftmost X-Forwarded-For
+            ip = (request.remote_addr or 'unknown').strip()[:64]
             user_part = session.get('user_id') or ip
             key = f"{scope}:{user_part}"
             try:

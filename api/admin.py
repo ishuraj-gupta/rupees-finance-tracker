@@ -108,6 +108,7 @@ def api_admin_users():
 
 @admin_bp.route('/admin/users/<public_id>/subscription', methods=['POST'])
 @require_admin
+@require_recent_auth(15)
 @csrf_protect
 def api_admin_set_subscription(public_id):
     admin_user = get_authenticated_user()
@@ -159,7 +160,11 @@ def api_admin_reset_mfa(public_id):
 @admin_bp.route('/admin/audit-logs', methods=['GET'])
 @require_admin
 def api_admin_audit_logs():
-    logs = AuditLog.query.order_by(AuditLog.created_at.desc()).limit(100).all()
+    try:
+        limit = max(1, min(200, int(request.args.get('limit', 100))))
+    except (TypeError, ValueError):
+        limit = 100
+    logs = AuditLog.query.order_by(AuditLog.created_at.desc()).limit(limit).all()
     return jsonify({
         'success': True,
         'logs': [

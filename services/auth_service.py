@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from flask import current_app, g, has_app_context, request, session
 import pyotp
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 
 from core.audit import log_audit
 from core.security import (
@@ -58,6 +59,12 @@ from services.entitlement_service import (
 
 USERNAME_PATTERN = re.compile(r'^[A-Za-z0-9_.-]{2,32}$')
 EMAIL_PATTERN = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+DUPLICATE_EMAIL_MSG = 'This email address is already registered. Please sign in to your existing account.'
+
+
+def normalize_email(email: str) -> str:
+    """Trim whitespace and lowercase without altering provider-specific local-part characters."""
+    return (email or '').strip().lower()
 
 
 def validate_google_setup_password(password: str) -> tuple[bool, str]:
@@ -79,7 +86,7 @@ def validate_google_setup_password(password: str) -> tuple[bool, str]:
 def _client_ip() -> str:
     if not has_app_context() or not request:
         return ''
-    return (request.headers.get('X-Forwarded-For', request.remote_addr or '')).split(',')[0].strip()[:64]
+    return (request.remote_addr or '').strip()[:64]
 
 
 def _device_info() -> str:
@@ -157,8 +164,8 @@ class AuthService:
 
         if User.query.filter(func.lower(User.username) == username.lower()).first():
             return {'success': False, 'error': 'Username already exists'}
-        if User.query.filter_by(email=email).first():
-            return {'success': False, 'error': 'Email already registered'}
+        if User.query.filter(func.lower(User.email) == email).first():
+            return {'success': False, 'code': 'EMAIL_EXISTS', 'error': DUPLICATE_EMAIL_MSG}
 
         admin_emails = get_configured_admin_emails()
         is_admin = email in admin_emails
@@ -180,7 +187,13 @@ class AuthService:
             last_reauth_at=datetime.now(timezone.utc),
         )
         db.session.add(user)
-        db.session.commit()
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            if User.query.filter(func.lower(User.email) == email).first():
+                return {'success': False, 'code': 'EMAIL_EXISTS', 'error': DUPLICATE_EMAIL_MSG}
+            return {'success': False, 'error': 'Username already exists'}
 
         log_audit('USER_REGISTERED', user_id=user.id, actor_email=user.email,
                   resource_type='user', resource_id=user.public_id,
@@ -211,12 +224,12 @@ class AuthService:
         if not ok_pw:
             return {'success': False, 'error': pw_err}, 400
 
-        existing_uname = User.query.filter(func.lower(User.username) == username.lower()).first()
-        if existing_uname and existing_uname.is_active:
-            return {'success': False, 'error': 'Username already exists'}, 400
-        existing_email = User.query.filter_by(email=email).first()
+        existing_email = User.query.filter(func.lower(User.email) == email).first()
         if existing_email and existing_email.is_active:
-            return {'success': False, 'error': 'Email already registered'}, 400
+            return {'success': False, 'code': 'EMAIL_EXISTS', 'error': DUPLICATE_EMAIL_MSG}, 409
+        existing_uname = User.query.filter(func.lower(User.username) == username.lower()).first()
+        if existing_uname and (existing_uname.is_active or (existing_email is None or existing_uname.id != existing_email.id)):
+            return {'success': False, 'error': 'Username already exists'}, 409
 
         if not is_email_delivery_configured():
             return {
@@ -230,8 +243,10 @@ class AuthService:
         role_name = 'admin' if is_admin else 'user'
         role = Role.query.filter_by(name=role_name).first() or Role.query.filter_by(name='user').first()
 
-        user = existing_email or existing_uname
+        created_new = False
+        user = existing_email
         if not user:
+            created_new = True
             user = User(
                 public_id=secrets.token_hex(8),
                 username=username,
@@ -250,12 +265,17 @@ class AuthService:
             user.email = email
             user.password_hash = hash_password(password)
             user.is_active = False
-        db.session.commit()
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            return {'success': False, 'code': 'EMAIL_EXISTS', 'error': DUPLICATE_EMAIL_MSG}, 409
 
         payload, status = self.send_email_otp(email, purpose='register', allow_inactive_user=True)
         if status >= 400:
-            db.session.delete(user)
-            db.session.commit()
+            if created_new:
+                db.session.delete(user)
+                db.session.commit()
             return payload, status
 
         return {
@@ -271,7 +291,7 @@ class AuthService:
         if not ok:
             return {'success': False, 'code': 'OTP_INVALID', 'error': err}, 400
 
-        user = User.query.filter_by(email=email).first()
+        user = User.query.filter(func.lower(User.email) == email).first()
         if not user:
             return {'success': False, 'error': 'Pending registration not found.'}, 404
 
@@ -304,7 +324,7 @@ class AuthService:
             return {'success': False, 'error': 'Username and password are required'}
 
         user = User.query.filter(
-            (func.lower(User.username) == identifier.lower()) | (User.email == identifier.lower())
+            (func.lower(User.username) == identifier.lower()) | (func.lower(User.email) == identifier.lower())
         ).first()
 
         now = datetime.now(timezone.utc)
@@ -383,7 +403,7 @@ class AuthService:
         if not email or not google_sub:
             return {'success': False, 'error': 'Google account email and identity are required.'}
 
-        user = User.query.filter((User.google_sub == google_sub) | (User.email == email)).first()
+        user = User.query.filter((User.google_sub == google_sub) | (func.lower(User.email) == email)).first()
         admin_emails = get_configured_admin_emails()
         is_admin = email in admin_emails
         now = datetime.now(timezone.utc)
@@ -418,11 +438,32 @@ class AuthService:
                 last_reauth_at=now,
             )
             db.session.add(user)
-            db.session.commit()
-            log_audit('GOOGLE_OAUTH_REGISTERED', user_id=user.id, actor_email=user.email,
-                      resource_type='user', resource_id=user.public_id,
-                      details={'intent': intent, 'needs_password_setup': bool(user.needs_password_setup)})
+            try:
+                db.session.commit()
+            except IntegrityError:
+                db.session.rollback()
+                user = User.query.filter((User.google_sub == google_sub) | (func.lower(User.email) == email)).first()
+                if not user:
+                    return {'success': False, 'code': 'EMAIL_EXISTS', 'error': DUPLICATE_EMAIL_MSG}
+                if user.google_sub and user.google_sub != google_sub:
+                    log_audit('GOOGLE_ACCOUNT_MISMATCH_BLOCKED', user_id=user.id, actor_email=email, resource_type='auth')
+                    return {'success': False, 'code': 'GOOGLE_ACCOUNT_MISMATCH', 'error': 'This email is already linked to a different Google account.'}
+                is_new_google_registration = False
+            else:
+                log_audit('GOOGLE_OAUTH_REGISTERED', user_id=user.id, actor_email=user.email,
+                          resource_type='user', resource_id=user.public_id,
+                          details={'intent': intent, 'needs_password_setup': bool(user.needs_password_setup)})
         else:
+            if user.google_sub and user.google_sub != google_sub:
+                log_audit('GOOGLE_ACCOUNT_MISMATCH_BLOCKED', user_id=user.id, actor_email=email, resource_type='auth')
+                return {'success': False, 'code': 'GOOGLE_ACCOUNT_MISMATCH', 'error': 'This email is already linked to a different Google account.'}
+            # Defend against pre-registration hijacking: if claiming an unverified/inactive password account,
+            # invalidate the untrusted pre-registered password hash before activating via Google.
+            if (not user.email_verified or not user.is_active) and (user.auth_provider or 'password') != 'google':
+                user.password_hash = hash_password(secrets.token_urlsafe(32))
+                user.auth_provider = 'google'
+                user.session_version = int(user.session_version or 1) + 1
+                log_audit('GOOGLE_CLAIMED_UNVERIFIED_ACCOUNT', user_id=user.id, actor_email=user.email, resource_type='auth')
             if not user.google_sub:
                 user.google_sub = google_sub
             if not user.email_verified:
@@ -794,7 +835,7 @@ class AuthService:
         if not EMAIL_PATTERN.match(email):
             return {'success': False, 'error': 'Please enter a valid email address'}
 
-        user = User.query.filter_by(email=email).first()
+        user = User.query.filter(func.lower(User.email) == email).first()
         generic_msg = 'If an account matches this email, password reset instructions have been dispatched.'
         if not user:
             return {'success': True, 'message': generic_msg}
@@ -909,7 +950,7 @@ class AuthService:
             return {'success': False, 'error': 'Enter a valid new email address.'}, 400
         if target_email == (user.email or '').strip().lower():
             return {'success': False, 'error': 'New email must differ from your current email.'}, 400
-        existing = User.query.filter(User.email == target_email, User.id != user.id).first()
+        existing = User.query.filter(func.lower(User.email) == target_email, User.id != user.id).first()
         if existing:
             return {'success': False, 'error': 'Unable to use this email address.'}, 400
 
@@ -926,7 +967,7 @@ class AuthService:
             return {'success': False, 'error': 'Enter a valid new email address.'}, 400
         if target_email == (user.email or '').strip().lower():
             return {'success': False, 'error': 'New email must differ from your current email.'}, 400
-        existing = User.query.filter(User.email == target_email, User.id != user.id).first()
+        existing = User.query.filter(func.lower(User.email) == target_email, User.id != user.id).first()
         if existing:
             return {'success': False, 'error': 'Email address is already associated with another account.'}, 409
 
@@ -936,7 +977,13 @@ class AuthService:
 
         user.email = target_email
         user.email_verified = True
-        db.session.commit()
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            log_audit('EMAIL_CHANGE_CONFLICT', user_id=user.id, actor_email=user.email,
+                      resource_type='user', resource_id=user.public_id)
+            return {'success': False, 'error': 'Email address is already associated with another account.'}, 409
         log_audit('EMAIL_CHANGED', user_id=user.id, actor_email=target_email,
                   resource_type='user', resource_id=user.public_id)
         return {'success': True, 'message': 'Email address updated and verified.', 'user': self.get_current_user()}, 200
@@ -992,9 +1039,9 @@ class AuthService:
             log_audit('ACCOUNT_DELETED', resource_type='user', resource_id=pub_id)
             session.clear()
             return {'success': True, 'message': 'Your account and associated personal financial data have been permanently deleted.'}
-        except Exception as e:
+        except Exception:
             db.session.rollback()
-            return {'success': False, 'error': f'Unable to delete account: {str(e)}'}
+            return {'success': False, 'error': 'Unable to delete account right now. Please try again.'}
 
     @staticmethod
     def is_email_otp_required() -> bool:
@@ -1019,7 +1066,7 @@ class AuthService:
         if not ident:
             return None, None
         user = User.query.filter(
-            (func.lower(User.username) == ident.lower()) | (User.email == ident.lower())
+            (func.lower(User.username) == ident.lower()) | (func.lower(User.email) == ident.lower())
         ).first()
         if user:
             return user.email.lower(), user
@@ -1045,7 +1092,7 @@ class AuthService:
             email = identifier.lower()
             if not EMAIL_PATTERN.match(email):
                 return {'success': False, 'error': 'Enter a valid email address first.'}, 400
-            existing = User.query.filter_by(email=email).first()
+            existing = User.query.filter(func.lower(User.email) == email).first()
             if existing and (existing.is_active or not allow_inactive_user):
                 return {'success': False, 'error': 'An account with this email already exists. Try signing in instead.'}, 400
         elif purpose == 'email_change':
@@ -1117,7 +1164,7 @@ class AuthService:
 
         if purpose in ('register', 'email_change'):
             email = (identifier or '').strip().lower()
-            user = User.query.filter_by(email=email).first()
+            user = User.query.filter(func.lower(User.email) == email).first()
             if not EMAIL_PATTERN.match(email):
                 return False, 'Valid email address is required.', None
         else:

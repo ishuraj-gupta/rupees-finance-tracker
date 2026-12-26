@@ -301,6 +301,7 @@ async function logout() {
     try {
         await apiFetch('/api/logout', { method: 'POST', allowUnauthorized: true });
     } finally {
+        clearOfflineSnapshotOnLogout();
         window.location.href = '/login';
     }
 }
@@ -390,9 +391,33 @@ function showNotification(message, type = 'success', duration = 3200) {
     notificationTimer = setTimeout(() => notification.classList.remove('show'), duration);
 }
 
-const OFFLINE_CACHE_KEY = 'rf_offline_snapshot_v1';
-const PENDING_TX_KEY = 'rf_pending_transactions_v1';
+const LEGACY_OFFLINE_CACHE_KEY = 'rf_offline_snapshot_v1';
+const LEGACY_PENDING_TX_KEY = 'rf_pending_transactions_v1';
 const BIOMETRIC_PREF_KEY = 'rf_android_biometric_lock';
+
+function getActiveStorageUserId() {
+    return (currentUser && (currentUser.id || currentUser.user_id)) ? String(currentUser.id || currentUser.user_id) : '';
+}
+
+function getOfflineCacheKey() {
+    const uid = getActiveStorageUserId();
+    return uid ? `rf_offline_snapshot_v2_${uid}` : '';
+}
+
+function getPendingTxKey() {
+    const uid = getActiveStorageUserId();
+    return uid ? `rf_pending_transactions_v2_${uid}` : '';
+}
+
+function clearOfflineSnapshotOnLogout() {
+    try {
+        // Remove legacy shared cache and current user's read cache so shared devices never expose financial snapshots.
+        localStorage.removeItem(LEGACY_OFFLINE_CACHE_KEY);
+        const key = getOfflineCacheKey();
+        if (key) localStorage.removeItem(key);
+        sessionStorage.removeItem('rf_biometric_unlocked');
+    } catch {}
+}
 
 function createClientRequestId() {
     if (window.crypto && typeof window.crypto.randomUUID === 'function') {
@@ -402,11 +427,23 @@ function createClientRequestId() {
 }
 
 function getPendingTransactions() {
-    try { return JSON.parse(localStorage.getItem(PENDING_TX_KEY) || '[]'); } catch { return []; }
+    const key = getPendingTxKey();
+    if (!key) return [];
+    try {
+        const items = JSON.parse(localStorage.getItem(key) || '[]');
+        const uid = getActiveStorageUserId();
+        return Array.isArray(items) ? items.filter(it => !it.owner_user_id || it.owner_user_id === uid) : [];
+    } catch { return []; }
 }
 
 function savePendingTransactions(items) {
-    try { localStorage.setItem(PENDING_TX_KEY, JSON.stringify(items || [])); } catch {}
+    const key = getPendingTxKey();
+    if (!key) return;
+    const uid = getActiveStorageUserId();
+    try {
+        const scoped = (items || []).map(it => ({ ...it, owner_user_id: uid }));
+        localStorage.setItem(key, JSON.stringify(scoped));
+    } catch {}
 }
 
 function updateOfflineBanner(isOffline, messageOverride = '') {
@@ -423,7 +460,8 @@ function updateOfflineBanner(isOffline, messageOverride = '') {
     } else if (isOffline) {
         let lastSync = 'previously saved';
         try {
-            const snap = JSON.parse(localStorage.getItem(OFFLINE_CACHE_KEY) || '{}');
+            const cacheKey = getOfflineCacheKey();
+            const snap = cacheKey ? JSON.parse(localStorage.getItem(cacheKey) || '{}') : {};
             if (snap.syncedAt) lastSync = new Date(snap.syncedAt).toLocaleString('en-IN');
         } catch {}
         textEl.textContent = `Offline — Showing cached data (${lastSync})${pendingCount ? ` · ${pendingCount} pending sync` : ''}`;
@@ -435,14 +473,18 @@ function updateOfflineBanner(isOffline, messageOverride = '') {
 
 async function flushPendingTransactions() {
     if (!navigator.onLine) return;
+    const uid = getActiveStorageUserId();
+    if (!uid) return;
     const pending = getPendingTransactions();
     if (!pending.length) return;
     const remaining = [];
     for (const item of pending) {
+        if (item.owner_user_id && item.owner_user_id !== uid) continue;
         try {
+            const { owner_user_id, pending_sync, ...payload } = item;
             const { ok, data } = await apiFetch('/api/transaction', {
                 method: 'POST',
-                body: JSON.stringify(item),
+                body: JSON.stringify(payload),
             });
             if (!(ok && data.success)) remaining.push(item);
         } catch {
@@ -598,12 +640,18 @@ async function loadAllData() {
         ]);
         allTransactions = txRes.data.transactions || [];
         try {
-            localStorage.setItem(OFFLINE_CACHE_KEY, JSON.stringify({
-                syncedAt: new Date().toISOString(),
-                transactions: allTransactions,
-                stats: statsRes.data,
-                monthly: monthlyRes.data,
-            }));
+            // Remove any legacy un-namespaced snapshot so cross-account cache leakage cannot occur.
+            localStorage.removeItem(LEGACY_OFFLINE_CACHE_KEY);
+            const cacheKey = getOfflineCacheKey();
+            if (cacheKey) {
+                localStorage.setItem(cacheKey, JSON.stringify({
+                    owner_user_id: getActiveStorageUserId(),
+                    syncedAt: new Date().toISOString(),
+                    transactions: allTransactions,
+                    stats: statsRes.data,
+                    monthly: monthlyRes.data,
+                }));
+            }
         } catch {}
         updateOfflineBanner(false);
         updateStats(statsRes.data);
@@ -613,8 +661,10 @@ async function loadAllData() {
     } catch (error) {
         if (error.message !== 'unauthorized') {
             try {
-                const snap = JSON.parse(localStorage.getItem(OFFLINE_CACHE_KEY) || 'null');
-                if (snap && snap.stats) {
+                const cacheKey = getOfflineCacheKey();
+                const uid = getActiveStorageUserId();
+                const snap = cacheKey ? JSON.parse(localStorage.getItem(cacheKey) || 'null') : null;
+                if (snap && snap.stats && (!snap.owner_user_id || snap.owner_user_id === uid)) {
                     allTransactions = snap.transactions || [];
                     updateStats(snap.stats);
                     updateCharts(snap.stats, snap.monthly || {});

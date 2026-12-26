@@ -45,8 +45,8 @@ def _validate_production_guards(app):
     if not app.config.get('CAPTCHA_ENABLED', True):
         raise RuntimeError('SECURITY GUARD: CAPTCHA_ENABLED must be true in production.')
     sec = str(app.config.get('SECRET_KEY') or '')
-    if sec == 'rupees-finance-tracker-dev-secret-key' or len(sec) < 16:
-        raise RuntimeError('SECURITY GUARD: A strong non-default SECRET_KEY (>=16 chars) is required in production.')
+    if sec == 'rupees-finance-tracker-dev-secret-key' or len(sec) < 32:
+        raise RuntimeError('SECURITY GUARD: A strong non-default SECRET_KEY (>=32 chars) is required in production.')
     raw_cors = (os.getenv('CORS_ORIGINS', '') or '').strip()
     if '*' in [p.strip() for p in raw_cors.split(',') if p.strip()]:
         raise RuntimeError('SECURITY GUARD: Wildcard CORS origin "*" is forbidden in production.')

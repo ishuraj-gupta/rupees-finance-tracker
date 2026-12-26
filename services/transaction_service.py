@@ -90,9 +90,9 @@ class TransactionService:
             return {'success': True, 'transaction': _tx_to_dict(tx)}
         except ValueError:
             return {'success': False, 'error': 'Invalid amount or date format'}
-        except Exception as e:
+        except Exception:
             db.session.rollback()
-            return {'success': False, 'error': str(e)}
+            return {'success': False, 'error': 'Unable to save transaction right now.'}
 
     def update_transaction(self, transaction_id: int, data: dict, user: User | None = None) -> dict:
         user = user or self._current_user()
@@ -405,9 +405,16 @@ class TransactionService:
         }
 
     def clear_data(self, user: User | None = None) -> dict:
+        from core.audit import log_audit
         user = user or self._current_user()
         if not user:
             return {'success': False, 'error': 'Not authenticated'}
-        Transaction.query.filter_by(user_id=user.id).delete()
+        deleted = Transaction.query.filter_by(user_id=user.id).delete()
         db.session.commit()
-        return {'success': True, 'message': 'All data cleared'}
+        log_audit('TRANSACTIONS_CLEARED', user_id=user.id, actor_email=user.email,
+                  resource_type='transaction', details={'deleted_count': int(deleted or 0)})
+        return {
+            'success': True,
+            'deleted_transactions': int(deleted or 0),
+            'message': 'All transactions cleared. Budgets, AI plans, and account settings were preserved.',
+        }

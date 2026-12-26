@@ -293,10 +293,11 @@ def _migration_007_zero_trust_security_upgrade(app):
         db.session.execute(text('ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 1'))
     if 'failed_login_attempts' not in user_cols:
         db.session.execute(text('ALTER TABLE users ADD COLUMN failed_login_attempts INTEGER NOT NULL DEFAULT 0'))
+    dt_type = 'TIMESTAMP WITH TIME ZONE' if db.engine.dialect.name == 'postgresql' else 'DATETIME'
     if 'locked_until' not in user_cols:
-        db.session.execute(text('ALTER TABLE users ADD COLUMN locked_until DATETIME'))
+        db.session.execute(text(f'ALTER TABLE users ADD COLUMN locked_until {dt_type}'))
     if 'last_reauth_at' not in user_cols:
-        db.session.execute(text('ALTER TABLE users ADD COLUMN last_reauth_at DATETIME'))
+        db.session.execute(text(f'ALTER TABLE users ADD COLUMN last_reauth_at {dt_type}'))
     if 'mfa_enabled' not in user_cols:
         db.session.execute(text('ALTER TABLE users ADD COLUMN mfa_enabled BOOLEAN NOT NULL DEFAULT 0'))
     if 'totp_secret_enc' not in user_cols:
@@ -318,6 +319,25 @@ def _migration_008_add_needs_password_setup(app):
         db.session.commit()
 
 
+def _migration_009_unique_normalized_email_index(app):
+    """Enforce DB-level case-insensitive unique email index without modifying existing duplicates."""
+    dups = db.session.execute(text(
+        'SELECT LOWER(TRIM(email)) AS norm_email, COUNT(*) AS cnt '
+        'FROM users GROUP BY LOWER(TRIM(email)) HAVING COUNT(*) > 1'
+    )).fetchall()
+    if dups:
+        app.logger.warning(
+            'MIGRATION NOTICE: Found %d duplicate normalized email group(s); '
+            'skipping automatic unique index creation to preserve existing records.',
+            len(dups),
+        )
+        return
+    # Normalize whitespace/case only where safe (no collisions)
+    db.session.execute(text('UPDATE users SET email = LOWER(TRIM(email)) WHERE email != LOWER(TRIM(email))'))
+    db.session.execute(text('CREATE UNIQUE INDEX IF NOT EXISTS uq_users_email_lower ON users (LOWER(email))'))
+    db.session.commit()
+
+
 MIGRATIONS = [
     ('001_seed_roles_and_plans', 'Seed roles, Free/Pro/Premium plans, and feature entitlements', _migration_001_seed_roles_and_plans),
     ('002_import_legacy_json', 'Non-destructive import of legacy users.json and user_data JSON files', _migration_002_import_legacy_json),
@@ -327,14 +347,23 @@ MIGRATIONS = [
     ('006_add_email_otp_support', 'Add email_verified flag and email_otp_challenges schema support', _migration_006_add_email_otp_support),
     ('007_zero_trust_security_upgrade', 'Add zero-trust Argon2id/MFA/session_version/lockout/OTP-salt columns', _migration_007_zero_trust_security_upgrade),
     ('008_add_needs_password_setup', 'Add needs_password_setup flag for new Google registrations', _migration_008_add_needs_password_setup),
+    ('009_unique_normalized_email_index', 'Enforce case-insensitive unique normalized email index safely', _migration_009_unique_normalized_email_index),
 ]
 
 
 def run_migrations(app):
     """Create tables if missing and apply pending versioned migrations idempotently."""
+    inspector = inspect(db.engine)
+    if 'schema_migrations' in inspector.get_table_names():
+        applied = {r[0] for r in db.session.execute(text('SELECT version FROM schema_migrations')).fetchall()}
+        if all(version in applied for version, _, _ in MIGRATIONS):
+            return
+    else:
+        applied = set()
+
     db.create_all()
     for version, description, fn in MIGRATIONS:
-        if not db.session.get(SchemaMigration, version):
+        if version not in applied:
             fn(app)
             db.session.add(SchemaMigration(version=version, description=description))
             db.session.commit()

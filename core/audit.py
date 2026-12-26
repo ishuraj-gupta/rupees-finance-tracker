@@ -24,7 +24,8 @@ def log_audit(action: str, user_id: int | None = None, actor_email: str | None =
     """Persist an audit log entry safely without logging sensitive secrets."""
     ip = None
     if has_request_context():
-        ip = (request.headers.get('X-Forwarded-For') or request.remote_addr or '')[:64]
+        # Trust ProxyFix-resolved remote_addr to prevent X-Forwarded-For log spoofing
+        ip = (request.remote_addr or '')[:64]
 
     entry = AuditLog(
         user_id=user_id,

@@ -210,10 +210,10 @@ class AIBudgetService:
 
     def generate_plan(self, user: User, data: dict) -> tuple[dict, int]:
         try:
-            monthly_income = float(data.get('monthly_income', 0))
-            fixed_expenses = float(data.get('fixed_expenses', 0) or 0)
-            variable_expenses = float(data.get('variable_expenses', 0) or 0)
-            savings_target = float(data.get('savings_target', 20))
+            monthly_income = float(to_decimal(data.get('monthly_income', 0)))
+            fixed_expenses = float(to_decimal(data.get('fixed_expenses', 0) or 0))
+            variable_expenses = float(to_decimal(data.get('variable_expenses', 0) or 0))
+            savings_target = float(to_decimal(data.get('savings_target', 20)))
         except (TypeError, ValueError):
             return {'success': False, 'error': 'Invalid numeric values provided'}, 400
 
@@ -263,8 +263,8 @@ class AIBudgetService:
             return {'success': False, 'error': str(exc)}, 502
         except httpx.TimeoutException:
             return {'success': False, 'error': 'AI provider timed out. Please try again.', 'code': 'AI_TIMEOUT'}, 504
-        except Exception as exc:
-            return {'success': False, 'error': f'AI budget generation failed: {exc}', 'code': 'AI_PROVIDER_ERROR'}, 502
+        except Exception:
+            return {'success': False, 'error': 'AI budget generation failed. Please retry.', 'code': 'AI_PROVIDER_ERROR'}, 502
 
         plan_uid = f"aip_{secrets.token_hex(8)}"
         record = AIBudgetPlan(

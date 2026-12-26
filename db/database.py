@@ -34,9 +34,17 @@ def resolve_database_uri(app_config) -> str:
 
 def init_db(app):
     """Initialize SQLAlchemy and apply safe schema migrations."""
-    app.config['SQLALCHEMY_DATABASE_URI'] = resolve_database_uri(app.config)
+    uri = resolve_database_uri(app.config)
+    app.config['SQLALCHEMY_DATABASE_URI'] = uri
     app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
-    if app.config['SQLALCHEMY_DATABASE_URI'].startswith('sqlite:///'):
+    if uri.startswith('sqlite:///'):
+        env = (app.config.get('ENVIRONMENT') or 'development').strip().lower()
+        if env == 'production' and not app.config.get('TESTING'):
+            app.logger.critical(
+                'PERSISTENCE RISK: Running in production with SQLite (%s). '
+                'Configure durable PostgreSQL via DATABASE_URL so user financial records survive redeploys.',
+                uri,
+            )
         app.config.setdefault('SQLALCHEMY_ENGINE_OPTIONS', {
             'connect_args': {'check_same_thread': False}
         })

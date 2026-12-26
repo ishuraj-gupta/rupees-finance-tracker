@@ -195,7 +195,8 @@ def api_register():
         email_verified = True
 
     result = auth_service.register(username, email, password, email_verified=email_verified)
-    return _attach_tokens_and_respond(result, 200 if result.get('success') else 400)
+    status = 200 if result.get('success') else (409 if result.get('code') == 'EMAIL_EXISTS' else 400)
+    return _attach_tokens_and_respond(result, status)
 
 
 @auth_bp.route('/login', methods=['POST'])
@@ -332,24 +333,16 @@ def api_google_callback():
             return redirect('/login?auth_error=google_token_failed')
 
         profile = {}
-        if id_token_jwt:
-            try:
-                profile = _verify_google_id_token(id_token_jwt, client_id, oauth_ctx['nonce'])
-            except Exception:
-                return redirect('/login?auth_error=google_token_failed')
-        elif access_token:
-            user_resp = httpx.get(
-                'https://openidconnect.googleapis.com/v1/userinfo',
-                headers={'Authorization': f'Bearer {access_token}'},
-                timeout=15.0,
-            )
-            profile = user_resp.json() or {}
-            if user_resp.status_code >= 400:
-                return redirect('/login?auth_error=google_profile_failed')
+        if not id_token_jwt:
+            return redirect('/login?auth_error=google_token_failed')
+        try:
+            profile = _verify_google_id_token(id_token_jwt, client_id, oauth_ctx['nonce'])
+        except Exception:
+            return redirect('/login?auth_error=google_token_failed')
 
         if not profile.get('email') or not profile.get('sub'):
             return redirect('/login?auth_error=google_profile_failed')
-        if profile.get('email_verified') is False:
+        if profile.get('email_verified') is not True:
             return redirect('/login?auth_error=google_email_unverified')
 
         result = auth_service.login_or_register_google_user(
@@ -359,7 +352,8 @@ def api_google_callback():
             intent=str(oauth_ctx.get('intent', 'login')),
         )
         if not result.get('success'):
-            return redirect('/login?auth_error=google_login_failed')
+            err_code = 'google_account_mismatch' if result.get('code') == 'GOOGLE_ACCOUNT_MISMATCH' else 'google_login_failed'
+            return redirect(f'/login?auth_error={err_code}')
 
         tokens = result.pop('_tokens', None)
         resp = make_response(redirect(result.get('redirect_url') or '/dashboard'))

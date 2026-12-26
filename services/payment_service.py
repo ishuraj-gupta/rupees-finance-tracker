@@ -143,8 +143,8 @@ class PaymentService:
                     'payment_uid': payment_uid,
                     'invoice_number': invoice_number,
                 }, 200
-            except Exception as exc:
-                return {'success': False, 'error': f'Razorpay request failed: {exc}'}, 502
+            except Exception:
+                return {'success': False, 'error': 'Unable to reach Razorpay payment service.'}, 502
 
         # Stripe Checkout
         stripe_secret = current_app.config.get('STRIPE_SECRET_KEY')
@@ -198,8 +198,8 @@ class PaymentService:
                 'checkout_url': checkout_session.url,
                 'payment_uid': payment_uid,
             }, 200
-        except Exception as exc:
-            return {'success': False, 'error': f'Stripe checkout failed: {exc}'}, 502
+        except Exception:
+            return {'success': False, 'error': 'Unable to initialize Stripe checkout right now.'}, 502
 
     @staticmethod
     def verify_razorpay_payment(user: User, order_id: str, payment_id: str, signature: str) -> tuple[dict, int]:
@@ -293,6 +293,24 @@ class PaymentService:
         if payment:
             user = db.session.get(User, payment.user_id)
             if event_type == 'payment.captured' and user:
+                ev_amount = entity.get('amount')
+                ev_currency = str(entity.get('currency') or '').upper()
+                if ev_amount is not None and int(ev_amount) != int(payment.amount_cents):
+                    payment.status = 'failed'
+                    payment.failure_reason = 'Webhook amount mismatch'
+                    log_audit('PAYMENT_AMOUNT_MISMATCH', user_id=user.id, actor_email=user.email,
+                              resource_type='payment', resource_id=payment.payment_uid,
+                              details={'provider': 'razorpay'})
+                    db.session.commit()
+                    return {'success': False, 'error': 'Payment amount mismatch'}, 400
+                if ev_currency and ev_currency != (payment.currency or '').upper():
+                    payment.status = 'failed'
+                    payment.failure_reason = 'Webhook currency mismatch'
+                    log_audit('PAYMENT_CURRENCY_MISMATCH', user_id=user.id, actor_email=user.email,
+                              resource_type='payment', resource_id=payment.payment_uid,
+                              details={'provider': 'razorpay'})
+                    db.session.commit()
+                    return {'success': False, 'error': 'Payment currency mismatch'}, 400
                 if payment.status != 'verified':
                     payment.status = 'verified'
                     payment.provider_payment_id = payment_id
@@ -341,6 +359,24 @@ class PaymentService:
             meta = data_obj.get('metadata') or {}
             payment = Payment.query.filter_by(payment_uid=meta.get('payment_uid')).first()
             if payment and payment.status != 'verified':
+                ev_amount = data_obj.get('amount_total')
+                ev_currency = str(data_obj.get('currency') or '').upper()
+                if ev_amount is not None and int(ev_amount) != int(payment.amount_cents):
+                    payment.status = 'failed'
+                    payment.failure_reason = 'Webhook amount mismatch'
+                    log_audit('PAYMENT_AMOUNT_MISMATCH', user_id=payment.user_id,
+                              resource_type='payment', resource_id=payment.payment_uid,
+                              details={'provider': 'stripe'})
+                    db.session.commit()
+                    return {'success': False, 'error': 'Payment amount mismatch'}, 400
+                if ev_currency and ev_currency != (payment.currency or '').upper():
+                    payment.status = 'failed'
+                    payment.failure_reason = 'Webhook currency mismatch'
+                    log_audit('PAYMENT_CURRENCY_MISMATCH', user_id=payment.user_id,
+                              resource_type='payment', resource_id=payment.payment_uid,
+                              details={'provider': 'stripe'})
+                    db.session.commit()
+                    return {'success': False, 'error': 'Payment currency mismatch'}, 400
                 user = db.session.get(User, payment.user_id)
                 if user:
                     payment.status = 'verified'
@@ -487,6 +523,6 @@ class PaymentService:
                 'redirect_url': '/dashboard',
                 'entitlements': EntitlementService.resolve_user_entitlements(user),
             }, 200
-        except Exception as e:
+        except Exception:
             db.session.rollback()
-            return {'success': False, 'error': f'Google Play verification failed: {str(e)}'}, 502
+            return {'success': False, 'error': 'Google Play verification failed. Please retry.'}, 502
