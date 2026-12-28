@@ -126,7 +126,7 @@ def forgot_password_page():
     user = auth_service.get_current_user_model()
     if user:
         return redirect(url_for('main.dashboard'))
-    return render_template('login.html', **_login_template_context(is_home=False, auth_tab='forgot'))
+    return render_template('login.html', **_login_template_context(is_home=False, auth_tab='login'))
 
 
 @main_bp.route('/set-password')

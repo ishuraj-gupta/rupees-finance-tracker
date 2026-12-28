@@ -110,7 +110,7 @@ body.auth-page {
 .auth-subtitle { font-size: 0.8rem; color: var(--text-secondary); }
 
 .segmented-tabs {
-    display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px;
     background: var(--bg-subtle); padding: 4px; border-radius: var(--radius-md); margin-bottom: 18px;
 }
 .tab-btn {
@@ -338,8 +338,6 @@ body.auth-page {
 @media (max-width: 960px) {
     .auth-page .public-nav { display: flex; }
     .auth-page .segmented-tabs { display: none; }
-    .auth-page:not(.auth-page-reset) .forgot-pw-link,
-    .auth-page:not(.auth-page-reset) #forgotTab { display: none !important; }
     .auth-layout { grid-template-columns: 1fr; padding: 28px 16px; }
     .auth-card-wrap { justify-self: stretch; max-width: 100%; }
     .mini-plans-grid { grid-template-columns: 1fr; }

@@ -133,7 +133,7 @@ def test_unauth_otp_send_blocks_email_change_purpose(hardened_app):
     assert r.status_code == 400
 
 
-def test_forgot_password_captcha_rendered_and_enforced(tmp_path):
+def test_reset_password_ui_removed_and_api_captcha_enforced(tmp_path):
     rate_limiter.reset()
     a = create_app({
         'TESTING': True,
@@ -145,10 +145,15 @@ def test_forgot_password_captcha_rendered_and_enforced(tmp_path):
         'CAPTCHA_ENABLED': True,
     })
     c = a.test_client()
-    html = c.get('/forgot-password').get_data(as_text=True)
-    assert 'forgotCaptchaImg' in html
-    assert 'forgotCaptchaAnswer' in html
-    assert 'forgotWebsiteTrap' in html
+    for path in ('/login', '/forgot-password'):
+        resp = c.get(path)
+        assert resp.status_code == 200
+        html = resp.get_data(as_text=True)
+        assert 'forgotTab' not in html
+        assert 'forgotCaptchaImg' not in html
+        assert 'Request Reset Token' not in html
+        assert 'Update Password' not in html
+        assert 'Forgot password?' not in html
 
     no_cap = c.post('/api/auth/forgot-password', json={'email': 'x@example.in'})
     assert no_cap.status_code == 400
