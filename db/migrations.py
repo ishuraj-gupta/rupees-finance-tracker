@@ -338,6 +338,13 @@ def _migration_009_unique_normalized_email_index(app):
     db.session.commit()
 
 
+def _migration_010_add_perf_indexes(app):
+    """Add performance indexes for active session lookups and audit log sorting."""
+    db.session.execute(text('CREATE INDEX IF NOT EXISTS ix_audit_logs_created_at ON audit_logs (created_at)'))
+    db.session.execute(text('CREATE INDEX IF NOT EXISTS ix_user_sessions_active ON user_sessions (user_id, revoked_at, expires_at)'))
+    db.session.commit()
+
+
 MIGRATIONS = [
     ('001_seed_roles_and_plans', 'Seed roles, Free/Pro/Premium plans, and feature entitlements', _migration_001_seed_roles_and_plans),
     ('002_import_legacy_json', 'Non-destructive import of legacy users.json and user_data JSON files', _migration_002_import_legacy_json),
@@ -348,6 +355,7 @@ MIGRATIONS = [
     ('007_zero_trust_security_upgrade', 'Add zero-trust Argon2id/MFA/session_version/lockout/OTP-salt columns', _migration_007_zero_trust_security_upgrade),
     ('008_add_needs_password_setup', 'Add needs_password_setup flag for new Google registrations', _migration_008_add_needs_password_setup),
     ('009_unique_normalized_email_index', 'Enforce case-insensitive unique normalized email index safely', _migration_009_unique_normalized_email_index),
+    ('010_add_perf_indexes', 'Add indexes on audit_logs.created_at and user_sessions active lookup', _migration_010_add_perf_indexes),
 ]
 
 

@@ -11,6 +11,8 @@ from flask import current_app
 
 from core.audit import log_audit
 from core.finance_tracker import round_decimal, to_decimal
+from core.observability import traced_span
+from core.resilience import CircuitOpenError, get_breaker, resilient_call
 from db.database import db
 from db.models import AIBudgetPlan, Transaction, User
 from services.budget_service import BudgetService
@@ -106,20 +108,26 @@ class AIBudgetService:
             if not api_key:
                 raise RuntimeError('AI_PROVIDER_NOT_CONFIGURED:OPENAI_API_KEY')
             model_name = model if model.startswith('gpt') else 'gpt-4o-mini'
-            resp = httpx.post(
-                'https://api.openai.com/v1/chat/completions',
-                headers={'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json'},
-                json={
-                    'model': model_name,
-                    'response_format': {'type': 'json_object'},
-                    'messages': [
-                        {'role': 'system', 'content': 'You are an Indian personal finance budgeting assistant. Respond with strict JSON only.'},
-                        {'role': 'user', 'content': prompt},
-                    ],
-                    'temperature': 0.2,
-                },
-                timeout=timeout,
-            )
+            breaker = get_breaker('ai_provider', failure_threshold=5, recovery_timeout=30.0)
+            with traced_span('ai_provider.openai', {'model': model_name}):
+                resp = resilient_call(
+                    breaker,
+                    lambda: httpx.post(
+                        'https://api.openai.com/v1/chat/completions',
+                        headers={'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json'},
+                        json={
+                            'model': model_name,
+                            'response_format': {'type': 'json_object'},
+                            'messages': [
+                                {'role': 'system', 'content': 'You are an Indian personal finance budgeting assistant. Respond with strict JSON only.'},
+                                {'role': 'user', 'content': prompt},
+                            ],
+                            'temperature': 0.2,
+                        },
+                        timeout=timeout,
+                    ),
+                    idempotent=False,
+                )
             resp.raise_for_status()
             raw_text = resp.json()['choices'][0]['message']['content']
             return json.loads(_strip_code_fences(raw_text)), 'openai', model_name
@@ -130,17 +138,23 @@ class AIBudgetService:
             raise RuntimeError('AI_PROVIDER_NOT_CONFIGURED:GEMINI_API_KEY')
 
         url = f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}'
-        resp = httpx.post(
-            url,
-            json={
-                'contents': [{'parts': [{'text': prompt}]}],
-                'generationConfig': {
-                    'responseMimeType': 'application/json',
-                    'temperature': 0.2,
-                },
-            },
-            timeout=timeout,
-        )
+        breaker = get_breaker('ai_provider', failure_threshold=5, recovery_timeout=30.0)
+        with traced_span('ai_provider.gemini', {'model': model}):
+            resp = resilient_call(
+                breaker,
+                lambda: httpx.post(
+                    url,
+                    json={
+                        'contents': [{'parts': [{'text': prompt}]}],
+                        'generationConfig': {
+                            'responseMimeType': 'application/json',
+                            'temperature': 0.2,
+                        },
+                    },
+                    timeout=timeout,
+                ),
+                idempotent=False,
+            )
         resp.raise_for_status()
         data = resp.json()
         raw_text = data['candidates'][0]['content']['parts'][0]['text']
@@ -251,6 +265,8 @@ class AIBudgetService:
         try:
             raw_ai, provider_name, model_name = self._call_ai_provider(prompt)
             validated = self.validate_ai_response(raw_ai, context, missing_notes)
+        except CircuitOpenError as exc:
+            return {'success': False, 'error': str(exc), 'code': 'AI_CIRCUIT_OPEN'}, 503
         except RuntimeError as exc:
             if 'AI_PROVIDER_NOT_CONFIGURED' in str(exc):
                 missing_key = str(exc).split(':')[-1]

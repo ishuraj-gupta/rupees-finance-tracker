@@ -6,6 +6,7 @@ import ssl
 
 import httpx
 from flask import current_app, has_app_context
+from core.resilience import CircuitOpenError, get_breaker, resilient_call
 
 
 def _cfg(key: str, default: str = '') -> str:
@@ -55,23 +56,30 @@ def _send_email(recipient_email: str, subject: str, text_body: str, html_body: s
         if not sg_key:
             return False, 'SendGrid API key is missing.'
         try:
-            resp = httpx.post(
-                'https://api.sendgrid.com/v3/mail/send',
-                headers={'Authorization': f'Bearer {sg_key}', 'Content-Type': 'application/json'},
-                json={
-                    'personalizations': [{'to': [{'email': recipient_email}]}],
-                    'from': {'email': from_addr.split('<')[-1].rstrip('>') if '<' in from_addr else from_addr},
-                    'subject': subject,
-                    'content': [
-                        {'type': 'text/plain', 'value': text_body},
-                        {'type': 'text/html', 'value': html_body},
-                    ],
-                },
-                timeout=12.0,
+            breaker = get_breaker('email_provider', failure_threshold=5, recovery_timeout=30.0)
+            resp = resilient_call(
+                breaker,
+                lambda: httpx.post(
+                    'https://api.sendgrid.com/v3/mail/send',
+                    headers={'Authorization': f'Bearer {sg_key}', 'Content-Type': 'application/json'},
+                    json={
+                        'personalizations': [{'to': [{'email': recipient_email}]}],
+                        'from': {'email': from_addr.split('<')[-1].rstrip('>') if '<' in from_addr else from_addr},
+                        'subject': subject,
+                        'content': [
+                            {'type': 'text/plain', 'value': text_body},
+                            {'type': 'text/html', 'value': html_body},
+                        ],
+                    },
+                    timeout=12.0,
+                ),
+                idempotent=False,
             )
             if resp.status_code < 400:
                 return True, ''
             return False, 'SendGrid rejected message delivery.'
+        except CircuitOpenError:
+            return False, 'Email service temporarily unavailable. Please retry shortly.'
         except Exception:
             return False, 'Unable to reach SendGrid email service.'
 
@@ -80,21 +88,28 @@ def _send_email(recipient_email: str, subject: str, text_body: str, html_body: s
         if not resend_key:
             return False, 'Resend API key is missing.'
         try:
-            resp = httpx.post(
-                'https://api.resend.com/emails',
-                headers={'Authorization': f'Bearer {resend_key}'},
-                json={
-                    'from': from_addr,
-                    'to': [recipient_email],
-                    'subject': subject,
-                    'text': text_body,
-                    'html': html_body,
-                },
-                timeout=12.0,
+            breaker = get_breaker('email_provider', failure_threshold=5, recovery_timeout=30.0)
+            resp = resilient_call(
+                breaker,
+                lambda: httpx.post(
+                    'https://api.resend.com/emails',
+                    headers={'Authorization': f'Bearer {resend_key}'},
+                    json={
+                        'from': from_addr,
+                        'to': [recipient_email],
+                        'subject': subject,
+                        'text': text_body,
+                        'html': html_body,
+                    },
+                    timeout=12.0,
+                ),
+                idempotent=False,
             )
             if resp.status_code < 400:
                 return True, ''
             return False, 'Email provider rejected message delivery.'
+        except CircuitOpenError:
+            return False, 'Email service temporarily unavailable. Please retry shortly.'
         except Exception:
             return False, 'Unable to reach email delivery service.'
 

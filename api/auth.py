@@ -9,6 +9,8 @@ import httpx
 import jwt
 from flask import Blueprint, current_app, jsonify, make_response, redirect, request, url_for
 
+from core.observability import traced_span
+from core.resilience import get_breaker, resilient_call
 from core.security import (
     clear_auth_cookies,
     cache_pop,
@@ -314,18 +316,24 @@ def api_google_callback():
         return redirect('/login?auth_error=google_not_configured')
 
     try:
-        token_resp = httpx.post(
-            'https://oauth2.googleapis.com/token',
-            data={
-                'code': code,
-                'client_id': client_id,
-                'client_secret': client_secret,
-                'redirect_uri': oauth_ctx['redirect_uri'],
-                'code_verifier': oauth_ctx['code_verifier'],
-                'grant_type': 'authorization_code',
-            },
-            timeout=15.0,
-        )
+        breaker = get_breaker('google_oauth', failure_threshold=5, recovery_timeout=30.0)
+        with traced_span('google_oauth.token_exchange'):
+            token_resp = resilient_call(
+                breaker,
+                lambda: httpx.post(
+                    'https://oauth2.googleapis.com/token',
+                    data={
+                        'code': code,
+                        'client_id': client_id,
+                        'client_secret': client_secret,
+                        'redirect_uri': oauth_ctx['redirect_uri'],
+                        'code_verifier': oauth_ctx['code_verifier'],
+                        'grant_type': 'authorization_code',
+                    },
+                    timeout=15.0,
+                ),
+                idempotent=False,
+            )
         token_json = token_resp.json() or {}
         access_token = token_json.get('access_token')
         id_token_jwt = token_json.get('id_token')

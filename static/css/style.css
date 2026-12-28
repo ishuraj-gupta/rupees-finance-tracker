@@ -1053,7 +1053,10 @@ body {
     .currency-grid { grid-template-columns: 1fr 1fr 40px 1fr; }
     .currency-grid .btn-action-group { grid-column: 1 / -1; }
     .loan-grid, .budget-grid, .ai-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .offline-banner {
+    .ai-goals-field { grid-column: span 2; }
+}
+
+.offline-banner {
     max-width: 1280px;
     width: calc(100% - 40px);
     margin: 10px auto 0;
@@ -1093,9 +1096,6 @@ body {
     max-width: 360px;
     width: 100%;
     text-align: center;
-}
-
-.ai-goals-field { grid-column: span 2; }
 }
 
 @media (max-width: 960px) {
@@ -1191,5 +1191,23 @@ body {
     }
     #transactions-container .data-table td:nth-child(6), #fullTransactionsContainer .data-table td:nth-child(6) {
         grid-column: 2; grid-row: 3; justify-self: end; width: auto;
+    }
+}
+
+.saas-view.active {
+    animation: rfViewFadeIn 0.16s ease-out;
+}
+
+@keyframes rfViewFadeIn {
+    from { opacity: 0; transform: translateY(3px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
     }
 }

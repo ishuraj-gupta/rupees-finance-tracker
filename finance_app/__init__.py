@@ -107,6 +107,11 @@ def create_app(test_config=None):
             'csrf_token_value': get_or_create_csrf_token(),
         }
 
+    @app.before_request
+    def init_request_observability():
+        from core.observability import start_request_trace
+        start_request_trace()
+
     @app.after_request
     def apply_security_and_robots_headers(response):
         path = request.path or ''
@@ -139,7 +144,8 @@ def create_app(test_config=None):
         )
         if app.config.get('SESSION_COOKIE_SECURE') or request.is_secure:
             response.headers.setdefault('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
-        return response
+        from core.observability import finish_request_trace
+        return finish_request_trace(response)
 
     from core.security import CacheUnavailableError
     from flask import jsonify
