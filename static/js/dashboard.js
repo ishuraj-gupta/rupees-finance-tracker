@@ -416,10 +416,20 @@ function getPendingTxKey() {
 
 function clearOfflineSnapshotOnLogout() {
     try {
-        // Remove legacy shared cache and current user's read cache so shared devices never expose financial snapshots.
+        // Remove legacy shared keys, active user's pending queue, and any cached read snapshots
+        // so shared devices never expose financial records across accounts.
         localStorage.removeItem(LEGACY_OFFLINE_CACHE_KEY);
+        localStorage.removeItem(LEGACY_PENDING_TX_KEY);
         const key = getOfflineCacheKey();
         if (key) localStorage.removeItem(key);
+        const pendingKey = getPendingTxKey();
+        if (pendingKey) localStorage.removeItem(pendingKey);
+        const toRemove = [];
+        for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && k.startsWith('rf_offline_snapshot_v2_')) toRemove.push(k);
+        }
+        toRemove.forEach(k => localStorage.removeItem(k));
         sessionStorage.removeItem('rf_biometric_unlocked');
     } catch {}
 }
@@ -476,32 +486,50 @@ function updateOfflineBanner(isOffline, messageOverride = '') {
     banner.style.display = 'block';
 }
 
+let _flushingPendingTx = false;
+
 async function flushPendingTransactions() {
-    if (!navigator.onLine) return;
+    if (!navigator.onLine || _flushingPendingTx) return;
     const uid = getActiveStorageUserId();
     if (!uid) return;
     const pending = getPendingTransactions();
     if (!pending.length) return;
-    const remaining = [];
-    for (const item of pending) {
-        if (item.owner_user_id && item.owner_user_id !== uid) continue;
-        try {
-            const { owner_user_id, pending_sync, ...payload } = item;
-            const { ok, data } = await apiFetch('/api/transaction', {
-                method: 'POST',
-                body: JSON.stringify(payload),
-            });
-            if (!(ok && data.success)) remaining.push(item);
-        } catch {
-            remaining.push(item);
+    _flushingPendingTx = true;
+    try {
+        const remaining = [];
+        let droppedCount = 0;
+        for (const item of pending) {
+            if (item.owner_user_id && item.owner_user_id !== uid) continue;
+            try {
+                const { owner_user_id, pending_sync, ...payload } = item;
+                const { ok, status, data } = await apiFetch('/api/transaction', {
+                    method: 'POST',
+                    body: JSON.stringify(payload),
+                });
+                if (ok && data && data.success) {
+                    continue;
+                }
+                if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
+                    droppedCount += 1;
+                    continue;
+                }
+                remaining.push(item);
+            } catch {
+                remaining.push(item);
+            }
         }
+        savePendingTransactions(remaining);
+        if (droppedCount > 0) {
+            showNotification(`${droppedCount} invalid offline entry(s) could not be saved and were removed from the queue.`, 'warning');
+        }
+        if (remaining.length + droppedCount < pending.length) {
+            showNotification(`Synchronized ${pending.length - remaining.length - droppedCount} offline entry(s).`);
+            await loadAllData();
+        }
+        updateOfflineBanner(!navigator.onLine);
+    } finally {
+        _flushingPendingTx = false;
     }
-    savePendingTransactions(remaining);
-    if (remaining.length < pending.length) {
-        showNotification(`Synchronized ${pending.length - remaining.length} offline entry(s).`);
-        await loadAllData();
-    }
-    updateOfflineBanner(!navigator.onLine);
 }
 
 async function retryConnectivitySync() {

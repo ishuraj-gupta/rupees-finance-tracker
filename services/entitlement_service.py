@@ -4,6 +4,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from flask import current_app, g, has_app_context, jsonify, request, session
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
 
 from core.security import decode_access_token
@@ -107,7 +108,16 @@ class EntitlementService:
                 payment_provider='none',
             )
             db.session.add(sub)
-            db.session.commit()
+            try:
+                db.session.commit()
+            except IntegrityError:
+                db.session.rollback()
+                sub = (
+                    UserSubscription.query
+                    .filter_by(user_id=user.id)
+                    .order_by(UserSubscription.updated_at.desc(), UserSubscription.id.desc())
+                    .first()
+                )
             return sub, None
 
         if sub.plan_id != 'free' and sub.renewal_date:
@@ -248,10 +258,14 @@ def get_authenticated_user() -> User | None:
             return None
 
     # 2. Fall back to signed Flask session while enforcing session_version & revocation
+    db_uid = session.get('db_user_id')
     username = session.get('username')
-    if not username:
+    if not db_uid and not username:
         return None
-    user = User.query.options(joinedload(User.role)).filter_by(username=username).first()
+    if db_uid:
+        user = User.query.options(joinedload(User.role)).filter_by(id=db_uid).first()
+    else:
+        user = User.query.options(joinedload(User.role)).filter_by(username=username).first()
     if not user or not user.is_active:
         session.clear()
         return None
@@ -263,7 +277,7 @@ def get_authenticated_user() -> User | None:
 
     sess_uid = session.get('session_uid')
     if sess_uid:
-        user_sess = UserSession.query.filter_by(session_uid=sess_uid).first()
+        user_sess = UserSession.query.filter_by(session_uid=sess_uid, user_id=user.id).first()
         now = datetime.now(timezone.utc)
         if not user_sess or user_sess.revoked_at is not None:
             session.clear()

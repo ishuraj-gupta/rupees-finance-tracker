@@ -200,6 +200,7 @@ class Transaction(db.Model):
     __table_args__ = (
         db.Index('ix_transactions_user_date', 'user_id', 'date'),
         db.Index('ix_transactions_user_month', 'user_id', 'month'),
+        db.UniqueConstraint('user_id', 'client_request_id', name='uq_tx_user_client_req'),
     )
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)

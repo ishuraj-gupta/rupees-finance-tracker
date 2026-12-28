@@ -3,6 +3,7 @@ import re
 from collections import OrderedDict, defaultdict
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from sqlalchemy.exc import IntegrityError
 
 from core.finance_tracker import GST_RATES, INDIAN_CATEGORIES, _current_fy_bounds, round_decimal, round_money, to_decimal
 from db.database import db
@@ -88,6 +89,13 @@ class TransactionService:
             db.session.add(tx)
             db.session.commit()
             return {'success': True, 'transaction': _tx_to_dict(tx)}
+        except IntegrityError:
+            db.session.rollback()
+            if client_request_id:
+                existing = Transaction.query.filter_by(user_id=user.id, client_request_id=client_request_id).first()
+                if existing:
+                    return {'success': True, 'transaction': _tx_to_dict(existing), 'deduplicated': True}
+            return {'success': False, 'error': 'Duplicate transaction request rejected.'}
         except ValueError:
             return {'success': False, 'error': 'Invalid amount or date format'}
         except Exception:

@@ -122,6 +122,8 @@ class AuthService:
         db.session.add(sess_row)
         db.session.commit()
 
+        # Prevent session fixation by clearing pre-auth session state before populating authenticated claims
+        session.clear()
         session['username'] = user.username
         session['user_id'] = user.public_id
         session['db_user_id'] = user.id
@@ -408,6 +410,14 @@ class AuthService:
             '_tokens': tokens,
         }
 
+    def issue_google_password_setup_token(self, user: User) -> str:
+        """Issue a short-lived (15 min) single-use token bound to this Google user for initial password setup."""
+        raw_token = secrets.token_urlsafe(32)
+        tok_hash = hashlib.sha256(raw_token.encode('utf-8')).hexdigest()
+        cache_set(f'g_pw_setup:{tok_hash}', str(user.id), ttl_seconds=900)
+        session['google_pw_setup_token'] = raw_token
+        return raw_token
+
     def login_or_register_google_user(self, google_sub: str, email: str, full_name: str = '', intent: str = 'login') -> dict:
         """Authenticate or register a verified Google OIDC user into the standard session & subscription flow."""
         email = (email or '').strip().lower()
@@ -480,6 +490,8 @@ class AuthService:
                 user.auth_provider = 'google'
                 user.session_version = int(user.session_version or 1) + 1
                 user.is_active = True
+                if intent == 'register':
+                    user.needs_password_setup = True
                 log_audit('GOOGLE_CLAIMED_UNVERIFIED_ACCOUNT', user_id=user.id, actor_email=user.email, resource_type='auth')
             if not user.google_sub:
                 user.google_sub = google_sub
@@ -497,7 +509,8 @@ class AuthService:
 
         tokens = self._create_session_tokens(user, remember_me=True, mfa_verified=(not bool(user.mfa_enabled)))
         ent = EntitlementService.resolve_user_entitlements(user)
-        if is_new_google_registration and bool(user.needs_password_setup):
+        if (user.auth_provider or 'password') == 'google' and bool(user.needs_password_setup):
+            self.issue_google_password_setup_token(user)
             redirect_url = '/set-password'
         else:
             redirect_url = '/dashboard' if ent['plan_selection_completed'] else '/pricing'
@@ -511,7 +524,7 @@ class AuthService:
             '_tokens': tokens,
         }
 
-    def set_initial_google_password(self, user: User, new_password: str, repeat_password: str) -> tuple[dict, int]:
+    def set_initial_google_password(self, user: User, new_password: str, repeat_password: str, setup_token: str = '') -> tuple[dict, int]:
         """Atomically assign the initial password for a newly registered Google account (single-use)."""
         if not user:
             return {'success': False, 'error': 'Authentication required.'}, 401
@@ -530,6 +543,21 @@ class AuthService:
         ok_pw, pw_err = validate_google_setup_password(new_password)
         if not ok_pw:
             return {'success': False, 'code': 'PASSWORD_POLICY_FAILED', 'error': pw_err}, 400
+
+        # Validate & consume short-lived single-use setup token AFTER password policy checks
+        # so typos do not consume the user's setup token prematurely.
+        provided_tok = (setup_token or '').strip()
+        sess_tok = (session.get('google_pw_setup_token') or '').strip()
+        token_to_verify = provided_tok or sess_tok
+        if token_to_verify:
+            tok_hash = hashlib.sha256(token_to_verify.encode('utf-8')).hexdigest()
+            bound_uid = cache_pop(f'g_pw_setup:{tok_hash}')
+            if not bound_uid or str(bound_uid) != str(user.id):
+                return {
+                    'success': False,
+                    'code': 'SETUP_TOKEN_INVALID',
+                    'error': 'Your password setup session has expired or was already used. Refresh the page and try again.',
+                }, 400
 
         new_hash = hash_password(new_password)
         # Atomic single-use update prevents duplicate or concurrent overwrites
@@ -556,6 +584,10 @@ class AuthService:
         db.session.commit()
         db.session.refresh(user)
 
+        # Rotate sessions & tokens on credential assignment
+        self._revoke_all_user_sessions(user)
+        tokens = self._create_session_tokens(user, remember_me=True, mfa_verified=(not bool(user.mfa_enabled)))
+
         log_audit('GOOGLE_INITIAL_PASSWORD_SET', user_id=user.id, actor_email=user.email, resource_type='auth')
         ent = EntitlementService.resolve_user_entitlements(user)
         redirect_url = '/dashboard' if ent['plan_selection_completed'] else '/pricing'
@@ -563,6 +595,7 @@ class AuthService:
             'success': True,
             'message': 'Password set successfully.',
             'redirect_url': redirect_url,
+            '_tokens': tokens,
         }, 200
 
     def refresh_session(self, raw_refresh_token: str) -> tuple[dict, int]:
@@ -860,8 +893,9 @@ class AuthService:
 
         user = User.query.filter(func.lower(User.email) == email).first()
         generic_msg = 'If an account matches this email, password reset instructions have been dispatched.'
-        if not user:
-            return {'success': True, 'message': generic_msg}
+        email_ready = is_email_delivery_configured()
+        if not user or (user.email_verified and not user.is_active):
+            return {'success': True, 'message': generic_msg, 'email_delivery_configured': bool(email_ready)}
 
         raw_token = secrets.token_urlsafe(32)
         token_hash = hashlib.sha256(raw_token.encode('utf-8')).hexdigest()
@@ -875,11 +909,10 @@ class AuthService:
         db.session.commit()
         log_audit('PASSWORD_RESET_REQUESTED', user_id=user.id, actor_email=user.email, resource_type='auth')
 
-        delivered = False
-        if is_email_delivery_configured():
-            delivered, _ = send_password_reset_email(user.email, raw_token)
+        if email_ready:
+            send_password_reset_email(user.email, raw_token)
 
-        payload = {'success': True, 'message': generic_msg, 'email_delivery_configured': bool(delivered)}
+        payload = {'success': True, 'message': generic_msg, 'email_delivery_configured': bool(email_ready)}
         if has_app_context() and current_app.config.get('TESTING'):
             payload['reset_token'] = raw_token
         return payload
@@ -904,12 +937,15 @@ class AuthService:
         user = db.session.get(User, record.user_id)
         if not user:
             return {'success': False, 'error': 'User not found'}
+        if user.email_verified and not user.is_active:
+            return {'success': False, 'error': 'This account has been suspended.'}
 
         ok_pw, pw_err = validate_password_strength(new_password, username=user.username, email=user.email)
         if not ok_pw:
             return {'success': False, 'error': pw_err}
 
         user.password_hash = hash_password(new_password)
+        user.needs_password_setup = False
         user.failed_login_attempts = 0
         user.locked_until = None
         record.used_at = now
@@ -923,10 +959,13 @@ class AuthService:
         ok, err, user = self.verify_email_otp(email, otp_code, purpose='recovery')
         if not ok or not user:
             return {'success': False, 'error': err or 'Invalid recovery code.', 'code': 'OTP_INVALID'}, 400
+        if user.email_verified and not user.is_active:
+            return {'success': False, 'error': 'This account has been suspended.', 'code': 'ACCOUNT_SUSPENDED'}, 403
         ok_pw, pw_err = validate_password_strength(new_password, username=user.username, email=user.email)
         if not ok_pw:
             return {'success': False, 'error': pw_err}, 400
         user.password_hash = hash_password(new_password)
+        user.needs_password_setup = False
         user.failed_login_attempts = 0
         user.locked_until = None
         self._revoke_all_user_sessions(user)

@@ -443,6 +443,28 @@ def _migration_011_owner_admin_and_retention(app):
     db.session.commit()
 
 
+def _migration_012_tx_idempotency(app):
+    """Add unique (user_id, client_request_id) index safely when no conflicting duplicates exist."""
+    inspector = inspect(db.engine)
+    if 'transactions' not in inspector.get_table_names():
+        return
+    dup_row = db.session.execute(text(
+        'SELECT user_id, client_request_id, COUNT(*) AS cnt FROM transactions '
+        'WHERE client_request_id IS NOT NULL GROUP BY user_id, client_request_id HAVING COUNT(*) > 1 LIMIT 1'
+    )).first()
+    if dup_row:
+        app.logger.warning(
+            'MIGRATION 012: Skipped unique index uq_tx_user_client_req because pre-existing duplicates exist; '
+            'resolve duplicates manually before re-enforcing constraint.'
+        )
+        return
+    db.session.execute(text(
+        'CREATE UNIQUE INDEX IF NOT EXISTS uq_tx_user_client_req '
+        'ON transactions (user_id, client_request_id)'
+    ))
+    db.session.commit()
+
+
 MIGRATIONS = [
     ('001_seed_roles_and_plans', 'Seed roles, Free/Pro/Premium plans, and feature entitlements', _migration_001_seed_roles_and_plans),
     ('002_import_legacy_json', 'Non-destructive import of legacy users.json and user_data JSON files', _migration_002_import_legacy_json),
@@ -455,6 +477,7 @@ MIGRATIONS = [
     ('009_unique_normalized_email_index', 'Enforce case-insensitive unique normalized email index safely', _migration_009_unique_normalized_email_index),
     ('010_add_perf_indexes', 'Add indexes on audit_logs.created_at and user_sessions active lookup', _migration_010_add_perf_indexes),
     ('011_owner_admin_and_retention', 'Add owner-only admin control center, promo, refund, campaign & retention tables/columns', _migration_011_owner_admin_and_retention),
+    ('012_tx_idempotency_and_integrity', 'Add unique (user_id, client_request_id) index for atomic transaction deduplication', _migration_012_tx_idempotency),
 ]
 
 

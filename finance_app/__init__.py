@@ -154,6 +154,12 @@ def create_app(test_config=None):
     def handle_cache_unavailable(err):
         return jsonify({'success': False, 'error': str(err), 'code': 'SECURITY_CACHE_UNAVAILABLE'}), 503
 
+    @app.errorhandler(413)
+    def handle_payload_too_large(err):
+        if (request.path or '').startswith('/api/'):
+            return jsonify({'success': False, 'error': 'Request payload too large.', 'code': 'PAYLOAD_TOO_LARGE'}), 413
+        return 'Payload Too Large', 413
+
     @app.errorhandler(500)
     def handle_internal_error(err):
         if (request.path or '').startswith('/api/'):

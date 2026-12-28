@@ -6,12 +6,14 @@ import json
 import os
 import secrets
 import time
+from datetime import datetime, timezone
 from urllib.parse import urlparse
 import httpx
 import stripe
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 from flask import current_app, has_request_context, request
+from sqlalchemy.exc import IntegrityError
 
 from core.audit import log_audit
 from db.database import db
@@ -309,7 +311,7 @@ class PaymentService:
             PromoService.record_redemption(
                 payment.promo_code_id, user.id, payment.payment_uid, payment.plan_id,
                 payment.currency, int(payment.discount_cents or 0),
-                max(0, int(payment.amount_cents or 0) - int(payment.discount_cents or 0)),
+                _expected_payable_cents(payment),
             )
         db.session.commit()
 
@@ -350,6 +352,11 @@ class PaymentService:
             event_type=event_type,
             payload_hash=payload_hash,
         ))
+        try:
+            db.session.flush()
+        except IntegrityError:
+            db.session.rollback()
+            return {'success': True, 'duplicate': True}, 200
 
         payload_obj = payload.get('payload') or {}
         entity = ((payload_obj.get('payment') or {}).get('entity') or {})
@@ -400,14 +407,30 @@ class PaymentService:
                 payment.status = 'failed'
                 payment.failure_reason = entity.get('error_description') or 'Payment failed'
             elif event_type in ('refund.processed', 'refund.created') and user:
+                expected_paid = _expected_payable_cents(payment)
+                try:
+                    refund_amt = int(refund_entity.get('amount') if refund_entity.get('amount') is not None else expected_paid)
+                except (TypeError, ValueError):
+                    refund_amt = expected_paid
+                refund_amt = max(0, refund_amt)
                 if payment.status != 'refunded':
-                    payment.status = 'refunded'
-                    payment.failure_reason = 'Refunded via Razorpay webhook'
-                    db.session.flush()
-                    SubscriptionService.activate_free_plan(user, reason=f'razorpay_{event_type}')
+                    new_total_ref = min(expected_paid, int(payment.refunded_amount_cents or 0) + refund_amt) if expected_paid > 0 else refund_amt
+                    payment.refunded_amount_cents = new_total_ref
+                    payment.provider_refund_id = refund_entity.get('id') or payment.provider_refund_id
+                    payment.refunded_at = datetime.now(timezone.utc)
+                    if expected_paid <= 0 or new_total_ref >= expected_paid:
+                        payment.status = 'refunded'
+                        payment.refund_status = 'full'
+                        payment.failure_reason = 'Refunded via Razorpay webhook'
+                        db.session.flush()
+                        SubscriptionService.activate_free_plan(user, reason=f'razorpay_{event_type}')
+                    else:
+                        payment.status = 'partially_refunded'
+                        payment.refund_status = 'partial'
+                        payment.failure_reason = 'Partially refunded via Razorpay webhook'
                     log_audit('PAYMENT_REFUNDED', user_id=user.id, actor_email=user.email,
                               resource_type='payment', resource_id=payment.payment_uid,
-                              details={'provider': 'razorpay', 'event_type': event_type, 'payment_id': payment_id})
+                              details={'provider': 'razorpay', 'event_type': event_type, 'payment_id': payment_id, 'refunded_amount_cents': payment.refunded_amount_cents})
 
         db.session.commit()
         return {'success': True}, 200
@@ -433,6 +456,11 @@ class PaymentService:
             event_type=event['type'],
             payload_hash=hashlib.sha256(raw_body).hexdigest(),
         ))
+        try:
+            db.session.flush()
+        except IntegrityError:
+            db.session.rollback()
+            return {'success': True, 'duplicate': True}, 200
 
         data_obj = (event.get('data') or {}).get('object') or {}
         if event['type'] == 'checkout.session.completed':
@@ -482,15 +510,31 @@ class PaymentService:
             if pi_id:
                 payment = Payment.query.filter_by(provider='stripe', provider_payment_id=pi_id).first()
                 if payment and payment.status != 'refunded':
-                    payment.status = 'refunded'
-                    payment.failure_reason = 'Refunded via Stripe webhook'
-                    db.session.flush()
+                    expected_paid = _expected_payable_cents(payment)
+                    try:
+                        amount_refunded = int(data_obj.get('amount_refunded') if data_obj.get('amount_refunded') is not None else expected_paid)
+                    except (TypeError, ValueError):
+                        amount_refunded = expected_paid
+                    amount_refunded = max(0, amount_refunded)
+                    new_total_ref = min(expected_paid, amount_refunded) if expected_paid > 0 else amount_refunded
+                    payment.refunded_amount_cents = new_total_ref
+                    payment.refunded_at = datetime.now(timezone.utc)
                     user = db.session.get(User, payment.user_id)
+                    if expected_paid <= 0 or new_total_ref >= expected_paid:
+                        payment.status = 'refunded'
+                        payment.refund_status = 'full'
+                        payment.failure_reason = 'Refunded via Stripe webhook'
+                        db.session.flush()
+                        if user:
+                            SubscriptionService.activate_free_plan(user, reason='stripe_charge_refunded')
+                    else:
+                        payment.status = 'partially_refunded'
+                        payment.refund_status = 'partial'
+                        payment.failure_reason = 'Partially refunded via Stripe webhook'
                     if user:
-                        SubscriptionService.activate_free_plan(user, reason='stripe_charge_refunded')
                         log_audit('PAYMENT_REFUNDED', user_id=user.id, actor_email=user.email,
                                   resource_type='payment', resource_id=payment.payment_uid,
-                                  details={'provider': 'stripe', 'event_type': 'charge.refunded', 'payment_intent': pi_id})
+                                  details={'provider': 'stripe', 'event_type': 'charge.refunded', 'payment_intent': pi_id, 'refunded_amount_cents': payment.refunded_amount_cents})
         elif event['type'] == 'customer.subscription.deleted':
             sub_ref = data_obj.get('id')
             if sub_ref:
@@ -646,7 +690,7 @@ class PaymentService:
         from datetime import datetime, timezone
         if payment.status not in ('verified', 'partially_refunded'):
             return {'success': False, 'error': f'Cannot refund payment in status "{payment.status}".'}, 400
-        net_paid = max(0, int(payment.amount_cents or 0) - int(payment.discount_cents or 0))
+        net_paid = _expected_payable_cents(payment)
         already_ref = int(payment.refunded_amount_cents or 0)
         refundable = max(0, net_paid - already_ref)
         ref_amt = refundable if amount_cents is None else int(amount_cents)

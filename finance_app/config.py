@@ -12,6 +12,7 @@ class Config:
     SECRET_KEY = os.getenv('SECRET_KEY', 'rupees-finance-tracker-dev-secret-key')
     FIELD_ENCRYPTION_KEY = os.getenv('FIELD_ENCRYPTION_KEY', '')
     PERMANENT_SESSION_LIFETIME = timedelta(days=7)
+    MAX_CONTENT_LENGTH = int(os.getenv('MAX_CONTENT_LENGTH_BYTES', str(2 * 1024 * 1024)))
 
     DATA_DIR = _default_data_dir()
     USERS_FILE = os.getenv('USERS_FILE') or os.path.join(DATA_DIR, 'users.json')

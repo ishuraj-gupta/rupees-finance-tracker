@@ -42,6 +42,7 @@ def api_get_transactions():
     filters = {
         'type': request.args.get('type'),
         'month': request.args.get('month'),
+        'year': request.args.get('year'),
         'category': request.args.get('category'),
         'search': request.args.get('search'),
     }
@@ -52,6 +53,8 @@ def api_get_transactions():
         offset = int(raw_offset) if raw_offset not in (None, '') else 0
     except ValueError:
         return jsonify({'success': False, 'error': 'Invalid pagination parameters'}), 400
+    if (limit is not None and limit <= 0) or offset < 0:
+        return jsonify({'success': False, 'error': 'Pagination parameters must be non-negative and limit must be greater than zero'}), 400
 
     result = transaction_service.get_transactions_paginated(filters=filters, limit=limit, offset=offset)
     return jsonify(result)
@@ -89,6 +92,7 @@ def api_export_excel():
     filters = {
         'type': request.args.get('type'),
         'month': request.args.get('month'),
+        'year': request.args.get('year'),
         'category': request.args.get('category'),
         'search': request.args.get('search'),
     }
@@ -231,6 +235,7 @@ def api_export_excel():
 
 @transactions_bp.route('/clear', methods=['DELETE'])
 @require_feature('transaction_management', 'free')
+@rate_limit(10, 60, 'clear_data')
 @csrf_protect
 def api_clear():
     return jsonify(transaction_service.clear_data())

@@ -30,11 +30,17 @@ PAGE_TITLES = {
 }
 
 
+def _needs_google_password_setup(user) -> bool:
+    return bool(user and (user.auth_provider or 'password') == 'google' and bool(user.needs_password_setup))
+
+
 def _render_protected_dashboard(view_name: str, required_feature: str | None = None,
                                required_plan: str | None = None, admin_only: bool = False):
     user = auth_service.get_current_user_model()
     if not user:
         return redirect(url_for('main.login_page'))
+    if _needs_google_password_setup(user):
+        return redirect(url_for('main.set_password_page'))
 
     is_admin = EntitlementService.is_admin_user(user)
     if not user.plan_selection_completed and not is_admin:
@@ -95,6 +101,8 @@ def index():
     """First screen: authentication page for visitors; redirects authenticated users by subscription state."""
     user = auth_service.get_current_user_model()
     if user:
+        if _needs_google_password_setup(user):
+            return redirect(url_for('main.set_password_page'))
         if not user.plan_selection_completed and not EntitlementService.is_admin_user(user):
             return redirect(url_for('main.pricing_page'))
         return redirect(url_for('main.dashboard'))
@@ -105,6 +113,8 @@ def index():
 def login_page():
     user = auth_service.get_current_user_model()
     if user:
+        if _needs_google_password_setup(user):
+            return redirect(url_for('main.set_password_page'))
         if not user.plan_selection_completed and not EntitlementService.is_admin_user(user):
             return redirect(url_for('main.pricing_page'))
         return redirect(url_for('main.dashboard'))
@@ -115,6 +125,8 @@ def login_page():
 def register_page():
     user = auth_service.get_current_user_model()
     if user:
+        if _needs_google_password_setup(user):
+            return redirect(url_for('main.set_password_page'))
         if not user.plan_selection_completed and not EntitlementService.is_admin_user(user):
             return redirect(url_for('main.pricing_page'))
         return redirect(url_for('main.dashboard'))
@@ -125,6 +137,8 @@ def register_page():
 def forgot_password_page():
     user = auth_service.get_current_user_model()
     if user:
+        if _needs_google_password_setup(user):
+            return redirect(url_for('main.set_password_page'))
         return redirect(url_for('main.dashboard'))
     return render_template('login.html', **_login_template_context(is_home=False, auth_tab='login'))
 
@@ -135,11 +149,12 @@ def set_password_page():
     user = auth_service.get_current_user_model()
     if not user:
         return redirect(url_for('main.login_page'))
-    if (user.auth_provider or 'password') != 'google' or not bool(user.needs_password_setup):
+    if not _needs_google_password_setup(user):
         if not user.plan_selection_completed and not EntitlementService.is_admin_user(user):
             return redirect(url_for('main.pricing_page'))
         return redirect(url_for('main.dashboard'))
-    return render_template('set_password.html', user=user)
+    setup_token = auth_service.issue_google_password_setup_token(user)
+    return render_template('set_password.html', user=user, setup_token=setup_token)
 
 
 @main_bp.route('/pricing')
@@ -149,6 +164,8 @@ def pricing_page():
     user = auth_service.get_current_user_model()
     if not user:
         return redirect(url_for('main.login_page'))
+    if _needs_google_password_setup(user):
+        return redirect(url_for('main.set_password_page'))
     ent = EntitlementService.resolve_user_entitlements(user)
     plans = SubscriptionService.list_plans()
     gateways = PaymentService.gateway_status()
@@ -167,6 +184,8 @@ def onboarding():
     user = auth_service.get_current_user_model()
     if not user:
         return redirect(url_for('main.login_page'))
+    if _needs_google_password_setup(user):
+        return redirect(url_for('main.set_password_page'))
     if not user.plan_selection_completed and not EntitlementService.is_admin_user(user):
         return redirect(url_for('main.pricing_page'))
     ent = EntitlementService.resolve_user_entitlements(user)

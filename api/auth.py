@@ -546,8 +546,9 @@ def api_google_set_password():
         user,
         new_password=data.get('new_password', ''),
         repeat_password=data.get('repeat_password', ''),
+        setup_token=str(data.get('setup_token') or ''),
     )
-    return jsonify(payload), status
+    return _attach_tokens_and_respond(payload, status)
 
 
 @auth_bp.route('/profile/email/request', methods=['POST'])
