@@ -1,7 +1,10 @@
 """Centralized server-side feature entitlement and RBAC service"""
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from flask import current_app, g, has_app_context, jsonify, request, session
+from sqlalchemy.orm import joinedload
 
 from core.security import decode_access_token
 from db.database import db
@@ -9,6 +12,36 @@ from db.migrations import FEATURE_MATRIX
 from db.models import FeatureEntitlement, User, UserSession, UserSubscription
 
 ALL_FEATURES = list(FEATURE_MATRIX['free'].keys())
+
+_FEATURE_CACHE_TTL_SECONDS = 60.0
+_feature_cache_lock = threading.Lock()
+_feature_cache: dict[tuple[str, str], tuple[float, dict[str, bool]]] = {}
+
+
+def clear_feature_entitlement_cache() -> None:
+    """Clear cached static plan-feature matrix entries."""
+    with _feature_cache_lock:
+        _feature_cache.clear()
+
+
+def _get_plan_features(plan_id: str) -> dict[str, bool]:
+    """Return plan->feature map using a short-lived TTL cache scoped by DB URL."""
+    db_key = str(db.engine.url)
+    cache_key = (db_key, plan_id)
+    now = time.monotonic()
+    with _feature_cache_lock:
+        cached = _feature_cache.get(cache_key)
+        if cached and cached[0] > now:
+            return cached[1]
+
+    rows = FeatureEntitlement.query.filter_by(plan_id=plan_id).all()
+    features = {row.feature_key: bool(row.enabled) for row in rows}
+    for key in ALL_FEATURES:
+        features.setdefault(key, FEATURE_MATRIX.get(plan_id, {}).get(key, False))
+
+    with _feature_cache_lock:
+        _feature_cache[cache_key] = (now + _FEATURE_CACHE_TTL_SECONDS, features)
+    return features
 
 
 def get_configured_admin_emails() -> set[str]:
@@ -126,10 +159,7 @@ class EntitlementService:
         sub, notice = cls.get_active_subscription(user, create_fallback_if_missing=True)
         effective_plan = 'premium' if is_admin else (sub.plan_id if sub and sub.status == 'active' else 'free')
 
-        rows = FeatureEntitlement.query.filter_by(plan_id=effective_plan).all()
-        features = {row.feature_key: bool(row.enabled) for row in rows}
-        for key in ALL_FEATURES:
-            features.setdefault(key, FEATURE_MATRIX.get(effective_plan, {}).get(key, False))
+        features = dict(_get_plan_features(effective_plan))
 
         if is_admin:
             features = {key: True for key in ALL_FEATURES}
@@ -181,29 +211,37 @@ def get_authenticated_user() -> User | None:
     if raw_jwt:
         claims = decode_access_token(raw_jwt)
         if claims:
-            user = db.session.get(User, claims.get('uid'))
             sess_uid = claims.get('sid')
-            user_sess = UserSession.query.filter_by(session_uid=sess_uid).first() if sess_uid else None
+            uid = claims.get('uid')
+            if not sess_uid or not uid:
+                return None
+            row = (
+                db.session.query(User, UserSession)
+                .options(joinedload(User.role))
+                .join(UserSession, UserSession.user_id == User.id)
+                .filter(User.id == uid, UserSession.session_uid == sess_uid)
+                .first()
+            )
             now = datetime.now(timezone.utc)
-            if (
-                user
-                and user.is_active
-                and int(user.session_version or 1) == int(claims.get('sv') or 0)
-                and user_sess
-                and user_sess.revoked_at is None
-                and ((user_sess.expires_at.replace(tzinfo=timezone.utc) if user_sess.expires_at.tzinfo is None else user_sess.expires_at) > now)
-            ):
-                g.current_user = user
-                g.current_session = user_sess
-                g.auth_claims = claims
-                return user
+            if row:
+                user, user_sess = row
+                if (
+                    user.is_active
+                    and int(user.session_version or 1) == int(claims.get('sv') or 0)
+                    and user_sess.revoked_at is None
+                    and ((user_sess.expires_at.replace(tzinfo=timezone.utc) if user_sess.expires_at.tzinfo is None else user_sess.expires_at) > now)
+                ):
+                    g.current_user = user
+                    g.current_session = user_sess
+                    g.auth_claims = claims
+                    return user
             return None
 
     # 2. Fall back to signed Flask session while enforcing session_version & revocation
     username = session.get('username')
     if not username:
         return None
-    user = User.query.filter_by(username=username).first()
+    user = User.query.options(joinedload(User.role)).filter_by(username=username).first()
     if not user or not user.is_active:
         session.clear()
         return None

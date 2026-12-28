@@ -45,15 +45,24 @@ def init_db(app):
                 'Configure durable PostgreSQL via DATABASE_URL so user financial records survive redeploys.',
                 uri,
             )
-        app.config.setdefault('SQLALCHEMY_ENGINE_OPTIONS', {
-            'connect_args': {'check_same_thread': False}
-        })
+        sqlite_opts = {
+            'connect_args': {'check_same_thread': False},
+        }
+        if ':memory:' not in uri:
+            sqlite_opts.update({
+                'pool_size': int(os.getenv('DB_POOL_SIZE', '16')),
+                'max_overflow': int(os.getenv('DB_MAX_OVERFLOW', '16')),
+                'pool_timeout': int(os.getenv('DB_POOL_TIMEOUT', '10')),
+                'pool_recycle': 1800,
+            })
+        app.config.setdefault('SQLALCHEMY_ENGINE_OPTIONS', sqlite_opts)
     else:
         app.config.setdefault('SQLALCHEMY_ENGINE_OPTIONS', {
             'pool_pre_ping': True,
-            'pool_recycle': 280,
-            'pool_size': 10,
-            'max_overflow': 20,
+            'pool_recycle': int(os.getenv('DB_POOL_RECYCLE', '280')),
+            'pool_size': int(os.getenv('DB_POOL_SIZE', '10')),
+            'max_overflow': int(os.getenv('DB_MAX_OVERFLOW', '20')),
+            'pool_timeout': int(os.getenv('DB_POOL_TIMEOUT', '10')),
         })
 
     db.init_app(app)
