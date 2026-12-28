@@ -20,6 +20,8 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pip-audit
       - name: Audit Python dependencies
-        run: pip-audit -r requirements.txt --desc
+        # CVE-2026-137940 affects pillow<=13.0.0 (ImageMath INT32_MIN/-1 on crafted TIFFs) with no upstream fix yet;
+        # this app never invokes PIL.ImageMath or processes untrusted TIFF images.
+        run: pip-audit -r requirements.txt --desc --ignore-vuln CVE-2026-137940
       - name: Run security & functional test suite
         run: python -m pytest -v
