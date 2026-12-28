@@ -84,7 +84,10 @@
                         <strong style="display: block; font-size: 0.85rem;">Biometric App Lock (Android)</strong>
                         <span class="muted-note">Require fingerprint or device lock when reopening Rupees Finance</span>
                     </div>
-                    <input type="checkbox" id="biometricLockToggle" onchange="toggleBiometricPreference(this.checked)" style="width: 18px; height: 18px;">
+                    <label class="rf-toggle" aria-label="Toggle biometric app lock">
+                        <input type="checkbox" id="biometricLockToggle" class="rf-toggle-input" onchange="toggleBiometricPreference(this.checked)">
+                        <span class="rf-toggle-track" aria-hidden="true"><span class="rf-toggle-knob"></span></span>
+                    </label>
                 </div>
             </div>
             <p class="muted-note" style="margin-bottom: 12px;">

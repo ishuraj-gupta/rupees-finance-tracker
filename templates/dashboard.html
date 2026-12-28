@@ -69,7 +69,7 @@
                             <input type="text" id="description" placeholder="Optional note">
                         </div>
                         <div class="field-group btn-action-group">
-                            <button type="button" id="addTxBtn" class="btn btn-primary" onclick="addTransaction()">Add Entry</button>
+                            <button type="button" id="addTxBtn" class="btn btn-primary" data-magnetic onclick="addTransaction()">Add Entry</button>
                         </div>
                     </div>
                 </section>
@@ -138,8 +138,9 @@
                         <button type="button" class="btn btn-secondary btn-sm" onclick="exportData()">
                             <i data-lucide="download" class="icon-xs"></i> Export JSON
                         </button>
-                        <button type="button" class="btn btn-danger-outline btn-sm" onclick="clearAllData()">
-                            <i data-lucide="trash-2" class="icon-xs"></i> Clear All
+                        <button type="button" id="clearAllTxBtn" class="btn btn-danger-outline btn-sm rf-hold-btn" data-hold-confirm="1200" data-hold-action="clearAllData" title="Press and hold to clear all transactions">
+                            <span class="rf-hold-fill" aria-hidden="true"></span>
+                            <span class="rf-hold-label"><i data-lucide="trash-2" class="icon-xs"></i> Hold to Clear All</span>
                         </button>
                     </div>
                 </div>
@@ -148,7 +149,12 @@
                     <div class="form-grid" style="margin-bottom: 16px;">
                         <div class="field-group">
                             <label for="txSearchInput">Search</label>
-                            <input type="text" id="txSearchInput" placeholder="Search description or category" oninput="renderFullTransactions()">
+                            <div class="rf-search-expand">
+                                <button type="button" id="txSearchToggle" class="rf-search-toggle" aria-label="Expand search" aria-expanded="false" aria-controls="txSearchInput">
+                                    <i data-lucide="search" class="icon-xs"></i>
+                                </button>
+                                <input type="text" id="txSearchInput" placeholder="Search description or category" oninput="renderFullTransactions()">
+                            </div>
                         </div>
                         <div class="field-group">
                             <label for="txTypeFilter">Type</label>

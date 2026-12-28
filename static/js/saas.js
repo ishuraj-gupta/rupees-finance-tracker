@@ -68,6 +68,7 @@ async function loadReportsView() {
                 ${gstRows ? `<div class="table-scroll"><table class="data-table"><thead><tr><th>Category</th><th class="col-right">Estimated GST</th></tr></thead><tbody>${gstRows}</tbody></table></div>` : `<div class="empty-state"><p>No GST-eligible expenses recorded yet.</p></div>`}
             </section>
         </div>`;
+    window.RupeesMotion?.revealContent(container);
 }
 
 // ==========================================================================
@@ -79,13 +80,18 @@ async function generateAIBudget(event) {
     const btn = document.getElementById('aiGenerateBtn');
     const resultDiv = document.getElementById('aiBudgetResult');
     if (btn) {
-        btn.disabled = true;
-        btn.textContent = 'Generating plan...';
+        if (window.RupeesMotion?.setButtonProgressState) {
+            window.RupeesMotion.setButtonProgressState(btn, 'loading', 'Generating plan...');
+        } else {
+            btn.disabled = true;
+            btn.textContent = 'Generating plan...';
+        }
     }
     if (resultDiv) {
         resultDiv.innerHTML = `<section class="card"><div class="skeleton-table"><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div></div></section>`;
     }
 
+    let aiOutcome = 'error';
     try {
         const payload = {
             period_type: document.getElementById('aiPeriod').value,
@@ -103,7 +109,9 @@ async function generateAIBudget(event) {
         });
 
         if (ok && data.success) {
+            aiOutcome = 'success';
             renderAIBudgetPlan(data);
+            window.RupeesMotion?.revealContent(resultDiv);
             await loadAIBudgetHistory();
             showNotification('AI budget plan generated.');
         } else {
@@ -111,9 +119,20 @@ async function generateAIBudget(event) {
         }
     } finally {
         if (btn) {
-            btn.disabled = false;
-            btn.innerHTML = '<i data-lucide="sparkles" class="icon-xs"></i> Generate AI Budget';
-            refreshIcons();
+            if (window.RupeesMotion?.setButtonProgressState) {
+                const stateLabel = aiOutcome === 'success'
+                    ? '<i data-lucide="check" class="icon-xs"></i> Plan Ready'
+                    : '<i data-lucide="alert-circle" class="icon-xs"></i> Retry';
+                window.RupeesMotion.setButtonProgressState(btn, aiOutcome, stateLabel);
+                setTimeout(() => {
+                    window.RupeesMotion?.setButtonProgressState(btn, 'idle', '<i data-lucide="sparkles" class="icon-xs"></i> Generate AI Budget');
+                    refreshIcons();
+                }, 1400);
+            } else {
+                btn.disabled = false;
+                btn.innerHTML = '<i data-lucide="sparkles" class="icon-xs"></i> Generate AI Budget';
+                refreshIcons();
+            }
         }
     }
 }

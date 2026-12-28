@@ -142,6 +142,7 @@ function toggleNavDropdown(menuId, triggerBtn) {
     if (willOpen) {
         menu.classList.add('open');
         if (triggerBtn) triggerBtn.setAttribute('aria-expanded', 'true');
+        window.RupeesMotion?.positionOriginMenu(menu, triggerBtn);
     }
 }
 
@@ -318,6 +319,7 @@ function showView(viewName, skipHash = false) {
     if (toolsBtn) {
         toolsBtn.classList.toggle('active', ['reports', 'calculators', 'currency', 'admin'].includes(viewName));
     }
+    window.RupeesMotion?.syncTabPill(document.querySelector('.fnav-center'), '.fnav-link.active');
 
     const target = document.getElementById(viewName + 'View');
     if (target) target.classList.add('active');
@@ -755,6 +757,7 @@ function updateStats(stats) {
 
     document.getElementById('emergency-fund-bar').style.width = Math.max(0, Math.min(100, stats.metrics.emergency_fund_months * 10)) + '%';
     document.getElementById('savings-ratio-bar').style.width = Math.max(0, Math.min(100, stats.metrics.savings_ratio * 100)) + '%';
+    window.RupeesMotion?.revealContent(document.getElementById('kpiGrid'));
 }
 
 function updateCharts(stats, monthlyData) {
@@ -877,6 +880,7 @@ function filterTransactions(filter) {
     const container = document.getElementById('transactions-container');
     if (container) {
         container.innerHTML = buildTransactionTableHtml(filtered.slice(0, 15));
+        window.RupeesMotion?.revealContent(container);
         refreshIcons();
     }
 }
@@ -895,6 +899,7 @@ function renderFullTransactions() {
         );
     }
     container.innerHTML = buildTransactionTableHtml(rows);
+    window.RupeesMotion?.revealContent(container);
     refreshIcons();
 }
 
@@ -904,9 +909,14 @@ async function exportExcel(btn) {
     if (_exportExcelInFlight) return;
     _exportExcelInFlight = true;
     const origHtml = btn ? btn.innerHTML : '';
+    let outcome = 'error';
     if (btn) {
-        btn.disabled = true;
-        btn.textContent = 'Exporting...';
+        if (window.RupeesMotion?.setButtonProgressState) {
+            window.RupeesMotion.setButtonProgressState(btn, 'loading', 'Exporting...');
+        } else {
+            btn.disabled = true;
+            btn.textContent = 'Exporting...';
+        }
     }
     try {
         const res = await fetch('/api/export/excel', {
@@ -935,15 +945,27 @@ async function exportExcel(btn) {
         link.click();
         document.body.removeChild(link);
         URL.revokeObjectURL(url);
+        outcome = 'success';
         showNotification('Excel workbook downloaded.');
     } catch {
         showNotification('Network error exporting Excel file. Please retry.', 'error');
     } finally {
         _exportExcelInFlight = false;
         if (btn) {
-            btn.disabled = false;
-            btn.innerHTML = origHtml;
-            refreshIcons();
+            if (window.RupeesMotion?.setButtonProgressState) {
+                const stateLabel = outcome === 'success'
+                    ? '<i data-lucide="check" class="icon-xs"></i> Downloaded'
+                    : '<i data-lucide="alert-circle" class="icon-xs"></i> Retry Export';
+                window.RupeesMotion.setButtonProgressState(btn, outcome, stateLabel);
+                setTimeout(() => {
+                    window.RupeesMotion?.setButtonProgressState(btn, 'idle', origHtml);
+                    refreshIcons();
+                }, 1400);
+            } else {
+                btn.disabled = false;
+                btn.innerHTML = origHtml;
+                refreshIcons();
+            }
         }
     }
 }
