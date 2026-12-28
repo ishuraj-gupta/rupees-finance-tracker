@@ -358,3 +358,8 @@ body.auth-page {
     .showcase-title { font-size: 1.55rem; }
     .two-col-form { grid-template-columns: 1fr; }
 }
+
+@media (max-width: 420px) {
+    .captcha-row { grid-template-columns: 1fr; }
+    .auth-card { padding: 20px 16px; }
+}
