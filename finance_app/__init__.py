@@ -137,7 +137,7 @@ def create_app(test_config=None):
             "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com https://checkout.razorpay.com; "
             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
             "font-src 'self' https://fonts.gstatic.com data:; "
-            "img-src 'self' data: blob:; "
+            "img-src 'self' data: blob: https:; "
             "connect-src 'self' https://api.razorpay.com https://challenges.cloudflare.com; "
             "frame-src 'self' https://challenges.cloudflare.com https://api.razorpay.com https://checkout.stripe.com; "
             "object-src 'none'; base-uri 'self'; frame-ancestors 'none';",

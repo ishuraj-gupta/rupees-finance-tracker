@@ -1,6 +1,8 @@
 """AI Budget Planner service (Pro & above) with real provider integration and strict rules"""
 import calendar
 import json
+import math
+import re
 import secrets
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -137,13 +139,14 @@ class AIBudgetService:
         if not api_key:
             raise RuntimeError('AI_PROVIDER_NOT_CONFIGURED:GEMINI_API_KEY')
 
-        url = f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}'
+        url = f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent'
         breaker = get_breaker('ai_provider', failure_threshold=5, recovery_timeout=30.0)
         with traced_span('ai_provider.gemini', {'model': model}):
             resp = resilient_call(
                 breaker,
                 lambda: httpx.post(
                     url,
+                    headers={'x-goog-api-key': api_key, 'Content-Type': 'application/json'},
                     json={
                         'contents': [{'parts': [{'text': prompt}]}],
                         'generationConfig': {
@@ -167,13 +170,19 @@ class AIBudgetService:
             raise ValueError('AI response must be a JSON object')
 
         monthly_budget = float(raw.get('recommended_monthly_budget', context['spendable_monthly_budget']))
-        if monthly_budget <= 0:
+        if not math.isfinite(monthly_budget) or monthly_budget <= 0:
             monthly_budget = context['spendable_monthly_budget']
 
         days = max(28, int(context['days_in_month']))
         weekly_allowance = float(raw.get('weekly_spending_allowance', monthly_budget / 4.33))
+        if not math.isfinite(weekly_allowance) or weekly_allowance < 0:
+            weekly_allowance = monthly_budget / 4.33
         daily_allowance = float(raw.get('daily_spending_allowance', monthly_budget / days))
+        if not math.isfinite(daily_allowance) or daily_allowance < 0:
+            daily_allowance = monthly_budget / days
         savings_amount = float(raw.get('recommended_savings_amount', context['target_savings_amount']))
+        if not math.isfinite(savings_amount) or savings_amount < 0:
+            savings_amount = context['target_savings_amount']
 
         cat_allocs = raw.get('category_allocations')
         if not isinstance(cat_allocs, dict) or not cat_allocs:
@@ -184,7 +193,10 @@ class AIBudgetService:
             # Strictly exclude loan/EMI management from AI budget module
             if 'emi' in str(cat).lower() or 'loan' in str(cat).lower():
                 continue
-            val = round(max(0.0, float(amt)), 2)
+            fval = float(amt)
+            if not math.isfinite(fval):
+                continue
+            val = round(max(0.0, fval), 2)
             cleaned_allocs[str(cat)] = val
 
         if not cleaned_allocs:
@@ -238,7 +250,9 @@ class AIBudgetService:
         if monthly_income <= 0 or fixed_expenses < 0 or variable_expenses < 0 or savings_target < 0 or savings_target > 90:
             return {'success': False, 'error': 'Enter positive income, non-negative expenses, and savings target between 0% and 90%'}, 400
 
-        month_year = str(data.get('month_year') or datetime.now(timezone.utc).strftime('%Y-%m'))[:7]
+        month_year = str(data.get('month_year') or datetime.now(timezone.utc).strftime('%Y-%m')).strip()[:7]
+        if not re.match(r'^\d{4}-(0[1-9]|1[0-2])$', month_year):
+            return {'success': False, 'error': 'Invalid month_year format (expected YYYY-MM)'}, 400
         financial_goals = str(data.get('financial_goals') or '').strip()[:500]
 
         context, missing_notes = self._build_real_context(

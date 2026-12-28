@@ -14,6 +14,8 @@ class IndianLoanEMICalculator:
         tenure_months = int((t * Decimal('12')).to_integral_value(rounding=ROUND_HALF_UP))
         if p <= 0 or t <= 0 or tenure_months <= 0 or r < 0:
             raise ValueError("Invalid loan parameters")
+        if p > Decimal('1000000000000') or r > Decimal('100') or t > Decimal('50'):
+            raise ValueError("Loan parameters exceed supported limits")
 
         if r == 0:
             return round_money(p / Decimal(tenure_months), 2)

@@ -274,10 +274,31 @@
             <!-- Forgot Password / Token Reset Form -->
             <div id="forgotTab" class="tab-content auth-form-stack">
                 <form onsubmit="handleForgotRequest(event)" class="auth-form-stack" novalidate>
+                    <input type="text" id="forgotWebsiteTrap" name="website_url" class="hp-trap" tabindex="-1" autocomplete="off" aria-hidden="true">
                     <div class="field-group">
                         <label for="forgotEmail">Account Email</label>
                         <input type="email" id="forgotEmail" placeholder="name@example.com" autocomplete="email" required>
                     </div>
+                    {% if captcha_enabled %}
+                    <div class="captcha-box" data-captcha-form="forgot">
+                        <div class="captcha-head">
+                            <label for="forgotCaptchaAnswer" class="captcha-label">
+                                <i data-lucide="shield-check" class="icon-xs"></i> Human Verification
+                            </label>
+                            <button type="button" class="captcha-refresh-btn" onclick="loadCaptchaChallenge('forgot')" title="New security check" aria-label="Refresh security challenge">
+                                <i data-lucide="rotate-cw" class="icon-xs"></i> Refresh
+                            </button>
+                        </div>
+                        {% if turnstile_site_key %}
+                        <div class="cf-turnstile" id="forgotTurnstile" data-sitekey="{{ turnstile_site_key }}"></div>
+                        {% else %}
+                        <div class="captcha-row">
+                            <img id="forgotCaptchaImg" src="" alt="5-character security code" width="168" height="46" class="captcha-svg-img">
+                            <input type="text" id="forgotCaptchaAnswer" maxlength="5" autocapitalize="characters" oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,5)" placeholder="5-char code" autocomplete="off" required>
+                        </div>
+                        {% endif %}
+                    </div>
+                    {% endif %}
                     <button type="submit" id="forgotSubmitBtn" class="btn btn-secondary btn-full">
                         Request Reset Token
                     </button>
@@ -382,7 +403,7 @@ const GOOGLE_OAUTH_CONFIGURED = {{ google_oauth_configured | tojson }};
 const CAPTCHA_ENABLED = {{ captcha_enabled | tojson }};
 const TURNSTILE_SITE_KEY = {{ turnstile_site_key | tojson }};
 const EMAIL_OTP_REQUIRED = {{ email_otp_required | tojson }};
-const captchaTokens = { login: '', register: '' };
+const captchaTokens = { login: '', register: '', forgot: '' };
 let otpOnlyLoginMode = false;
 let pendingMfaRedirect = '/dashboard';
 const otpCooldownTimers = { login: null, register: null };
@@ -518,10 +539,10 @@ async function loadCaptchaChallenge(which) {
         const data = await res.json();
         if (data && data.enabled && data.mode === 'builtin') {
             captchaTokens[which] = data.captcha_token || '';
-            const imgId = which === 'login' ? 'loginCaptchaImg' : 'regCaptchaImg';
-            const ansId = which === 'login' ? 'loginCaptchaAnswer' : 'regCaptchaAnswer';
-            const imgEl = document.getElementById(imgId);
-            const ansEl = document.getElementById(ansId);
+            const imgMap = { login: 'loginCaptchaImg', register: 'regCaptchaImg', forgot: 'forgotCaptchaImg' };
+            const ansMap = { login: 'loginCaptchaAnswer', register: 'regCaptchaAnswer', forgot: 'forgotCaptchaAnswer' };
+            const imgEl = document.getElementById(imgMap[which]);
+            const ansEl = document.getElementById(ansMap[which]);
             if (imgEl && data.svg_data_uri) imgEl.src = data.svg_data_uri;
             if (ansEl) ansEl.value = '';
         }
@@ -675,9 +696,16 @@ async function handleForgotRequest(event) {
     event.preventDefault();
     hideAuthMessages();
     const email = document.getElementById('forgotEmail').value.trim();
+    const website_url = document.getElementById('forgotWebsiteTrap')?.value || '';
+    const captcha_answer = document.getElementById('forgotCaptchaAnswer')?.value.trim() || '';
+    const turnstile_response = document.querySelector('#forgotTab input[name="cf-turnstile-response"]')?.value || '';
     const btn = document.getElementById('forgotSubmitBtn');
     if (!email) {
         showAuthError('Enter your account email.');
+        return;
+    }
+    if (CAPTCHA_ENABLED && !TURNSTILE_SITE_KEY && !captcha_answer) {
+        showAuthError('Please answer the Human Verification security check.');
         return;
     }
     btn.disabled = true;
@@ -686,7 +714,13 @@ async function handleForgotRequest(event) {
         const res = await fetch('/api/auth/forgot-password', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email })
+            body: JSON.stringify({
+                email,
+                website_url,
+                captcha_token: captchaTokens.forgot,
+                captcha_answer,
+                turnstile_response,
+            })
         });
         const data = await res.json();
         if (res.ok && data.success) {
@@ -697,6 +731,7 @@ async function handleForgotRequest(event) {
         } else {
             showAuthError(data.error || 'Could not process reset request.');
         }
+        loadCaptchaChallenge('forgot');
     } catch (e) {
         showAuthError('Network error. Please try again.');
     } finally {
@@ -747,6 +782,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
     loadCaptchaChallenge('login');
     loadCaptchaChallenge('register');
+    loadCaptchaChallenge('forgot');
 
     const params = new URLSearchParams(window.location.search);
     const authErr = params.get('auth_error');
@@ -756,6 +792,8 @@ window.addEventListener('DOMContentLoaded', () => {
             google_cancelled: 'Google Sign-In was cancelled before completion.',
             google_state_invalid: 'Google Sign-In security check expired. Please try again.',
             google_email_unverified: 'Your Google account email must be verified to sign in.',
+            google_account_mismatch: 'This email is already linked to a different Google account.',
+            google_account_suspended: 'This account has been suspended. Please contact support.',
             google_token_failed: 'Google authentication could not be verified. Please retry.',
             google_profile_failed: 'Unable to read Google profile details.',
             google_network_error: 'Network error connecting to Google Sign-In. Please retry.',

@@ -21,9 +21,15 @@ class Config:
     SITE_URL = os.getenv('SITE_URL', '').rstrip('/')
     GOOGLE_SITE_VERIFICATION = os.getenv('GOOGLE_SITE_VERIFICATION', '').strip()
 
-    # Configurable administrator identity (preserved verbatim; verify before production deploy)
-    ADMIN_EMAIL = os.getenv('ADMIN_EMAIL', 'ishurajgupta618@gamil.com').strip().lower()
-    ADMIN_EMAILS = os.getenv('ADMIN_EMAILS', '').strip()
+    # Strict single-owner identity configuration (override via Render/server environment)
+    OWNER_EMAIL = os.getenv('OWNER_EMAIL', '').strip().lower()
+    OWNER_USER_ID = os.getenv('OWNER_USER_ID', '').strip()
+    ADMIN_EMAIL = (OWNER_EMAIL or os.getenv('ADMIN_EMAIL', 'ishurajgupta618@gmail.com')).strip().lower()
+    ADMIN_EMAILS = ''  # Ignored: single-owner authorization only
+
+    # Data retention configuration
+    ADMIN_EXPORT_TTL_HOURS = int(os.getenv('ADMIN_EXPORT_TTL_HOURS', '24'))
+    BACKUP_RETENTION_DAYS = int(os.getenv('BACKUP_RETENTION_DAYS', '35'))
 
     # Security flags & Environment
     ENVIRONMENT = os.getenv('ENVIRONMENT', os.getenv('FLASK_ENV', 'development')).strip().lower()

@@ -22,7 +22,6 @@ const VIEW_TITLES = {
     automation: 'Automation',
     subscription: 'Subscription & Billing',
     settings: 'Settings',
-    admin: 'Admin Console',
 };
 
 const VIEW_ROUTES = {
@@ -37,12 +36,14 @@ const VIEW_ROUTES = {
     automation: '/automation',
     subscription: '/subscription',
     settings: '/settings',
-    admin: '/admin',
 };
 
 function getCsrfToken() {
     if (currentUser && currentUser.csrf_token) return currentUser.csrf_token;
-    return document.querySelector('meta[name="csrf-token"]')?.content || '';
+    const meta = document.querySelector('meta[name="csrf-token"]')?.content || '';
+    if (meta) return meta;
+    const m = document.cookie.match(/(?:^|;\s*)rf_csrf_token=([^;]+)/);
+    return m ? decodeURIComponent(m[1]) : '';
 }
 
 async function apiFetch(url, options = {}) {
@@ -96,9 +97,12 @@ async function apiFetch(url, options = {}) {
 }
 
 function escapeHtml(text) {
-    const div = document.createElement('div');
-    div.textContent = text == null ? '' : String(text);
-    return div.innerHTML;
+    return String(text == null ? '' : text)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 }
 
 function formatRupees(amount) {
@@ -226,6 +230,7 @@ async function init() {
 
     await checkAuth();
     updateCategories();
+    loadActiveAnnouncements();
 
     const hashView = (window.location.hash || '').replace('#', '').trim();
     const startView = hashView && VIEW_TITLES[hashView] ? hashView : (typeof INITIAL_VIEW !== 'undefined' ? INITIAL_VIEW : 'overview');
@@ -317,7 +322,7 @@ function showView(viewName, skipHash = false) {
     });
     const toolsBtn = document.getElementById('toolsDropdownBtn');
     if (toolsBtn) {
-        toolsBtn.classList.toggle('active', ['reports', 'calculators', 'currency', 'admin'].includes(viewName));
+        toolsBtn.classList.toggle('active', ['reports', 'calculators', 'currency'].includes(viewName));
     }
     window.RupeesMotion?.syncTabPill(document.querySelector('.fnav-center'), '.fnav-link.active');
 
@@ -352,8 +357,6 @@ function showView(viewName, skipHash = false) {
         loadAutomationOverview();
     } else if (viewName === 'subscription' && typeof loadSubscriptionView === 'function') {
         loadSubscriptionView();
-    } else if (viewName === 'admin' && typeof loadAdminDashboard === 'function') {
-        loadAdminDashboard();
     }
     refreshIcons();
 }
@@ -986,6 +989,58 @@ async function exportData() {
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
     showNotification('JSON export downloaded.');
+}
+
+async function loadActiveAnnouncements() {
+    const box = document.getElementById('activeAnnouncementsBanner');
+    if (!box) return;
+    try {
+        const { ok, data } = await apiFetch('/api/announcements/active', { skipDedupe: true });
+        if (!ok || !data || !Array.isArray(data.announcements) || data.announcements.length === 0) {
+            box.style.display = 'none';
+            box.innerHTML = '';
+            return;
+        }
+        const safeUrl = u => {
+            const raw = String(u || '').trim();
+            if (!raw) return '';
+            if (raw.startsWith('/') && !raw.startsWith('//')) return raw;
+            if (raw.startsWith('https://') || raw.startsWith('http://')) return raw;
+            return '';
+        };
+        box.innerHTML = data.announcements.slice(0, 3).map(a => {
+            const url = safeUrl(a.cta_url);
+            const img = safeUrl(a.image_url);
+            const uid = escapeHtml(a.campaign_uid);
+            return `
+                <div class="inline-alert info" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
+                    <div style="display:flex;align-items:center;gap:10px;">
+                        ${img ? `<img src="${escapeHtml(img)}" alt="" style="width:40px;height:40px;border-radius:6px;object-fit:cover;">` : ''}
+                        <div><strong>${escapeHtml(a.title)}</strong>${a.body ? ` <span>${escapeHtml(a.body)}</span>` : ''}</div>
+                    </div>
+                    ${url && a.cta_label ? `<a href="${escapeHtml(url)}" class="btn btn-primary btn-xs" onclick="trackAnnouncementClick('${uid}')">${escapeHtml(a.cta_label)}</a>` : ''}
+                </div>`;
+        }).join('');
+        box.style.display = 'block';
+        data.announcements.slice(0, 3).forEach(a => {
+            if (a.campaign_uid) {
+                apiFetch(`/api/announcements/${encodeURIComponent(a.campaign_uid)}/event`, {
+                    method: 'POST',
+                    body: JSON.stringify({ event: 'impression' }),
+                }).catch(() => {});
+            }
+        });
+    } catch {
+        box.style.display = 'none';
+    }
+}
+
+function trackAnnouncementClick(uid) {
+    if (!uid) return;
+    apiFetch(`/api/announcements/${encodeURIComponent(uid)}/event`, {
+        method: 'POST',
+        body: JSON.stringify({ event: 'click' }),
+    }).catch(() => {});
 }
 
 async function clearAllData() {

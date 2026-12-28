@@ -19,6 +19,8 @@ class LoanService:
             t = int(tenure_years)
             if p <= 0 or r < 0 or t <= 0:
                 return {'success': False, 'error': 'Invalid input values'}
+            if p > Decimal('1000000000000') or r > Decimal('100') or t > 50:
+                return {'success': False, 'error': 'Loan parameters exceed supported limits'}
 
             details = self.calculator.get_loan_breakup(p, r, t)
 
@@ -32,8 +34,10 @@ class LoanService:
 
     def compare_loans(self, loans: list) -> dict:
         """Compare multiple loan options"""
-        if not loans:
+        if not isinstance(loans, list) or not loans:
             return {'success': False, 'error': 'No loan data provided'}
+        if len(loans) > 20:
+            return {'success': False, 'error': 'Compare at most 20 loans at a time'}
 
         try:
             comparisons = self.calculator.compare_loans(loans)
@@ -60,6 +64,8 @@ class LoanService:
 
         if inc <= 0 or ex_emi < 0 or amt <= 0 or t <= 0 or rate < 0:
             return {'success': False, 'error': 'Invalid input values for affordability check'}
+        if amt > Decimal('1000000000000') or rate > Decimal('100') or t > 50:
+            return {'success': False, 'error': 'Loan parameters exceed supported limits'}
 
         proposed_emi = to_decimal(self.calculator.calculate_emi(amt, rate, t))
 

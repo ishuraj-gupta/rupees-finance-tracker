@@ -44,20 +44,25 @@ def _get_plan_features(plan_id: str) -> dict[str, bool]:
     return features
 
 
-def get_configured_admin_emails() -> set[str]:
-    emails = set()
+def get_owner_identity() -> tuple[str, str]:
+    """Return normalized (owner_email, owner_user_id) strictly from server-side config."""
     if has_app_context():
-        primary = (current_app.config.get('ADMIN_EMAIL') or '').strip().lower()
-        extra = (current_app.config.get('ADMIN_EMAILS') or '').strip()
+        owner_email = (
+            current_app.config.get('OWNER_EMAIL')
+            or current_app.config.get('ADMIN_EMAIL')
+            or ''
+        ).strip().lower()
+        owner_uid = (current_app.config.get('OWNER_USER_ID') or '').strip()
     else:
-        primary = 'ishurajgupta618@gamil.com'
-        extra = ''
-    if primary:
-        emails.add(primary)
-    for part in extra.split(','):
-        if part.strip():
-            emails.add(part.strip().lower())
-    return emails
+        owner_email = ''
+        owner_uid = ''
+    return owner_email, owner_uid
+
+
+def get_configured_admin_emails() -> set[str]:
+    """Return the single configured owner email set (never multiple admins)."""
+    owner_email, _ = get_owner_identity()
+    return {owner_email} if owner_email else set()
 
 
 class EntitlementService:
@@ -65,13 +70,18 @@ class EntitlementService:
 
     @staticmethod
     def is_admin_user(user: User | None) -> bool:
-        if not user:
+        """Strict single-owner check: active account matching configured OWNER_EMAIL (and OWNER_USER_ID if pinned)."""
+        if not user or not bool(getattr(user, 'is_active', False)):
             return False
-        if user.role and user.role.name == 'admin':
-            return True
-        if (user.email or '').strip().lower() in get_configured_admin_emails():
-            return True
-        return False
+        owner_email, owner_uid = get_owner_identity()
+        if not owner_email:
+            return False
+        user_email = (user.email or '').strip().lower()
+        if user_email != owner_email:
+            return False
+        if owner_uid and (user.public_id or '').strip() != owner_uid:
+            return False
+        return True
 
     @staticmethod
     def get_active_subscription(user: User, create_fallback_if_missing: bool = True) -> tuple[UserSubscription | None, str | None]:

@@ -46,6 +46,10 @@
     <section class="pricing-grid" aria-label="Subscription plans">
         {% set current_plan = entitlements.plan_id %}
         {% set is_admin = entitlements.is_admin %}
+        {% set pro_price = (plans | selectattr('id', 'equalto', 'pro') | map(attribute='price_usd') | first) if plans else 6 %}
+        {% set prem_price = (plans | selectattr('id', 'equalto', 'premium') | map(attribute='price_usd') | first) if plans else 19 %}
+        {% set pro_price = pro_price if pro_price is not none else 6 %}
+        {% set prem_price = prem_price if prem_price is not none else 19 %}
 
         <!-- FREE -->
         <article class="card pricing-card {% if current_plan == 'free' and not is_admin %}current{% endif %}">
@@ -81,7 +85,7 @@
                     <span class="status-badge brand">Current Plan</span>
                     {% endif %}
                 </div>
-                <div class="plan-price tabular-nums">$6<span>/month</span></div>
+                <div class="plan-price tabular-nums">${{ pro_price }}<span>/month</span></div>
                 <p class="plan-tagline">Intelligent AI-powered budgeting &amp; insights.</p>
             </div>
             <ul class="plan-features">
@@ -95,7 +99,7 @@
                 <a href="/dashboard" class="btn btn-primary btn-full">Included (Admin)</a>
                 {% else %}
                 <button type="button" id="btnProPlan" class="btn btn-primary btn-full" onclick="selectPaidPlan('pro')">
-                    Subscribe to Pro — $6/month
+                    Subscribe to Pro — ${{ pro_price }}/month
                 </button>
                 {% endif %}
             </div>
@@ -110,7 +114,7 @@
                     <span class="status-badge success">Current Plan</span>
                     {% endif %}
                 </div>
-                <div class="plan-price tabular-nums">$19<span>/month</span></div>
+                <div class="plan-price tabular-nums">${{ prem_price }}<span>/month</span></div>
                 <p class="plan-tagline">Automated financial management.</p>
             </div>
             <ul class="plan-features">
@@ -124,7 +128,7 @@
                 <a href="/dashboard" class="btn btn-navy btn-full">Included (Admin)</a>
                 {% else %}
                 <button type="button" id="btnPremiumPlan" class="btn btn-navy btn-full" onclick="selectPaidPlan('premium')">
-                    Subscribe to Premium — $19/month
+                    Subscribe to Premium — ${{ prem_price }}/month
                 </button>
                 {% endif %}
             </div>

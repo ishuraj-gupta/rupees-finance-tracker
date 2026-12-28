@@ -1,5 +1,6 @@
 """Database-backed monthly budget planning service (Free tier & shared)"""
 import json
+import re
 from collections import defaultdict
 from decimal import Decimal
 
@@ -22,14 +23,22 @@ class BudgetService:
         if not user:
             return {'success': False, 'error': 'Not authenticated'}
 
+        month_year = str(month_year or '').strip()
+        if not re.match(r'^\d{4}-(0[1-9]|1[0-2])$', month_year):
+            return {'success': False, 'error': 'Invalid month format (expected YYYY-MM)'}
+        if not isinstance(category_budgets, dict):
+            return {'success': False, 'error': 'category_budgets must be an object'}
+
         cleaned_dec = {}
-        for k, v in (category_budgets or {}).items():
+        for k, v in category_budgets.items():
             try:
                 val = to_decimal(v)
             except ValueError:
                 continue
             if val >= 0:
                 cleaned_dec[str(k)] = round_decimal(val, 2)
+        if not cleaned_dec:
+            return {'success': False, 'error': 'Provide at least one valid non-negative category budget'}
 
         cleaned = {k: float(v) for k, v in cleaned_dec.items()}
         total = float(round_decimal(sum(cleaned_dec.values(), Decimal('0')), 2))

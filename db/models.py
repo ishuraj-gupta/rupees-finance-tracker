@@ -27,8 +27,12 @@ class SubscriptionPlan(db.Model):
     name = db.Column(db.String(64), nullable=False)
     price_usd = db.Column(db.Integer, nullable=False, default=0)
     price_inr_paise = db.Column(db.Integer, nullable=False, default=0)
+    promo_price_usd = db.Column(db.Integer, nullable=True)
+    promo_price_inr_paise = db.Column(db.Integer, nullable=True)
     billing_cycle = db.Column(db.String(16), nullable=False, default='monthly')
     description = db.Column(db.String(255), nullable=False, default='')
+    stripe_price_id = db.Column(db.String(128), nullable=True)
+    razorpay_plan_id = db.Column(db.String(128), nullable=True)
     is_active = db.Column(db.Boolean, nullable=False, default=True)
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
 
@@ -160,11 +164,18 @@ class Payment(db.Model):
     subscription_id = db.Column(db.String(64), db.ForeignKey('user_subscriptions.subscription_id', ondelete='SET NULL'), nullable=True)
     plan_id = db.Column(db.String(32), db.ForeignKey('subscription_plans.id'), nullable=False)
     amount_cents = db.Column(db.Integer, nullable=False)
+    discount_cents = db.Column(db.Integer, nullable=False, default=0)
+    promo_code_id = db.Column(db.Integer, nullable=True, index=True)
     currency = db.Column(db.String(8), nullable=False, default='USD')
     status = db.Column(db.String(32), nullable=False, default='created', index=True)
     provider = db.Column(db.String(32), nullable=False)
+    payment_method_category = db.Column(db.String(32), nullable=True)
     provider_order_id = db.Column(db.String(128), nullable=True, index=True)
     provider_payment_id = db.Column(db.String(128), unique=True, nullable=True)
+    refunded_amount_cents = db.Column(db.Integer, nullable=False, default=0)
+    refund_status = db.Column(db.String(32), nullable=False, default='none')
+    provider_refund_id = db.Column(db.String(128), nullable=True)
+    refunded_at = db.Column(db.DateTime(timezone=True), nullable=True)
     invoice_number = db.Column(db.String(64), unique=True, nullable=False)
     failure_reason = db.Column(db.String(255), nullable=True)
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
@@ -319,4 +330,235 @@ class AuditLog(db.Model):
     resource_id = db.Column(db.String(64), nullable=False, default='')
     details_json = db.Column(db.Text, nullable=False, default='{}')
     ip_address = db.Column(db.String(64), nullable=True)
+    request_id = db.Column(db.String(64), nullable=True, index=True)
+    reason = db.Column(db.String(255), nullable=True)
+    previous_value_json = db.Column(db.Text, nullable=True)
+    new_value_json = db.Column(db.Text, nullable=True)
+    status = db.Column(db.String(32), nullable=False, default='success')
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+
+
+# =============================================================================
+# Owner-Only Admin Control Center & Data-Retention Models (Migration 011)
+# =============================================================================
+
+class PlanPriceHistory(db.Model):
+    __tablename__ = 'plan_price_history'
+    id = db.Column(db.Integer, primary_key=True)
+    plan_id = db.Column(db.String(32), db.ForeignKey('subscription_plans.id', ondelete='CASCADE'), nullable=False, index=True)
+    previous_price_usd = db.Column(db.Integer, nullable=False, default=0)
+    new_price_usd = db.Column(db.Integer, nullable=False, default=0)
+    previous_price_inr_paise = db.Column(db.Integer, nullable=False, default=0)
+    new_price_inr_paise = db.Column(db.Integer, nullable=False, default=0)
+    billing_cycle = db.Column(db.String(16), nullable=False, default='monthly')
+    currency = db.Column(db.String(16), nullable=False, default='USD/INR')
+    effective_date = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    changed_by_email = db.Column(db.String(255), nullable=False)
+    reason = db.Column(db.String(255), nullable=False, default='')
+    provider_sync_status_json = db.Column(db.Text, nullable=False, default='{}')
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+
+
+class PromoCode(db.Model):
+    __tablename__ = 'promo_codes'
+    id = db.Column(db.Integer, primary_key=True)
+    code = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    description = db.Column(db.String(255), nullable=False, default='')
+    campaign_name = db.Column(db.String(128), nullable=False, default='')
+    discount_type = db.Column(db.String(16), nullable=False, default='percent')  # percent | fixed
+    discount_value = db.Column(db.Integer, nullable=False, default=0)  # pct (1-100) or minor units (cents/paise)
+    currency = db.Column(db.String(8), nullable=False, default='INR')
+    applicable_plans_json = db.Column(db.Text, nullable=False, default='["pro","premium"]')
+    min_purchase_cents = db.Column(db.Integer, nullable=False, default=0)
+    max_discount_cents = db.Column(db.Integer, nullable=True)
+    starts_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    expires_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    max_redemptions = db.Column(db.Integer, nullable=True)
+    per_user_limit = db.Column(db.Integer, nullable=False, default=1)
+    one_time_use = db.Column(db.Boolean, nullable=False, default=False)
+    allow_stacking = db.Column(db.Boolean, nullable=False, default=False)
+    restricted_user_ids_json = db.Column(db.Text, nullable=False, default='[]')
+    total_redemptions = db.Column(db.Integer, nullable=False, default=0)
+    is_active = db.Column(db.Boolean, nullable=False, default=True, index=True)
+    created_by_email = db.Column(db.String(255), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at = db.Column(db.DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class PromoRedemption(db.Model):
+    __tablename__ = 'promo_redemptions'
+    id = db.Column(db.Integer, primary_key=True)
+    promo_code_id = db.Column(db.Integer, db.ForeignKey('promo_codes.id', ondelete='CASCADE'), nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True, index=True)
+    payment_uid = db.Column(db.String(64), nullable=True, index=True)
+    plan_id = db.Column(db.String(32), nullable=False)
+    currency = db.Column(db.String(8), nullable=False, default='INR')
+    discount_amount_cents = db.Column(db.Integer, nullable=False, default=0)
+    net_amount_cents = db.Column(db.Integer, nullable=False, default=0)
+    redeemed_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+
+
+class AnnouncementCampaign(db.Model):
+    __tablename__ = 'announcement_campaigns'
+    id = db.Column(db.Integer, primary_key=True)
+    campaign_uid = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    title = db.Column(db.String(160), nullable=False)
+    body = db.Column(db.Text, nullable=False, default='')
+    campaign_type = db.Column(db.String(32), nullable=False, default='announcement')  # announcement | banner
+    image_url = db.Column(db.String(500), nullable=True)
+    cta_label = db.Column(db.String(80), nullable=True)
+    cta_url = db.Column(db.String(500), nullable=True)
+    promo_code_id = db.Column(db.Integer, db.ForeignKey('promo_codes.id', ondelete='SET NULL'), nullable=True)
+    target_segment = db.Column(db.String(64), nullable=False, default='all')  # all | free | pro | premium | new_users
+    status = db.Column(db.String(32), nullable=False, default='draft', index=True)  # draft | scheduled | published | unpublished
+    starts_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    ends_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    impressions = db.Column(db.Integer, nullable=False, default=0)
+    clicks = db.Column(db.Integer, nullable=False, default=0)
+    created_by_email = db.Column(db.String(255), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at = db.Column(db.DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class SupportAccessGrant(db.Model):
+    __tablename__ = 'support_access_grants'
+    id = db.Column(db.Integer, primary_key=True)
+    grant_uid = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    owner_user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    owner_email = db.Column(db.String(255), nullable=False)
+    target_user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True, index=True)
+    target_public_id = db.Column(db.String(32), nullable=False, index=True)
+    reason = db.Column(db.String(500), nullable=False)
+    scope = db.Column(db.String(64), nullable=False, default='account_summary')  # account_summary | subscription_billing
+    granted_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    expires_at = db.Column(db.DateTime(timezone=True), nullable=False, index=True)
+    revoked_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    closed_note = db.Column(db.String(500), nullable=True)
+    accessed_records_json = db.Column(db.Text, nullable=False, default='[]')
+    status = db.Column(db.String(32), nullable=False, default='active', index=True)  # active | expired | closed
+
+
+class RetentionPolicy(db.Model):
+    __tablename__ = 'retention_policies'
+    id = db.Column(db.Integer, primary_key=True)
+    category = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    label = db.Column(db.String(128), nullable=False)
+    retention_days = db.Column(db.Integer, nullable=True)  # None = indefinite or statutory
+    min_retention_days = db.Column(db.Integer, nullable=True)
+    is_statutory_floor = db.Column(db.Boolean, nullable=False, default=False)
+    handling_mode = db.Column(db.String(32), nullable=False, default='delete')  # delete | anonymize | expire | retain | aggregate
+    description = db.Column(db.String(500), nullable=False, default='')
+    updated_by_email = db.Column(db.String(255), nullable=True)
+    updated_at = db.Column(db.DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class LegalHold(db.Model):
+    __tablename__ = 'legal_holds'
+    id = db.Column(db.Integer, primary_key=True)
+    hold_uid = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    category = db.Column(db.String(64), nullable=False, index=True)
+    record_ref = db.Column(db.String(128), nullable=True)  # Optional specific record id; None = whole category hold
+    reason = db.Column(db.String(500), nullable=False)
+    responsible_owner = db.Column(db.String(255), nullable=False)
+    review_date = db.Column(db.String(10), nullable=True)
+    release_condition = db.Column(db.String(255), nullable=False, default='')
+    status = db.Column(db.String(32), nullable=False, default='active', index=True)  # active | released
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    released_at = db.Column(db.DateTime(timezone=True), nullable=True)
+
+
+class AdminExportArtifact(db.Model):
+    __tablename__ = 'admin_exports'
+    id = db.Column(db.Integer, primary_key=True)
+    export_uid = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    report_type = db.Column(db.String(64), nullable=False)
+    file_format = db.Column(db.String(16), nullable=False)  # csv | pdf
+    file_path = db.Column(db.String(500), nullable=False)
+    row_count = db.Column(db.Integer, nullable=False, default=0)
+    size_bytes = db.Column(db.Integer, nullable=False, default=0)
+    created_by_email = db.Column(db.String(255), nullable=False)
+    download_count = db.Column(db.Integer, nullable=False, default=0)
+    expires_at = db.Column(db.DateTime(timezone=True), nullable=False, index=True)
+    deleted_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class RetentionCleanupRun(db.Model):
+    __tablename__ = 'retention_cleanup_runs'
+    id = db.Column(db.Integer, primary_key=True)
+    run_uid = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    triggered_by = db.Column(db.String(255), nullable=False, default='scheduled')
+    status = db.Column(db.String(32), nullable=False, default='completed')  # completed | partial | failed
+    summary_json = db.Column(db.Text, nullable=False, default='{}')
+    error_message = db.Column(db.String(500), nullable=True)
+    started_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+    completed_at = db.Column(db.DateTime(timezone=True), nullable=True)
+
+
+class AdminPreference(db.Model):
+    __tablename__ = 'admin_preferences'
+    id = db.Column(db.Integer, primary_key=True)
+    owner_user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), unique=True, nullable=False)
+    default_date_range = db.Column(db.String(16), nullable=False, default='30d')
+    export_format = db.Column(db.String(16), nullable=False, default='csv')
+    security_notifications = db.Column(db.Boolean, nullable=False, default=True)
+    activity_alerts = db.Column(db.Boolean, nullable=False, default=True)
+    widgets_json = db.Column(db.Text, nullable=False, default='["users","subscriptions","revenue","security"]')
+    updated_at = db.Column(db.DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class AnalyticsEvent(db.Model):
+    __tablename__ = 'analytics_events'
+    __table_args__ = (
+        db.Index('ix_analytics_event_lookup', 'event_type', 'created_at'),
+    )
+    id = db.Column(db.Integer, primary_key=True)
+    event_type = db.Column(db.String(64), nullable=False, index=True)
+    section = db.Column(db.String(64), nullable=False, default='')
+    user_id = db.Column(db.Integer, nullable=True, index=True)  # Privacy-minimized: numeric ID only, no email/name
+    status_code = db.Column(db.Integer, nullable=True)
+    duration_ms = db.Column(db.Float, nullable=True)
+    metadata_json = db.Column(db.Text, nullable=False, default='{}')
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+
+
+class RetainedAccountingRecord(db.Model):
+    __tablename__ = 'retained_accounting_records'
+    id = db.Column(db.Integer, primary_key=True)
+    payment_uid = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    anonymized_account_ref = db.Column(db.String(64), nullable=False, index=True)
+    plan_id = db.Column(db.String(32), nullable=False)
+    amount_cents = db.Column(db.Integer, nullable=False)
+    discount_cents = db.Column(db.Integer, nullable=False, default=0)
+    refunded_amount_cents = db.Column(db.Integer, nullable=False, default=0)
+    currency = db.Column(db.String(8), nullable=False)
+    status = db.Column(db.String(32), nullable=False)
+    provider = db.Column(db.String(32), nullable=False)
+    provider_payment_id = db.Column(db.String(128), nullable=True)
+    invoice_number = db.Column(db.String(64), nullable=False)
+    original_payment_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    retained_reason = db.Column(db.String(128), nullable=False, default='statutory_tax_accounting')
+    archived_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class DeletedAccountTombstone(db.Model):
+    __tablename__ = 'deleted_account_tombstones'
+    id = db.Column(db.Integer, primary_key=True)
+    public_id = db.Column(db.String(32), unique=True, nullable=False, index=True)
+    email_hash = db.Column(db.String(64), nullable=False, index=True)
+    deleted_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+    reapplied_after_restore_at = db.Column(db.DateTime(timezone=True), nullable=True)
+
+
+class BackupRecord(db.Model):
+    __tablename__ = 'backup_records'
+    id = db.Column(db.Integer, primary_key=True)
+    backup_uid = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    storage_location = db.Column(db.String(255), nullable=False, default='managed_provider')
+    encrypted = db.Column(db.Boolean, nullable=False, default=True)
+    size_bytes = db.Column(db.Integer, nullable=False, default=0)
+    status = db.Column(db.String(32), nullable=False, default='active', index=True)  # active | expired | deleted | restored
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+    expires_at = db.Column(db.DateTime(timezone=True), nullable=False, index=True)
+    restored_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    deleted_at = db.Column(db.DateTime(timezone=True), nullable=True)

@@ -17,6 +17,7 @@ from core.security import (
     cache_set,
     csrf_protect,
     generate_captcha_challenge,
+    get_json_dict,
     rate_limit,
     set_auth_cookies,
     verify_captcha_challenge,
@@ -119,11 +120,13 @@ def api_otp_status():
 @auth_bp.route('/auth/otp/resend', methods=['POST'])
 @rate_limit(10, 60, 'otp_send')
 def api_send_otp():
-    data = request.get_json(silent=True) or {}
+    data = get_json_dict()
     if str(data.get('website_url', '')).strip():
         return jsonify({'success': False, 'error': 'Automated submission blocked.', 'code': 'CAPTCHA_FAILED'}), 400
     identifier = data.get('email') or data.get('identifier') or data.get('username') or ''
     purpose = str(data.get('purpose') or 'login').strip().lower()
+    if purpose not in ('register', 'login', 'recovery'):
+        return jsonify({'success': False, 'error': 'Invalid OTP purpose.'}), 400
     payload, status = auth_service.send_email_otp(identifier, purpose=purpose, allow_inactive_user=(purpose == 'register'))
     return jsonify(payload), status
 
@@ -131,7 +134,7 @@ def api_send_otp():
 @auth_bp.route('/auth/otp/login', methods=['POST'])
 @rate_limit(20, 60, 'otp_login')
 def api_login_with_otp():
-    data = request.get_json(silent=True) or {}
+    data = get_json_dict()
     ok_captcha, captcha_err = verify_captcha_challenge(data)
     if not ok_captcha:
         return jsonify({'success': False, 'error': captcha_err, 'code': 'CAPTCHA_FAILED'}), 400
@@ -144,7 +147,7 @@ def api_login_with_otp():
 @auth_bp.route('/auth/register/start', methods=['POST'])
 @rate_limit(15, 60, 'register_start')
 def api_register_start():
-    data = request.get_json(silent=True) or {}
+    data = get_json_dict()
     ok_captcha, captcha_err = verify_captcha_challenge(data)
     if not ok_captcha:
         return jsonify({'success': False, 'error': captcha_err, 'code': 'CAPTCHA_FAILED'}), 400
@@ -159,7 +162,7 @@ def api_register_start():
 @auth_bp.route('/auth/register/verify-otp', methods=['POST'])
 @rate_limit(15, 60, 'register_verify')
 def api_register_verify_otp():
-    data = request.get_json(silent=True) or {}
+    data = get_json_dict()
     payload, status = auth_service.register_verify_otp(
         email=data.get('email', ''),
         otp_code=data.get('otp_code', ''),
@@ -170,7 +173,7 @@ def api_register_verify_otp():
 @auth_bp.route('/register', methods=['POST'])
 @rate_limit(20, 60, 'register')
 def api_register():
-    data = request.get_json(silent=True) or {}
+    data = get_json_dict()
     ok_captcha, captcha_err = verify_captcha_challenge(data)
     if not ok_captcha:
         return jsonify({'success': False, 'error': captcha_err, 'code': 'CAPTCHA_FAILED'}), 400
@@ -204,7 +207,7 @@ def api_register():
 @auth_bp.route('/login', methods=['POST'])
 @rate_limit(30, 60, 'login')
 def api_login():
-    data = request.get_json(silent=True) or {}
+    data = get_json_dict()
     ok_captcha, captcha_err = verify_captcha_challenge(data)
     if not ok_captcha:
         return jsonify({'success': False, 'error': captcha_err, 'code': 'CAPTCHA_FAILED'}), 400
@@ -360,7 +363,13 @@ def api_google_callback():
             intent=str(oauth_ctx.get('intent', 'login')),
         )
         if not result.get('success'):
-            err_code = 'google_account_mismatch' if result.get('code') == 'GOOGLE_ACCOUNT_MISMATCH' else 'google_login_failed'
+            code = result.get('code')
+            if code == 'GOOGLE_ACCOUNT_MISMATCH':
+                err_code = 'google_account_mismatch'
+            elif code == 'ACCOUNT_SUSPENDED':
+                err_code = 'google_account_suspended'
+            else:
+                err_code = 'google_login_failed'
             return redirect(f'/login?auth_error={err_code}')
 
         tokens = result.pop('_tokens', None)
@@ -380,7 +389,7 @@ def api_google_callback():
 @rate_limit(30, 60, 'refresh')
 @csrf_protect
 def api_refresh():
-    data = request.get_json(silent=True) or {}
+    data = get_json_dict()
     raw_rt = data.get('refresh_token') or request.cookies.get('rf_refresh_token') or ''
     payload, status = auth_service.refresh_session(raw_rt)
     if status >= 400:
@@ -430,7 +439,7 @@ def api_revoke_session(session_uid):
 @csrf_protect
 def api_reauthenticate():
     user = get_authenticated_user()
-    data = request.get_json(silent=True) or {}
+    data = get_json_dict()
     payload, status = auth_service.reauthenticate(
         user,
         password=data.get('password', ''),
@@ -457,7 +466,7 @@ def api_mfa_enroll_start():
 @csrf_protect
 def api_mfa_enroll_verify():
     user = get_authenticated_user()
-    data = request.get_json(silent=True) or {}
+    data = get_json_dict()
     payload, status = auth_service.mfa_enroll_verify(user, data.get('code', ''))
     return jsonify(payload), status
 
@@ -468,7 +477,7 @@ def api_mfa_enroll_verify():
 @csrf_protect
 def api_mfa_challenge():
     user = get_authenticated_user()
-    data = request.get_json(silent=True) or {}
+    data = get_json_dict()
     payload, status = auth_service.mfa_challenge(user, data.get('code', ''))
     return _attach_tokens_and_respond(payload, status)
 
@@ -491,7 +500,7 @@ def api_get_user():
 @auth_bp.route('/auth/recovery/request', methods=['POST'])
 @rate_limit(10, 60, 'forgot_pw')
 def api_forgot_password():
-    data = request.get_json(silent=True) or {}
+    data = get_json_dict()
     if current_app.config.get('CAPTCHA_ENABLED', True):
         ok_cap, cap_err = verify_captcha_challenge(data)
         if not ok_cap:
@@ -504,7 +513,7 @@ def api_forgot_password():
 @auth_bp.route('/auth/recovery/reset-password', methods=['POST'])
 @rate_limit(10, 60, 'reset_pw')
 def api_reset_password():
-    data = request.get_json(silent=True) or {}
+    data = get_json_dict()
     if data.get('otp_code') and data.get('email'):
         payload, status = auth_service.reset_password_with_otp(
             data.get('email', ''),
@@ -521,7 +530,7 @@ def api_reset_password():
 @csrf_protect
 def api_update_profile():
     user = get_authenticated_user()
-    data = request.get_json(silent=True) or {}
+    data = get_json_dict()
     result = auth_service.update_profile(user, data)
     return jsonify(result), (200 if result.get('success') else 400)
 
@@ -532,7 +541,7 @@ def api_update_profile():
 @csrf_protect
 def api_google_set_password():
     user = get_authenticated_user()
-    data = request.get_json(silent=True) or {}
+    data = get_json_dict()
     payload, status = auth_service.set_initial_google_password(
         user,
         new_password=data.get('new_password', ''),
@@ -547,7 +556,7 @@ def api_google_set_password():
 @csrf_protect
 def api_request_email_change():
     user = get_authenticated_user()
-    data = request.get_json(silent=True) or {}
+    data = get_json_dict()
     payload, status = auth_service.request_email_change(user, data.get('new_email', ''))
     return jsonify(payload), status
 
@@ -558,7 +567,7 @@ def api_request_email_change():
 @csrf_protect
 def api_verify_email_change():
     user = get_authenticated_user()
-    data = request.get_json(silent=True) or {}
+    data = get_json_dict()
     payload, status = auth_service.verify_email_change(
         user,
         new_email=data.get('new_email', ''),
@@ -572,7 +581,7 @@ def api_verify_email_change():
 @csrf_protect
 def api_change_password():
     user = get_authenticated_user()
-    data = request.get_json(silent=True) or {}
+    data = get_json_dict()
     result = auth_service.change_password(
         user,
         data.get('current_password', ''),
@@ -586,7 +595,7 @@ def api_change_password():
 @csrf_protect
 def api_complete_onboarding():
     user = get_authenticated_user()
-    data = request.get_json(silent=True) or {}
+    data = get_json_dict()
     payload = {
         'onboarding_completed': True,
         'financial_goal': data.get('financial_goal', ''),
@@ -599,6 +608,7 @@ def api_complete_onboarding():
 
 @auth_bp.route('/privacy/export', methods=['GET'])
 @require_auth
+@rate_limit(20, 60, 'privacy_export')
 def api_privacy_export():
     """Export complete user-owned personal financial records (DPDP / GDPR data portability)."""
     import json as _json
@@ -690,7 +700,7 @@ def api_privacy_export():
 @csrf_protect
 def api_delete_account():
     user = get_authenticated_user()
-    data = request.get_json(silent=True) or {}
+    data = get_json_dict()
     result = auth_service.delete_account(user, data.get('password', ''))
     resp = make_response(jsonify(result), (200 if result.get('success') else 400))
     if result.get('success'):

@@ -1,4 +1,4 @@
-// SaaS Modules: Analytics, Reports, AI Budget Planner, Automation (AA), Subscription, Settings, Admin
+// SaaS Modules: Analytics, Reports, AI Budget Planner, Automation (AA), Subscription, Settings
 
 async function loadAnalyticsView() {
     const { ok, data } = await apiFetch('/api/daily?days=30');
@@ -390,11 +390,13 @@ async function startCheckout(planId) {
     if (ok && data.success) {
         if (data.checkout_url) {
             window.location.href = data.checkout_url;
-        } else {
+        } else if (feedback) {
             feedback.innerHTML = `<div class="inline-alert ok">Checkout order created (${escapeHtml(data.order_id || data.payment_uid)}). Complete payment via Razorpay checkout handler.</div>`;
         }
     } else {
-        feedback.innerHTML = `<div class="inline-alert warning"><strong>${escapeHtml(data.code || 'Payment Setup Needed')}:</strong> ${escapeHtml(data.error || 'Gateway unavailable')}</div>`;
+        if (feedback) {
+            feedback.innerHTML = `<div class="inline-alert warning"><strong>${escapeHtml(data.code || 'Payment Setup Needed')}:</strong> ${escapeHtml(data.error || 'Gateway unavailable')}</div>`;
+        }
         showNotification(data.error || 'Payment gateway configuration required.', 'error');
     }
 }
@@ -408,6 +410,8 @@ async function cancelPaidPlan() {
     if (ok && data.success) {
         showNotification(data.message);
         await loadSubscriptionView();
+    } else {
+        showNotification(data?.error || 'Could not cancel subscription.', 'error');
     }
 }
 
@@ -488,84 +492,6 @@ async function updatePasswordSettings(event) {
         }
     } finally {
         btn.disabled = false;
-    }
-}
-
-// ==========================================================================
-// Administrator Console
-// ==========================================================================
-
-async function loadAdminDashboard() {
-    const container = document.getElementById('adminDashboardContent');
-    if (!container) return;
-
-    const [ovRes, usersRes, logsRes] = await Promise.all([
-        apiFetch('/api/admin/overview'),
-        apiFetch('/api/admin/users'),
-        apiFetch('/api/admin/audit-logs'),
-    ]);
-    if (!ovRes.ok) {
-        container.innerHTML = `<section class="card"><div class="inline-alert warning">Administrator authorization required.</div></section>`;
-        return;
-    }
-
-    const m = ovRes.data.metrics || {};
-    const h = ovRes.data.system_health || {};
-    const users = (usersRes.data && usersRes.data.users) || [];
-    const logs = (logsRes.data && logsRes.data.logs) || [];
-
-    const userRows = users.map(u => `
-        <tr>
-            <td>${escapeHtml(u.username)}</td>
-            <td>${escapeHtml(u.email)}</td>
-            <td><span class="status-badge neutral">${escapeHtml(u.role)}</span></td>
-            <td>${escapeHtml(u.plan_id)} (${escapeHtml(u.subscription_status)})</td>
-            <td class="col-right">
-                <select class="filter-select" onchange="adminSetUserPlan('${escapeHtml(u.public_id)}', this.value)">
-                    <option value="free" ${u.plan_id === 'free' ? 'selected' : ''}>Free</option>
-                    <option value="pro" ${u.plan_id === 'pro' ? 'selected' : ''}>Pro</option>
-                    <option value="premium" ${u.plan_id === 'premium' ? 'selected' : ''}>Premium</option>
-                </select>
-            </td>
-        </tr>`).join('');
-
-    const logRows = logs.slice(0, 25).map(l => `
-        <tr>
-            <td class="tabular-nums">${escapeHtml((l.created_at || '').slice(0, 19).replace('T', ' '))}</td>
-            <td>${escapeHtml(l.actor_email || 'system')}</td>
-            <td><strong>${escapeHtml(l.action)}</strong></td>
-            <td>${escapeHtml(l.resource_type)} ${escapeHtml(l.resource_id)}</td>
-        </tr>`).join('');
-
-    container.innerHTML = `
-        <section class="kpi-grid">
-            <div class="kpi-card"><div class="kpi-top"><span class="kpi-label">Registered Users</span></div><div class="kpi-value">${m.total_users}</div><div class="kpi-meta">Free: ${m.free_users} · Pro: ${m.pro_subscribers} · Premium: ${m.premium_subscribers}</div></div>
-            <div class="kpi-card"><div class="kpi-top"><span class="kpi-label">Active Paid Subs</span></div><div class="kpi-value">${m.active_paid_subscriptions}</div><div class="kpi-meta">Expired: ${m.expired_subscriptions}</div></div>
-            <div class="kpi-card"><div class="kpi-top"><span class="kpi-label">Verified Revenue</span></div><div class="kpi-value">$${Number(m.revenue_usd || 0).toFixed(2)}</div><div class="kpi-meta">INR: ₹${Number(m.revenue_inr || 0).toLocaleString('en-IN')}</div></div>
-            <div class="kpi-card"><div class="kpi-top"><span class="kpi-label">System Health</span></div><div class="kpi-value">${escapeHtml(h.database)}</div><div class="kpi-meta">Admin: ${escapeHtml(h.configured_admin_email)}</div></div>
-        </section>
-
-        <section class="card">
-            <div class="card-header"><h2 class="card-title">User &amp; Subscription Management</h2></div>
-            <div class="table-scroll"><table class="data-table"><thead><tr><th>Username</th><th>Email</th><th>Role</th><th>Subscription</th><th class="col-right">Override Plan</th></tr></thead><tbody>${userRows}</tbody></table></div>
-        </section>
-
-        <section class="card">
-            <div class="card-header"><h2 class="card-title">Recent Audit Logs</h2></div>
-            <div class="table-scroll"><table class="data-table"><thead><tr><th>Timestamp (UTC)</th><th>Actor</th><th>Action</th><th>Resource</th></tr></thead><tbody>${logRows}</tbody></table></div>
-        </section>`;
-}
-
-async function adminSetUserPlan(publicId, planId) {
-    const { ok, data } = await apiFetch(`/api/admin/users/${encodeURIComponent(publicId)}/subscription`, {
-        method: 'POST',
-        body: JSON.stringify({ plan_id: planId }),
-    });
-    if (ok && data.success) {
-        showNotification(`Updated user plan to ${planId}.`);
-        await loadAdminDashboard();
-    } else {
-        showNotification(data.error || 'Could not update plan.', 'error');
     }
 }
 

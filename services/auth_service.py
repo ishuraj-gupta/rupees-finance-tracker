@@ -2,6 +2,7 @@
 import hashlib
 import hmac
 import json
+import math
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -225,10 +226,10 @@ class AuthService:
             return {'success': False, 'error': pw_err}, 400
 
         existing_email = User.query.filter(func.lower(User.email) == email).first()
-        if existing_email and existing_email.is_active:
+        if existing_email and (existing_email.is_active or existing_email.email_verified):
             return {'success': False, 'code': 'EMAIL_EXISTS', 'error': DUPLICATE_EMAIL_MSG}, 409
         existing_uname = User.query.filter(func.lower(User.username) == username.lower()).first()
-        if existing_uname and (existing_uname.is_active or (existing_email is None or existing_uname.id != existing_email.id)):
+        if existing_uname and (existing_uname.is_active or existing_uname.email_verified or (existing_email is None or existing_uname.id != existing_email.id)):
             return {'success': False, 'error': 'Username already exists'}, 409
 
         if not is_email_delivery_configured():
@@ -294,6 +295,8 @@ class AuthService:
         user = User.query.filter(func.lower(User.email) == email).first()
         if not user:
             return {'success': False, 'error': 'Pending registration not found.'}, 404
+        if user.email_verified and not user.is_active:
+            return {'success': False, 'code': 'ACCOUNT_SUSPENDED', 'error': 'This account has been suspended.'}, 403
 
         user.is_active = True
         user.email_verified = True
@@ -344,6 +347,12 @@ class AuthService:
                 }
 
         if not user.is_active:
+            if user.email_verified:
+                return {
+                    'success': False,
+                    'code': 'ACCOUNT_SUSPENDED',
+                    'error': 'This account has been suspended. Please contact support.',
+                }
             return {
                 'success': False,
                 'code': 'PENDING_VERIFICATION',
@@ -352,11 +361,15 @@ class AuthService:
 
         if not verify_password(user.password_hash, password):
             user.failed_login_attempts = int(user.failed_login_attempts or 0) + 1
+            locked_now = False
             if user.failed_login_attempts >= 5:
                 user.locked_until = now + timedelta(minutes=15)
+                locked_now = True
             db.session.commit()
             log_audit('LOGIN_FAILED', user_id=user.id, actor_email=user.email, resource_type='auth',
                       details={'reason': 'invalid_password', 'attempts': user.failed_login_attempts})
+            if locked_now:
+                log_audit('ACCOUNT_LOCKED', user_id=user.id, actor_email=user.email, resource_type='auth')
             return {'success': False, 'error': 'Invalid username or password'}
 
         user.failed_login_attempts = 0
@@ -457,18 +470,21 @@ class AuthService:
             if user.google_sub and user.google_sub != google_sub:
                 log_audit('GOOGLE_ACCOUNT_MISMATCH_BLOCKED', user_id=user.id, actor_email=email, resource_type='auth')
                 return {'success': False, 'code': 'GOOGLE_ACCOUNT_MISMATCH', 'error': 'This email is already linked to a different Google account.'}
+            if user.email_verified and not user.is_active:
+                log_audit('GOOGLE_SUSPENDED_LOGIN_BLOCKED', user_id=user.id, actor_email=user.email, resource_type='auth')
+                return {'success': False, 'code': 'ACCOUNT_SUSPENDED', 'error': 'This account has been suspended.'}
             # Defend against pre-registration hijacking: if claiming an unverified/inactive password account,
             # invalidate the untrusted pre-registered password hash before activating via Google.
-            if (not user.email_verified or not user.is_active) and (user.auth_provider or 'password') != 'google':
+            if not user.email_verified and (user.auth_provider or 'password') != 'google':
                 user.password_hash = hash_password(secrets.token_urlsafe(32))
                 user.auth_provider = 'google'
                 user.session_version = int(user.session_version or 1) + 1
+                user.is_active = True
                 log_audit('GOOGLE_CLAIMED_UNVERIFIED_ACCOUNT', user_id=user.id, actor_email=user.email, resource_type='auth')
             if not user.google_sub:
                 user.google_sub = google_sub
             if not user.email_verified:
                 user.email_verified = True
-            if not user.is_active:
                 user.is_active = True
             if is_admin:
                 admin_role = Role.query.filter_by(name='admin').first()
@@ -782,9 +798,16 @@ class AuthService:
         db.session.commit()
 
         sid = sess.session_uid if sess else (session.get('session_uid') or f"sess_{secrets.token_hex(8)}")
+        cookie_days = (
+            int(current_app.config.get('REMEMBER_ME_TTL_DAYS', 30))
+            if (sess and sess.remember_me and has_app_context())
+            else (int(current_app.config.get('REFRESH_TOKEN_TTL_DAYS', 7)) if has_app_context() else 7)
+        )
         access_tok = issue_access_token(user, sid, mfa_verified=True)
         refresh_tok = generate_refresh_token()
         if sess:
+            if sess.refresh_token_hash:
+                cache_set(f'rotated_rt:{sess.refresh_token_hash}', sess.session_uid, ttl_seconds=cookie_days * 86400)
             sess.refresh_token_hash = hash_refresh_token(refresh_tok)
             db.session.commit()
         log_audit('MFA_CHALLENGE_PASSED', user_id=user.id, actor_email=user.email, resource_type='mfa')
@@ -796,7 +819,7 @@ class AuthService:
                 'access_token': access_tok,
                 'refresh_token': refresh_tok,
                 'csrf_token': get_or_create_csrf_token(),
-                'cookie_days': 7,
+                'cookie_days': cookie_days,
             },
         }, 200
 
@@ -929,8 +952,9 @@ class AuthService:
         if 'default_monthly_income' in data and data['default_monthly_income'] not in (None, ''):
             try:
                 inc = float(data['default_monthly_income'])
-                if inc >= 0:
-                    user.default_monthly_income = round(inc, 2)
+                if not math.isfinite(inc) or inc < 0:
+                    return {'success': False, 'error': 'Invalid monthly income'}
+                user.default_monthly_income = round(inc, 2)
             except (TypeError, ValueError):
                 return {'success': False, 'error': 'Invalid monthly income'}
 
@@ -1020,6 +1044,44 @@ class AuthService:
         pub_id = user.public_id
         user_email = (user.email or '').lower()
         try:
+            from db.models import (
+                AdminPreference,
+                AnalyticsEvent,
+                DeletedAccountTombstone,
+                PromoRedemption,
+                RetainedAccountingRecord,
+                SupportAccessGrant,
+            )
+            # Preserve statutory verified/refunded accounting records anonymously (zero PII)
+            anon_ref = hashlib.sha256(f'deleted:{pub_id}'.encode('utf-8')).hexdigest()[:32]
+            statutory_payments = Payment.query.filter(
+                Payment.user_id == uid,
+                Payment.status.in_(['verified', 'refunded', 'partially_refunded']),
+            ).all()
+            retained_count = 0
+            for p in statutory_payments:
+                if not RetainedAccountingRecord.query.filter_by(payment_uid=p.payment_uid).first():
+                    db.session.add(RetainedAccountingRecord(
+                        payment_uid=p.payment_uid,
+                        anonymized_account_ref=anon_ref,
+                        plan_id=p.plan_id,
+                        amount_cents=p.amount_cents,
+                        discount_cents=p.discount_cents or 0,
+                        refunded_amount_cents=p.refunded_amount_cents or 0,
+                        currency=p.currency,
+                        status=p.status,
+                        provider=p.provider,
+                        provider_payment_id=p.provider_payment_id,
+                        invoice_number=p.invoice_number,
+                        original_payment_at=p.created_at,
+                    ))
+                    retained_count += 1
+
+            # Record deletion tombstone so backup restorations can reapply deletion rules
+            email_hash = hashlib.sha256(user_email.encode('utf-8')).hexdigest()
+            if not DeletedAccountTombstone.query.filter_by(public_id=pub_id).first():
+                db.session.add(DeletedAccountTombstone(public_id=pub_id, email_hash=email_hash))
+
             EmailOTPChallenge.query.filter_by(email=user_email).delete()
             MFARecoveryCode.query.filter_by(user_id=uid).delete()
             UserSession.query.filter_by(user_id=uid).delete()
@@ -1033,12 +1095,27 @@ class AuthService:
             FinancialConsent.query.filter_by(user_id=uid).delete()
             Payment.query.filter_by(user_id=uid).delete()
             UserSubscription.query.filter_by(user_id=uid).delete()
-            AuditLog.query.filter_by(user_id=uid).delete()
+            AdminPreference.query.filter_by(owner_user_id=uid).delete()
+            PromoRedemption.query.filter_by(user_id=uid).update({'user_id': None})
+            SupportAccessGrant.query.filter_by(target_user_id=uid).update({'target_user_id': None})
+            SupportAccessGrant.query.filter_by(owner_user_id=uid).update({'owner_user_id': None})
+            AnalyticsEvent.query.filter_by(user_id=uid).update({'user_id': None})
+            # Anonymize audit trail instead of destroying immutable security history
+            AuditLog.query.filter_by(user_id=uid).update({'user_id': None, 'actor_email': None})
             db.session.delete(user)
             db.session.commit()
-            log_audit('ACCOUNT_DELETED', resource_type='user', resource_id=pub_id)
+            log_audit('ACCOUNT_DELETED', resource_type='user', resource_id=pub_id,
+                      details={'retained_anonymized_accounting_records': retained_count})
             session.clear()
-            return {'success': True, 'message': 'Your account and associated personal financial data have been permanently deleted.'}
+            return {
+                'success': True,
+                'retained_accounting_records': retained_count,
+                'message': (
+                    'Your account and personal financial data have been deleted. '
+                    'Anonymized statutory payment records (if any) are retained as legally required; '
+                    'rolling encrypted backups expire automatically per our retention schedule.'
+                ),
+            }
         except Exception:
             db.session.rollback()
             return {'success': False, 'error': 'Unable to delete account right now. Please try again.'}
@@ -1198,6 +1275,8 @@ class AuthService:
             if challenge.attempts >= challenge.max_attempts:
                 challenge.consumed_at = now
             db.session.commit()
+            log_audit('OTP_FAILED', user_id=(user.id if user else None), actor_email=email,
+                      resource_type='auth', details={'purpose': purpose})
             return False, 'Incorrect email verification code.', None
 
         challenge.consumed_at = now
@@ -1212,6 +1291,20 @@ class AuthService:
             return {'success': False, 'error': err or 'Email OTP verification failed.'}
 
         now = datetime.now(timezone.utc)
+        if user.locked_until:
+            lu = user.locked_until if user.locked_until.tzinfo else user.locked_until.replace(tzinfo=timezone.utc)
+            if lu > now:
+                wait_mins = max(1, int((lu - now).total_seconds() // 60) + 1)
+                return {
+                    'success': False,
+                    'code': 'ACCOUNT_LOCKED',
+                    'error': f'Account temporarily locked due to failed attempts. Try again in {wait_mins} min.',
+                }
+        if not user.is_active:
+            if user.email_verified:
+                return {'success': False, 'code': 'ACCOUNT_SUSPENDED', 'error': 'This account has been suspended.'}
+            return {'success': False, 'code': 'PENDING_VERIFICATION', 'error': 'Verify your email with the 6-digit OTP code before signing in.'}
+
         admin_emails = get_configured_admin_emails()
         if user.email.lower() in admin_emails:
             admin_role = Role.query.filter_by(name='admin').first()
@@ -1219,7 +1312,6 @@ class AuthService:
                 user.role_id = admin_role.id
 
         user.email_verified = True
-        user.is_active = True
         user.last_login = now
         user.last_reauth_at = now
         db.session.commit()

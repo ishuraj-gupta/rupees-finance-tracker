@@ -29,6 +29,8 @@ def redact_dict(payload: dict | None) -> dict:
             out[k] = '[REDACTED]'
         elif isinstance(v, dict):
             out[k] = redact_dict(v)
+        elif isinstance(v, list):
+            out[k] = [redact_dict(x) if isinstance(x, dict) else x for x in v]
         else:
             out[k] = v
     return out

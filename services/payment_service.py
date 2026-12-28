@@ -6,11 +6,12 @@ import json
 import os
 import secrets
 import time
+from urllib.parse import urlparse
 import httpx
 import stripe
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
-from flask import current_app
+from flask import current_app, has_request_context, request
 
 from core.audit import log_audit
 from db.database import db
@@ -26,6 +27,44 @@ GOOGLE_PLAY_PRODUCTS = {
 
 def _b64url(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b'=').decode('ascii')
+
+
+def _expected_payable_cents(payment: Payment) -> int:
+    """Return expected provider charge amount respecting applied promo discount floor."""
+    base = int(payment.amount_cents or 0)
+    disc = int(payment.discount_cents or 0)
+    if disc > 0:
+        return max(100, base - disc) if base > 0 else 0
+    return base
+
+
+def _safe_redirect_url(raw_url: str, fallback_path: str) -> str:
+    """Allow only same-origin http(s) redirect targets for Stripe checkout URLs."""
+    configured = (current_app.config.get('SITE_URL') or '').strip().rstrip('/')
+    if configured:
+        base = configured
+    elif has_request_context() and request.url_root:
+        base = request.url_root.rstrip('/')
+    else:
+        base = 'https://localhost:5000'
+    fallback = f'{base}{fallback_path}'
+    cand = (raw_url or '').strip()
+    if not cand:
+        return fallback
+    if cand.startswith('/') and not cand.startswith('//'):
+        return f'{base}{cand}'
+    try:
+        parsed_base = urlparse(base)
+        parsed_cand = urlparse(cand)
+        if (
+            parsed_cand.scheme.lower() in ('http', 'https')
+            and parsed_cand.scheme.lower() == parsed_base.scheme.lower()
+            and parsed_cand.netloc.lower() == parsed_base.netloc.lower()
+        ):
+            return cand
+    except Exception:
+        pass
+    return fallback
 
 
 def _load_play_service_account() -> dict | None:
@@ -76,17 +115,33 @@ class PaymentService:
         }
 
     @staticmethod
-    def create_checkout(user: User, plan_id: str, provider: str = 'razorpay', success_url: str = '', cancel_url: str = '') -> tuple[dict, int]:
+    def create_checkout(user: User, plan_id: str, provider: str = 'razorpay',
+                        success_url: str = '', cancel_url: str = '', promo_code: str = '') -> tuple[dict, int]:
         if plan_id == 'free':
             return SubscriptionService.activate_free_plan(user, reason='downgrade_to_free'), 200
 
         plan = db.session.get(SubscriptionPlan, plan_id)
         if not plan or plan_id not in ('pro', 'premium'):
             return {'success': False, 'error': 'Invalid subscription plan'}, 400
+        if not bool(plan.is_active):
+            return {'success': False, 'error': 'This plan is currently disabled for new purchases.', 'code': 'PLAN_DISABLED'}, 400
 
         provider = (provider or 'razorpay').lower()
         if provider not in ('razorpay', 'stripe'):
             return {'success': False, 'error': 'Unsupported payment provider'}, 400
+
+        target_currency = 'INR' if provider == 'razorpay' else 'USD'
+        base_cents = int(plan.price_inr_paise) if target_currency == 'INR' else int(plan.price_usd) * 100
+        discount_cents = 0
+        promo_code_id = None
+        if promo_code and str(promo_code).strip():
+            from services.promo_service import PromoService
+            ok_promo, p_res = PromoService.validate_promo(promo_code, user, plan, currency=target_currency)
+            if not ok_promo:
+                return {'success': False, **p_res}, 400
+            discount_cents = int(p_res['discount_cents'])
+            promo_code_id = p_res['promo_id']
+        payable_cents = max(100, base_cents - discount_cents) if base_cents > 0 else 0
 
         invoice_number = f"INV-{secrets.token_hex(4).upper()}"
         payment_uid = f"pay_{secrets.token_hex(10)}"
@@ -108,7 +163,7 @@ class PaymentService:
                     'https://api.razorpay.com/v1/orders',
                     auth=(key_id, key_secret),
                     json={
-                        'amount': plan.price_inr_paise,
+                        'amount': payable_cents,
                         'currency': 'INR',
                         'receipt': invoice_number,
                         'notes': {'user_id': user.public_id, 'plan_id': plan_id},
@@ -123,7 +178,9 @@ class PaymentService:
                     payment_uid=payment_uid,
                     user_id=user.id,
                     plan_id=plan_id,
-                    amount_cents=plan.price_inr_paise,
+                    amount_cents=base_cents,
+                    discount_cents=discount_cents,
+                    promo_code_id=promo_code_id,
                     currency='INR',
                     status='created',
                     provider='razorpay',
@@ -138,7 +195,9 @@ class PaymentService:
                     'provider': 'razorpay',
                     'key_id': key_id,
                     'order_id': order_data['id'],
-                    'amount': plan.price_inr_paise,
+                    'amount': payable_cents,
+                    'base_amount': base_cents,
+                    'discount_amount': discount_cents,
                     'currency': 'INR',
                     'payment_uid': payment_uid,
                     'invoice_number': invoice_number,
@@ -159,7 +218,7 @@ class PaymentService:
 
         try:
             stripe.api_key = stripe_secret
-            amount_cents = plan.price_usd * 100
+            amount_cents = payable_cents
             checkout_session = stripe.checkout.Session.create(
                 mode='subscription',
                 payment_method_types=['card'],
@@ -174,14 +233,16 @@ class PaymentService:
                     'quantity': 1,
                 }],
                 metadata={'user_id': user.public_id, 'plan_id': plan_id, 'payment_uid': payment_uid},
-                success_url=success_url or 'https://localhost:5000/dashboard#subscription',
-                cancel_url=cancel_url or 'https://localhost:5000/pricing',
+                success_url=_safe_redirect_url(success_url, '/dashboard#subscription'),
+                cancel_url=_safe_redirect_url(cancel_url, '/pricing'),
             )
             payment = Payment(
                 payment_uid=payment_uid,
                 user_id=user.id,
                 plan_id=plan_id,
-                amount_cents=amount_cents,
+                amount_cents=base_cents,
+                discount_cents=discount_cents,
+                promo_code_id=promo_code_id,
                 currency='USD',
                 status='created',
                 provider='stripe',
@@ -243,6 +304,13 @@ class PaymentService:
         payment.provider_payment_id = payment_id
         sub = SubscriptionService.activate_paid_plan(user, payment.plan_id, 'razorpay', payment_id)
         payment.subscription_id = sub.subscription_id
+        if payment.promo_code_id:
+            from services.promo_service import PromoService
+            PromoService.record_redemption(
+                payment.promo_code_id, user.id, payment.payment_uid, payment.plan_id,
+                payment.currency, int(payment.discount_cents or 0),
+                max(0, int(payment.amount_cents or 0) - int(payment.discount_cents or 0)),
+            )
         db.session.commit()
 
         return {
@@ -263,7 +331,12 @@ class PaymentService:
         if not hmac.compare_digest(expected, signature):
             return {'success': False, 'error': 'Invalid webhook signature'}, 400
 
-        payload = json.loads(raw_body.decode('utf-8') or '{}')
+        try:
+            payload = json.loads(raw_body.decode('utf-8') or '{}')
+            if not isinstance(payload, dict):
+                raise ValueError('not a dict')
+        except ValueError:
+            return {'success': False, 'error': 'Invalid webhook JSON payload'}, 400
         payload_hash = hashlib.sha256(raw_body).hexdigest()
         ev_id = event_id or payload.get('event_id') or payload_hash
         event_type = payload.get('event', '')
@@ -295,7 +368,8 @@ class PaymentService:
             if event_type == 'payment.captured' and user:
                 ev_amount = entity.get('amount')
                 ev_currency = str(entity.get('currency') or '').upper()
-                if ev_amount is not None and int(ev_amount) != int(payment.amount_cents):
+                expected_amount = _expected_payable_cents(payment)
+                if ev_amount is not None and int(ev_amount) != expected_amount:
                     payment.status = 'failed'
                     payment.failure_reason = 'Webhook amount mismatch'
                     log_audit('PAYMENT_AMOUNT_MISMATCH', user_id=user.id, actor_email=user.email,
@@ -316,6 +390,12 @@ class PaymentService:
                     payment.provider_payment_id = payment_id
                     sub = SubscriptionService.activate_paid_plan(user, payment.plan_id, 'razorpay', payment_id or order_id)
                     payment.subscription_id = sub.subscription_id
+                    if payment.promo_code_id:
+                        from services.promo_service import PromoService
+                        PromoService.record_redemption(
+                            payment.promo_code_id, user.id, payment.payment_uid, payment.plan_id,
+                            payment.currency, int(payment.discount_cents or 0), expected_amount,
+                        )
             elif event_type == 'payment.failed':
                 payment.status = 'failed'
                 payment.failure_reason = entity.get('error_description') or 'Payment failed'
@@ -361,7 +441,8 @@ class PaymentService:
             if payment and payment.status != 'verified':
                 ev_amount = data_obj.get('amount_total')
                 ev_currency = str(data_obj.get('currency') or '').upper()
-                if ev_amount is not None and int(ev_amount) != int(payment.amount_cents):
+                expected_amount = _expected_payable_cents(payment)
+                if ev_amount is not None and int(ev_amount) != expected_amount:
                     payment.status = 'failed'
                     payment.failure_reason = 'Webhook amount mismatch'
                     log_audit('PAYMENT_AMOUNT_MISMATCH', user_id=payment.user_id,
@@ -383,6 +464,12 @@ class PaymentService:
                     payment.provider_payment_id = data_obj.get('payment_intent') or data_obj.get('subscription') or data_obj.get('id')
                     sub = SubscriptionService.activate_paid_plan(user, payment.plan_id, 'stripe', payment.provider_payment_id)
                     payment.subscription_id = sub.subscription_id
+                    if payment.promo_code_id:
+                        from services.promo_service import PromoService
+                        PromoService.record_redemption(
+                            payment.promo_code_id, user.id, payment.payment_uid, payment.plan_id,
+                            payment.currency, int(payment.discount_cents or 0), expected_amount,
+                        )
         elif event['type'] == 'invoice.payment_failed':
             sub_ref = data_obj.get('subscription')
             if sub_ref:
@@ -526,3 +613,98 @@ class PaymentService:
         except Exception:
             db.session.rollback()
             return {'success': False, 'error': 'Google Play verification failed. Please retry.'}, 502
+
+    @staticmethod
+    def sync_plan_price_with_providers(plan: SubscriptionPlan) -> dict:
+        """Honest provider sync: Razorpay orders use live DB price dynamically; Stripe syncs only when configured."""
+        status = {
+            'razorpay': {
+                'status': 'dynamic_order_pricing' if (current_app.config.get('RAZORPAY_KEY_ID') and current_app.config.get('RAZORPAY_KEY_SECRET')) else 'not_configured',
+                'note': 'Razorpay orders read updated INR paise from the database for new purchases without altering active subscriptions.',
+            },
+            'stripe': {'status': 'not_configured', 'note': 'STRIPE_SECRET_KEY is not configured; local DB price updated only.'},
+        }
+        stripe_secret = current_app.config.get('STRIPE_SECRET_KEY')
+        if stripe_secret and plan.id in ('pro', 'premium') and plan.price_usd > 0:
+            try:
+                stripe.api_key = stripe_secret
+                price_obj = stripe.Price.create(
+                    unit_amount=int(plan.price_usd) * 100,
+                    currency='usd',
+                    recurring={'interval': 'month'},
+                    product_data={'name': f'Rupees Finance Tracker — {plan.name}'},
+                )
+                plan.stripe_price_id = price_obj.id
+                status['stripe'] = {'status': 'synced', 'stripe_price_id': price_obj.id}
+            except Exception as exc:
+                status['stripe'] = {'status': 'sync_failed', 'error': str(exc)[:200]}
+        return status
+
+    @staticmethod
+    def initiate_refund(payment: Payment, amount_cents: int | None, reason: str, admin_user: User) -> tuple[dict, int]:
+        """Initiate a real refund via official provider API (fail closed 503 if unconfigured — never simulate)."""
+        from datetime import datetime, timezone
+        if payment.status not in ('verified', 'partially_refunded'):
+            return {'success': False, 'error': f'Cannot refund payment in status "{payment.status}".'}, 400
+        net_paid = max(0, int(payment.amount_cents or 0) - int(payment.discount_cents or 0))
+        already_ref = int(payment.refunded_amount_cents or 0)
+        refundable = max(0, net_paid - already_ref)
+        ref_amt = refundable if amount_cents is None else int(amount_cents)
+        if ref_amt <= 0 or ref_amt > refundable:
+            return {'success': False, 'error': f'Refund amount must be between 1 and {refundable} minor units.'}, 400
+
+        if payment.provider == 'razorpay':
+            key_id = current_app.config.get('RAZORPAY_KEY_ID')
+            key_secret = current_app.config.get('RAZORPAY_KEY_SECRET')
+            if not key_id or not key_secret:
+                return {'success': False, 'error': 'Razorpay credentials not configured; refund cannot be simulated.', 'code': 'PAYMENT_GATEWAY_NOT_CONFIGURED'}, 503
+            if not payment.provider_payment_id:
+                return {'success': False, 'error': 'Missing provider payment reference for refund.'}, 400
+            try:
+                resp = httpx.post(
+                    f'https://api.razorpay.com/v1/payments/{payment.provider_payment_id}/refund',
+                    auth=(key_id, key_secret),
+                    json={'amount': ref_amt, 'notes': {'reason': (reason or '')[:120], 'admin': admin_user.public_id}},
+                    timeout=15.0,
+                )
+                body = resp.json()
+                if resp.status_code >= 400 or 'id' not in body:
+                    return {'success': False, 'error': 'Razorpay rejected refund request.'}, 502
+                ref_id = body['id']
+            except Exception:
+                return {'success': False, 'error': 'Unable to reach Razorpay refund API.'}, 502
+        elif payment.provider == 'stripe':
+            stripe_secret = current_app.config.get('STRIPE_SECRET_KEY')
+            if not stripe_secret:
+                return {'success': False, 'error': 'Stripe credentials not configured; refund cannot be simulated.', 'code': 'PAYMENT_GATEWAY_NOT_CONFIGURED'}, 503
+            if not payment.provider_payment_id:
+                return {'success': False, 'error': 'Missing Stripe payment reference for refund.'}, 400
+            try:
+                stripe.api_key = stripe_secret
+                ref_obj = stripe.Refund.create(payment_intent=payment.provider_payment_id, amount=ref_amt)
+                ref_id = ref_obj.id
+            except Exception:
+                return {'success': False, 'error': 'Stripe rejected refund request.'}, 502
+        else:
+            return {'success': False, 'error': f'Provider "{payment.provider}" refunds must be handled through the provider console.'}, 400
+
+        prev_status = payment.status
+        payment.refunded_amount_cents = already_ref + ref_amt
+        payment.provider_refund_id = ref_id
+        payment.refunded_at = datetime.now(timezone.utc)
+        if payment.refunded_amount_cents >= net_paid:
+            payment.status = 'refunded'
+            payment.refund_status = 'full'
+        else:
+            payment.status = 'partially_refunded'
+            payment.refund_status = 'partial'
+        db.session.commit()
+
+        log_audit(
+            'ADMIN_REFUND_INITIATED',
+            user_id=admin_user.id, actor_email=admin_user.email,
+            resource_type='payment', resource_id=payment.payment_uid,
+            reason=reason, previous_value={'status': prev_status, 'refunded_cents': already_ref},
+            new_value={'status': payment.status, 'refunded_cents': payment.refunded_amount_cents, 'refund_id': ref_id},
+        )
+        return {'success': True, 'payment_uid': payment.payment_uid, 'refund_id': ref_id, 'status': payment.status, 'refunded_amount_cents': payment.refunded_amount_cents}, 200

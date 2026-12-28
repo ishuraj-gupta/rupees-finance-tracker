@@ -346,7 +346,7 @@ class TransactionService:
         monthly_totals = defaultdict(lambda: {'income': Decimal('0'), 'expense': Decimal('0'), 'savings': Decimal('0')})
         for tx_type, amount, _category, _date_val, month_val, _gst_amount in rows:
             m = month_val or ''
-            if len(m) != 7 or m[4] != '-' or not (m[:4].isdigit() and m[5:].isdigit()):
+            if len(m) != 7 or m[4] != '-' or not (m[:4].isdigit() and m[5:].isdigit()) or not (1 <= int(m[5:]) <= 12):
                 continue
             amt = to_decimal(amount)
             if tx_type == 'income':

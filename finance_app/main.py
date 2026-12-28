@@ -233,7 +233,32 @@ def settings_page():
 
 @main_bp.route('/admin')
 def admin_page():
-    return _render_protected_dashboard('admin', admin_only=True)
+    """Dedicated private owner-only control center (zero markup exposed to ordinary users)."""
+    from flask import g, session
+    user = auth_service.get_current_user_model()
+    if not user:
+        return redirect(url_for('main.login_page'))
+    if not EntitlementService.is_admin_user(user):
+        return render_template(
+            'upgrade_required.html',
+            title='Access Denied',
+            message='You do not have permission to access this resource.',
+            required_plan='Restricted',
+            back_url='/dashboard',
+        ), 403
+    if user.mfa_enabled:
+        sess = getattr(g, 'current_session', None)
+        claims = getattr(g, 'auth_claims', None) or {}
+        mfa_ok = bool(claims.get('mfa')) or bool(sess and sess.mfa_verified) or bool(session.get('mfa_verified'))
+        if not mfa_ok:
+            return render_template(
+                'upgrade_required.html',
+                title='MFA Verification Required',
+                message='Complete TOTP multi-factor authentication to enter the control center.',
+                required_plan='MFA',
+                back_url='/dashboard',
+            ), 403
+    return render_template('admin_control_center.html', owner=user)
 
 
 @main_bp.route('/robots.txt')
@@ -300,7 +325,8 @@ def android_asset_links():
 
 @main_bp.route('/sitemap.xml')
 def sitemap_xml():
-    base_url = get_site_base_url(current_app.config)
+    import html
+    base_url = html.escape(get_site_base_url(current_app.config), quote=True)
     today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
     xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'

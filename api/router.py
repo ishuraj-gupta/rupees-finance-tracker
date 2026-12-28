@@ -3,6 +3,7 @@ from flask import Blueprint
 from api import (
     admin,
     ai_budget,
+    announcements,
     auth,
     automation,
     budget,
@@ -24,4 +25,5 @@ api_bp.register_blueprint(loan.loan_bp)
 api_bp.register_blueprint(subscription.subscription_bp)
 api_bp.register_blueprint(ai_budget.ai_budget_bp)
 api_bp.register_blueprint(automation.automation_bp)
+api_bp.register_blueprint(announcements.announcements_bp)
 api_bp.register_blueprint(admin.admin_bp)

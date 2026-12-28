@@ -1,7 +1,7 @@
 """Basic monthly budget API endpoints (Free & above)"""
 from flask import Blueprint, jsonify, request
 
-from core.security import csrf_protect
+from core.security import csrf_protect, get_json_dict
 from services.budget_service import BudgetService
 from services.entitlement_service import require_feature
 
@@ -13,7 +13,7 @@ budget_service = BudgetService()
 @require_feature('basic_budget_planning', 'free')
 @csrf_protect
 def api_create_budget():
-    data = request.get_json(silent=True) or {}
+    data = get_json_dict()
     month_year = data.get('month_year')
     category_budgets = data.get('category_budgets', {})
 
@@ -34,7 +34,7 @@ def api_get_budget_progress(month_year):
 @require_feature('basic_budget_planning', 'free')
 @csrf_protect
 def api_get_budget_suggestions():
-    data = request.get_json(silent=True) or {}
+    data = get_json_dict()
     try:
         income = float(data.get('income', 0))
         savings_target = int(data.get('savings_target', 20))

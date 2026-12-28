@@ -249,7 +249,7 @@ def _migration_003_add_plan_selection_completed(app):
     inspector = inspect(db.engine)
     cols = {c['name'] for c in inspector.get_columns('users')}
     if 'plan_selection_completed' not in cols:
-        db.session.execute(text('ALTER TABLE users ADD COLUMN plan_selection_completed BOOLEAN NOT NULL DEFAULT 1'))
+        db.session.execute(text('ALTER TABLE users ADD COLUMN plan_selection_completed BOOLEAN NOT NULL DEFAULT TRUE'))
         db.session.commit()
 
 
@@ -279,7 +279,7 @@ def _migration_006_add_email_otp_support(app):
     inspector = inspect(db.engine)
     cols = {c['name'] for c in inspector.get_columns('users')}
     if 'email_verified' not in cols:
-        db.session.execute(text('ALTER TABLE users ADD COLUMN email_verified BOOLEAN NOT NULL DEFAULT 1'))
+        db.session.execute(text('ALTER TABLE users ADD COLUMN email_verified BOOLEAN NOT NULL DEFAULT TRUE'))
         db.session.commit()
 
 
@@ -288,7 +288,7 @@ def _migration_007_zero_trust_security_upgrade(app):
     inspector = inspect(db.engine)
     user_cols = {c['name'] for c in inspector.get_columns('users')}
     if 'is_active' not in user_cols:
-        db.session.execute(text('ALTER TABLE users ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT 1'))
+        db.session.execute(text('ALTER TABLE users ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT TRUE'))
     if 'session_version' not in user_cols:
         db.session.execute(text('ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 1'))
     if 'failed_login_attempts' not in user_cols:
@@ -299,7 +299,7 @@ def _migration_007_zero_trust_security_upgrade(app):
     if 'last_reauth_at' not in user_cols:
         db.session.execute(text(f'ALTER TABLE users ADD COLUMN last_reauth_at {dt_type}'))
     if 'mfa_enabled' not in user_cols:
-        db.session.execute(text('ALTER TABLE users ADD COLUMN mfa_enabled BOOLEAN NOT NULL DEFAULT 0'))
+        db.session.execute(text('ALTER TABLE users ADD COLUMN mfa_enabled BOOLEAN NOT NULL DEFAULT FALSE'))
     if 'totp_secret_enc' not in user_cols:
         db.session.execute(text('ALTER TABLE users ADD COLUMN totp_secret_enc TEXT'))
 
@@ -345,6 +345,104 @@ def _migration_010_add_perf_indexes(app):
     db.session.commit()
 
 
+DEFAULT_RETENTION_POLICIES = [
+    ('aggregated_analytics', 'Aggregated Non-Identifying Analytics', None, None, False, 'retain',
+     'Retain indefinitely only when individual re-identification is not reasonably possible.'),
+    ('raw_analytics_events', 'Raw Analytics Events', 90, 7, False, 'delete',
+     'Delete or aggregate raw section/error analytics events after 90 days.'),
+    ('auth_security_events', 'Login & Auth Security Events', 180, 30, False, 'delete',
+     'Retain necessary security metadata without passwords or tokens for 180 days.'),
+    ('failed_login_rate_limits', 'Failed Login & Rate-Limit Events', 180, 30, False, 'delete',
+     'Minimize IP and device metadata; prune after 180 days.'),
+    ('admin_audit_logs', 'Admin Audit Logs', 730, 365, True, 'retain',
+     'Tamper-resistant audit trail retained 2 years unless extended by legal hold.'),
+    ('support_access_records', 'Exceptional Support-Access Records', 730, 365, True, 'retain',
+     'Retain reason, scope, owner, and accessed record refs for 2 years.'),
+    ('campaign_performance_events', 'Campaign Performance Events', 365, 30, False, 'aggregate',
+     'Retain campaign-level events 12 months; keep non-identifying totals longer.'),
+    ('expired_promo_codes', 'Expired/Exhausted Promo Codes', 730, 365, True, 'retain',
+     'Preserve promo redemption and accounting history for 2 years.'),
+    ('user_operational_data', 'User Account Operational Data', None, None, False, 'anonymize',
+     'Retained while account is active; deleted or anonymized upon account closure.'),
+    ('subscription_records', 'Subscription Records', 2555, 365, True, 'retain',
+     'Preserve billing and entitlement history as legally/contractually required.'),
+    ('payment_tax_records', 'Payment & Tax Accounting Records', 2920, 2555, True, 'retain',
+     'Preserve anonymized accounting evidence for applicable statutory tax period (~8 yrs INR review).'),
+    ('temporary_admin_exports', 'Temporary Admin Exports (CSV/PDF)', 1, 1, False, 'delete',
+     'Expire and delete private export files automatically after 24 hours.'),
+    ('temporary_support_grants', 'Temporary Support-Access Permissions', 1, 1, False, 'expire',
+     'Hard maximum 30-minute read-only grant; automatically revoked on expiry.'),
+    ('diagnostic_logs', 'Application Diagnostic Logs', 30, 7, False, 'delete',
+     'Redact sensitive data and rotate logs every 30 days.'),
+    ('backups', 'Encrypted Rolling Backups', 35, 7, False, 'expire',
+     'Target 35-day rolling retention; never delete sole remaining recoverable backup.'),
+]
+
+
+def _migration_011_owner_admin_and_retention(app):
+    """Add additive columns for owner admin control center, promos, refunds, audit correlation & retention."""
+    inspector = inspect(db.engine)
+    dt_type = 'TIMESTAMP WITH TIME ZONE' if db.engine.dialect.name == 'postgresql' else 'DATETIME'
+
+    if 'subscription_plans' in inspector.get_table_names():
+        cols = {c['name'] for c in inspector.get_columns('subscription_plans')}
+        if 'promo_price_usd' not in cols:
+            db.session.execute(text('ALTER TABLE subscription_plans ADD COLUMN promo_price_usd INTEGER'))
+        if 'promo_price_inr_paise' not in cols:
+            db.session.execute(text('ALTER TABLE subscription_plans ADD COLUMN promo_price_inr_paise INTEGER'))
+        if 'stripe_price_id' not in cols:
+            db.session.execute(text('ALTER TABLE subscription_plans ADD COLUMN stripe_price_id VARCHAR(128)'))
+        if 'razorpay_plan_id' not in cols:
+            db.session.execute(text('ALTER TABLE subscription_plans ADD COLUMN razorpay_plan_id VARCHAR(128)'))
+
+    if 'payments' in inspector.get_table_names():
+        cols = {c['name'] for c in inspector.get_columns('payments')}
+        if 'discount_cents' not in cols:
+            db.session.execute(text('ALTER TABLE payments ADD COLUMN discount_cents INTEGER NOT NULL DEFAULT 0'))
+        if 'promo_code_id' not in cols:
+            db.session.execute(text('ALTER TABLE payments ADD COLUMN promo_code_id INTEGER'))
+        if 'payment_method_category' not in cols:
+            db.session.execute(text('ALTER TABLE payments ADD COLUMN payment_method_category VARCHAR(32)'))
+        if 'refunded_amount_cents' not in cols:
+            db.session.execute(text('ALTER TABLE payments ADD COLUMN refunded_amount_cents INTEGER NOT NULL DEFAULT 0'))
+        if 'refund_status' not in cols:
+            db.session.execute(text("ALTER TABLE payments ADD COLUMN refund_status VARCHAR(32) NOT NULL DEFAULT 'none'"))
+        if 'provider_refund_id' not in cols:
+            db.session.execute(text('ALTER TABLE payments ADD COLUMN provider_refund_id VARCHAR(128)'))
+        if 'refunded_at' not in cols:
+            db.session.execute(text(f'ALTER TABLE payments ADD COLUMN refunded_at {dt_type}'))
+
+    if 'audit_logs' in inspector.get_table_names():
+        cols = {c['name'] for c in inspector.get_columns('audit_logs')}
+        if 'request_id' not in cols:
+            db.session.execute(text('ALTER TABLE audit_logs ADD COLUMN request_id VARCHAR(64)'))
+        if 'reason' not in cols:
+            db.session.execute(text('ALTER TABLE audit_logs ADD COLUMN reason VARCHAR(255)'))
+        if 'previous_value_json' not in cols:
+            db.session.execute(text('ALTER TABLE audit_logs ADD COLUMN previous_value_json TEXT'))
+        if 'new_value_json' not in cols:
+            db.session.execute(text('ALTER TABLE audit_logs ADD COLUMN new_value_json TEXT'))
+        if 'status' not in cols:
+            db.session.execute(text("ALTER TABLE audit_logs ADD COLUMN status VARCHAR(32) NOT NULL DEFAULT 'success'"))
+
+    db.session.commit()
+    db.create_all()
+
+    from db.models import RetentionPolicy
+    for cat, label, days, min_days, floor, mode, desc in DEFAULT_RETENTION_POLICIES:
+        if not RetentionPolicy.query.filter_by(category=cat).first():
+            db.session.add(RetentionPolicy(
+                category=cat,
+                label=label,
+                retention_days=days,
+                min_retention_days=min_days,
+                is_statutory_floor=floor,
+                handling_mode=mode,
+                description=desc,
+            ))
+    db.session.commit()
+
+
 MIGRATIONS = [
     ('001_seed_roles_and_plans', 'Seed roles, Free/Pro/Premium plans, and feature entitlements', _migration_001_seed_roles_and_plans),
     ('002_import_legacy_json', 'Non-destructive import of legacy users.json and user_data JSON files', _migration_002_import_legacy_json),
@@ -356,6 +454,7 @@ MIGRATIONS = [
     ('008_add_needs_password_setup', 'Add needs_password_setup flag for new Google registrations', _migration_008_add_needs_password_setup),
     ('009_unique_normalized_email_index', 'Enforce case-insensitive unique normalized email index safely', _migration_009_unique_normalized_email_index),
     ('010_add_perf_indexes', 'Add indexes on audit_logs.created_at and user_sessions active lookup', _migration_010_add_perf_indexes),
+    ('011_owner_admin_and_retention', 'Add owner-only admin control center, promo, refund, campaign & retention tables/columns', _migration_011_owner_admin_and_retention),
 ]
 
 

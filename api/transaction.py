@@ -1,7 +1,7 @@
 """Transaction API endpoints"""
 from flask import Blueprint, jsonify, request
 
-from core.security import csrf_protect
+from core.security import csrf_protect, get_json_dict, rate_limit
 from services.entitlement_service import require_feature
 from services.transaction_service import TransactionService
 
@@ -13,7 +13,7 @@ transaction_service = TransactionService()
 @require_feature('transaction_management', 'free')
 @csrf_protect
 def api_add_transaction():
-    data = request.get_json(silent=True) or {}
+    data = get_json_dict()
     result = transaction_service.add_transaction(data)
     return jsonify(result), (200 if result.get('success') else 400)
 
@@ -22,7 +22,7 @@ def api_add_transaction():
 @require_feature('transaction_management', 'free')
 @csrf_protect
 def api_update_transaction(transaction_id):
-    data = request.get_json(silent=True) or {}
+    data = get_json_dict()
     result = transaction_service.update_transaction(transaction_id, data)
     status = 200 if result.get('success') else (404 if result.get('error') == 'Transaction not found' else 400)
     return jsonify(result), status
@@ -73,6 +73,7 @@ def _safe_excel_text(value) -> str:
 
 @transactions_bp.route('/export/excel', methods=['GET'])
 @require_feature('transaction_management', 'free')
+@rate_limit(20, 60, 'excel_export')
 def api_export_excel():
     """Generate a professionally formatted, user-scoped .xlsx workbook for transactions."""
     from datetime import datetime, timedelta, timezone

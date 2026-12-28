@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+
+{% block title %}Owner Control Center — Rupees Finance Tracker{% endblock %}
+{% block robots %}<meta name="robots" content="noindex, nofollow, noarchive">{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+{% endblock %}
+
+{% block content %}
+<div class="adm-shell">
+    <aside class="adm-sidebar" id="admSidebar" aria-label="Control center navigation">
+        <div class="adm-brand">
+            <img src="{{ url_for('static', filename='img/logo-mark.svg') }}" alt="" width="30" height="30">
+            <div>
+                <strong>Rupees Admin</strong>
+                <span>Owner Control Center</span>
+            </div>
+        </div>
+
+        <nav class="adm-nav" id="admNav">
+            <button type="button" class="adm-nav-btn active" data-sec="overview">Overview</button>
+            <button type="button" class="adm-nav-btn" data-sec="users">Users</button>
+            <button type="button" class="adm-nav-btn" data-sec="subscriptions">Subscriptions</button>
+            <button type="button" class="adm-nav-btn" data-sec="plans">Pricing &amp; Plans</button>
+            <button type="button" class="adm-nav-btn" data-sec="promos">Promo Codes</button>
+            <button type="button" class="adm-nav-btn" data-sec="payments">Payments</button>
+            <button type="button" class="adm-nav-btn" data-sec="campaigns">Advertisements</button>
+            <button type="button" class="adm-nav-btn" data-sec="analytics">Analytics</button>
+            <button type="button" class="adm-nav-btn" data-sec="security">Security &amp; Monitoring</button>
+            <button type="button" class="adm-nav-btn" data-sec="audit">Audit Logs</button>
+            <button type="button" class="adm-nav-btn" data-sec="reports">Reports</button>
+            <button type="button" class="adm-nav-btn" data-sec="retention">Data Retention &amp; Privacy</button>
+            <button type="button" class="adm-nav-btn" data-sec="settings">Settings</button>
+        </nav>
+
+        <div class="adm-sidebar-foot">
+            <a href="/dashboard" class="btn btn-secondary btn-sm btn-full">Customer App</a>
+            <button type="button" class="btn btn-danger-outline btn-sm btn-full" onclick="adminLogout()">Sign Out</button>
+        </div>
+    </aside>
+
+    <div class="adm-main">
+        <header class="adm-topbar">
+            <div class="adm-topbar-left">
+                <button type="button" class="adm-menu-toggle" aria-label="Toggle menu" onclick="document.getElementById('admSidebar').classList.toggle('open')">&#9776;</button>
+                <div>
+                    <h1 id="admPageTitle">Overview</h1>
+                    <span class="adm-subtitle">Private Owner Session · {{ owner.email }}</span>
+                </div>
+            </div>
+            <div class="adm-topbar-right">
+                <select id="admDateRange" aria-label="Date range filter" onchange="onAdmRangeChange()">
+                    <option value="today">Today</option>
+                    <option value="7d">Last 7 days</option>
+                    <option value="30d" selected>Last 30 days</option>
+                    <option value="90d">Last 90 days</option>
+                    <option value="year">This year</option>
+                    <option value="custom">Custom range</option>
+                </select>
+                <input type="date" id="admStartDate" style="display:none;" aria-label="Start date">
+                <input type="date" id="admEndDate" style="display:none;" aria-label="End date">
+                <button type="button" class="btn btn-primary btn-sm" onclick="refreshAdminSection()">Refresh</button>
+            </div>
+        </header>
+
+        <main class="adm-content" id="admContent" aria-live="polite">
+            <div class="adm-card"><p>Loading owner control center...</p></div>
+        </main>
+    </div>
+</div>
+
+<!-- Reauthentication / Confirmation Modal -->
+<div class="modal-backdrop" id="admModal" role="dialog" aria-modal="true" aria-labelledby="admModalTitle">
+    <div class="modal-card" style="max-width:480px;">
+        <div class="card-header">
+            <h2 class="card-title" id="admModalTitle">Confirm Action</h2>
+            <button type="button" class="icon-delete-btn" onclick="closeAdmModal()" aria-label="Close modal">&times;</button>
+        </div>
+        <div id="admModalBody"></div>
+    </div>
+</div>
+
+<div id="admToast" class="adm-toast" role="status" aria-live="polite"></div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{{ url_for('static', filename='js/admin.js') }}" defer></script>
+{% endblock %}

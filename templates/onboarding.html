@@ -23,6 +23,7 @@
         </div>
 
         <form id="onboardingForm" onsubmit="saveOnboarding(event)" class="auth-form-stack">
+            <div id="onboardingError" class="alert-banner error" role="alert" style="display:none;"><span id="onboardingErrorText"></span></div>
             <div class="form-grid two-col-form">
                 <div class="field-group">
                     <label for="onboardIncome">Estimated Monthly Income (₹, optional)</label>
@@ -50,12 +51,36 @@
 const CSRF_TOKEN = document.querySelector('meta[name="csrf-token"]')?.content || '';
 
 async function submitOnboarding(payload) {
-    const res = await fetch('/api/onboarding', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF_TOKEN },
-        body: JSON.stringify(payload)
-    });
-    if (res.ok) window.location.href = '/dashboard';
+    const errBox = document.getElementById('onboardingError');
+    const errText = document.getElementById('onboardingErrorText');
+    const btn = document.getElementById('onboardSaveBtn');
+    if (errBox) errBox.style.display = 'none';
+    try {
+        const res = await fetch('/api/onboarding', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF_TOKEN },
+            body: JSON.stringify(payload)
+        });
+        if (res.ok) {
+            window.location.href = '/dashboard';
+            return;
+        }
+        const data = await res.json().catch(() => ({}));
+        if (errText && errBox) {
+            errText.textContent = data.error || 'Could not save preferences. Please retry.';
+            errBox.style.display = 'block';
+        }
+    } catch {
+        if (errText && errBox) {
+            errText.textContent = 'Network error. Please retry.';
+            errBox.style.display = 'block';
+        }
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = 'Save & Open Dashboard';
+        }
+    }
 }
 
 async function saveOnboarding(event) {

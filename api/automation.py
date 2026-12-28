@@ -1,7 +1,7 @@
 """Premium Automated Financial Tracking & RBI Account Aggregator API endpoints"""
 from flask import Blueprint, jsonify, request
 
-from core.security import csrf_protect
+from core.security import csrf_protect, get_json_dict
 from services.aa_integration_service import AAIntegrationService
 from services.entitlement_service import get_authenticated_user, require_feature
 
@@ -20,7 +20,7 @@ def api_automation_overview():
 @csrf_protect
 def api_create_consent():
     user = get_authenticated_user()
-    data = request.get_json(silent=True) or {}
+    data = get_json_dict()
     payload, status = AAIntegrationService.initiate_consent(user, data)
     return jsonify(payload), status
 
@@ -48,7 +48,7 @@ def api_disconnect_account(account_uid):
 @csrf_protect
 def api_recategorize_synced(synced_id):
     user = get_authenticated_user()
-    data = request.get_json(silent=True) or {}
+    data = get_json_dict()
     category = data.get('category', '')
     if not category:
         return jsonify({'success': False, 'error': 'Category is required'}), 400

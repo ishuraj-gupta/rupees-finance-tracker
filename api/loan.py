@@ -1,7 +1,7 @@
 """Loan EMI & affordability API endpoints (Free & above)"""
 from flask import Blueprint, jsonify, request
 
-from core.security import csrf_protect
+from core.security import csrf_protect, get_json_dict
 from services.entitlement_service import require_feature
 from services.loan_service import LoanService
 
@@ -13,7 +13,7 @@ loan_service = LoanService()
 @require_feature('loan_emi_calculator', 'free')
 @csrf_protect
 def api_calculate_emi():
-    data = request.get_json(silent=True) or {}
+    data = get_json_dict()
     try:
         principal = float(data.get('principal', 0))
         annual_rate = float(data.get('annual_rate', 0))
@@ -29,7 +29,7 @@ def api_calculate_emi():
 @require_feature('loan_emi_calculator', 'free')
 @csrf_protect
 def api_compare_loans():
-    data = request.get_json(silent=True) or {}
+    data = get_json_dict()
     loans = data.get('loans', [])
     result = loan_service.compare_loans(loans)
     return jsonify(result), (200 if result.get('success') else 400)
@@ -39,7 +39,7 @@ def api_compare_loans():
 @require_feature('loan_affordability', 'free')
 @csrf_protect
 def api_check_affordability():
-    data = request.get_json(silent=True) or {}
+    data = get_json_dict()
     try:
         monthly_income = float(data.get('monthly_income', 0))
         existing_emis = float(data.get('existing_emis', 0))

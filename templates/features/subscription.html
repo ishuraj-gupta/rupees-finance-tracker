@@ -26,9 +26,9 @@
                 {% if plan.id == 'free' %}
                 <button type="button" class="btn btn-secondary btn-full" onclick="activateFreePlan()">Get Started — Free</button>
                 {% elif plan.id == 'pro' %}
-                <button type="button" class="btn btn-primary btn-full" onclick="startCheckout('pro')">Upgrade to Pro — $6/month</button>
+                <button type="button" class="btn btn-primary btn-full" onclick="startCheckout('pro')">Upgrade to Pro — ${{ plan.price_usd }}/month</button>
                 {% else %}
-                <button type="button" class="btn btn-navy btn-full" onclick="startCheckout('premium')">Get Premium — $19/month</button>
+                <button type="button" class="btn btn-navy btn-full" onclick="startCheckout('premium')">Get Premium — ${{ plan.price_usd }}/month</button>
                 {% endif %}
             </div>
         </article>

@@ -213,6 +213,14 @@ class _BoundedAtomicMemoryStore:
         with self._lock:
             return self._data.pop(key, None)
 
+    def pop(self, key: str):
+        now = time.time()
+        with self._lock:
+            entry = self._data.pop(key, None)
+            if not entry or entry[1] < now:
+                return None
+            return entry[0]
+
     def reset(self):
         with self._lock:
             self._data.clear()
@@ -258,10 +266,7 @@ def cache_pop(key: str):
             return val
         except Exception as exc:
             raise CacheUnavailableError('Security cache service is temporarily unavailable.') from exc
-    val = _memory_cache.get(key)
-    if val is not None:
-        _memory_cache.delete(key)
-    return val
+    return _memory_cache.pop(key)
 
 
 def cache_incr_window(key: str, window_seconds: int) -> tuple[int, int]:
@@ -307,12 +312,18 @@ def get_or_create_csrf_token() -> str:
     return token
 
 
+def get_json_dict() -> dict:
+    """Safely return parsed JSON body only when it is a JSON object (dict)."""
+    raw = request.get_json(silent=True)
+    return raw if isinstance(raw, dict) else {}
+
+
 def validate_csrf() -> bool:
     if has_app_context() and not current_app.config.get('CSRF_ENABLED', True):
         return True
     expected_sess = session.get('csrf_token')
     expected_cookie = request.cookies.get('rf_csrf_token')
-    provided = request.headers.get('X-CSRF-Token') or (request.get_json(silent=True) or {}).get('csrf_token')
+    provided = request.headers.get('X-CSRF-Token') or get_json_dict().get('csrf_token')
     if not provided:
         return False
     if expected_sess and hmac.compare_digest(str(expected_sess), str(provided)):
@@ -629,7 +640,8 @@ def set_auth_cookies(response, access_token: str, refresh_token: str, csrf_token
 
 
 def clear_auth_cookies(response):
-    response.delete_cookie('rf_access_token', path='/')
-    response.delete_cookie('rf_refresh_token', path='/api')
-    response.delete_cookie('rf_csrf_token', path='/')
+    secure = bool(current_app.config.get('SESSION_COOKIE_SECURE', False)) if has_app_context() else False
+    response.delete_cookie('rf_access_token', path='/', httponly=True, secure=secure, samesite='Lax')
+    response.delete_cookie('rf_refresh_token', path='/api', httponly=True, secure=secure, samesite='Lax')
+    response.delete_cookie('rf_csrf_token', path='/', httponly=False, secure=secure, samesite='Lax')
     return response
