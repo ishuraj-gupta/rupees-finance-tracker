@@ -3,7 +3,6 @@
     <div class="page-header">
         <div>
             <h1 class="page-title">Financial Reports</h1>
-            <p class="page-subtitle">Monthly cash flow tables, GST breakdown, and exportable statements</p>
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
             <button type="button" class="btn btn-secondary btn-sm" id="shareReportBtn" style="display: none;" onclick="shareSummaryNative()">
@@ -31,7 +30,6 @@
     <div class="page-header">
         <div>
             <h1 class="page-title">Account Settings</h1>
-            <p class="page-subtitle">Manage your profile details, financial defaults, and password</p>
         </div>
     </div>
 
@@ -123,7 +121,7 @@
                 <h2 class="card-title" style="color: var(--color-danger);">Delete Account Permanently</h2>
             </div>
             <p class="muted-note" style="margin-bottom: 12px;">
-                Permanently erases your profile, transactions, budgets, AI plans, and linked AA handles. Cancel any active Google Play or web subscription first to prevent future renewals.
+                Permanently deletes your account, transactions, budgets, and saved plans. Cancel any active subscription first to prevent future renewals.
             </p>
             <form onsubmit="deleteUserAccount(event)" class="auth-form-stack">
                 <div class="field-group">

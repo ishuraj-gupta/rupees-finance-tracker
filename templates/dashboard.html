@@ -34,7 +34,6 @@
                         <h1 class="page-title">
                             {% if entitlements.is_admin %}Admin &amp; Financial Overview{% elif entitlements.plan_id == 'premium' %}Premium Financial Overview{% elif entitlements.plan_id == 'pro' %}Pro Financial Overview{% else %}Financial Overview{% endif %}
                         </h1>
-                        <p class="page-subtitle">Real-time cash flow, savings rate, and financial year performance in INR</p>
                     </div>
                 </div>
 
@@ -117,7 +116,7 @@
                     <div class="metric-card">
                         <div class="metric-label">Estimated GST</div>
                         <div class="metric-value" id="gst-paid">₹0.00</div>
-                        <div class="metric-sublabel">Computed on expense categories</div>
+                        <div class="metric-sublabel">Based on expense categories</div>
                     </div>
                     <div class="metric-card">
                         <div class="metric-label">Total Entries</div>
@@ -134,7 +133,6 @@
                 <div class="page-header">
                     <div>
                         <h1 class="page-title">Transactions Ledger</h1>
-                        <p class="page-subtitle">Search, filter, edit, delete, and export your complete INR transaction history</p>
                     </div>
                     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                         <button type="button" class="btn btn-secondary btn-sm" onclick="exportData()">
@@ -176,7 +174,6 @@
                 <div class="page-header">
                     <div>
                         <h1 class="page-title">Financial Analytics</h1>
-                        <p class="page-subtitle">30-day running balance curve and category spend distribution</p>
                     </div>
                 </div>
                 <section class="card">

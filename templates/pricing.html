@@ -26,9 +26,9 @@
         <h1>Select your Rupees Finance Tracker plan</h1>
         <p>
             {% if is_initial_selection %}
-            Choose how you want to manage your finances to activate your workspace. Free is ready immediately; Pro and Premium unlock after verified payment.
+            Choose a plan to activate your workspace.
             {% else %}
-            Upgrade, downgrade, or review plan differences below. Paid changes take effect after verified backend payment.
+            Compare plans and switch anytime.
             {% endif %}
         </p>
     </section>
@@ -62,7 +62,7 @@
             <ul class="plan-features">
                 <li><i data-lucide="check" class="icon-sm text-success"></i> Income &amp; expense tracking (add, edit, delete)</li>
                 <li><i data-lucide="check" class="icon-sm text-success"></i> Financial dashboard, analytics &amp; FY savings</li>
-                <li><i data-lucide="check" class="icon-sm text-success"></i> Basic monthly budget planning &amp; JSON export</li>
+                <li><i data-lucide="check" class="icon-sm text-success"></i> Basic monthly budget planning, Excel &amp; JSON export</li>
                 <li><i data-lucide="check" class="icon-sm text-success"></i> Currency converter, Loan EMI &amp; affordability tools</li>
             </ul>
             <div class="pricing-cta">
@@ -135,20 +135,19 @@
     <section class="card" style="margin-top: 24px;" id="pricingGatewayCard">
         <div class="card-header">
             <h2 class="card-title">Payment Method for Paid Plans</h2>
-            <span class="muted-note">Paid entitlements activate only after backend payment verification</span>
         </div>
         <div class="gateway-row" id="webGatewaysRow">
             <label class="gateway-option">
                 <input type="radio" name="pricingProvider" value="razorpay" checked>
-                <span><strong>Razorpay (India)</strong> — UPI, Cards, NetBanking (INR) · {{ 'Configured' if gateways.razorpay.configured else 'Credentials pending' }}</span>
+                <span><strong>Razorpay (India)</strong> — UPI, Cards, NetBanking (INR)</span>
             </label>
             <label class="gateway-option">
                 <input type="radio" name="pricingProvider" value="stripe">
-                <span><strong>Stripe (International)</strong> — Cards (USD) · {{ 'Configured' if gateways.stripe.configured else 'Credentials pending' }}</span>
+                <span><strong>Stripe (International)</strong> — Cards (USD)</span>
             </label>
         </div>
         <div id="androidPlayBillingBox" style="display: none;">
-            <p class="muted-note" style="margin-bottom: 10px;">Android subscriptions are billed securely through <strong>Google Play Billing</strong> and verified on our backend before activating.</p>
+            <p class="muted-note" style="margin-bottom: 10px;">Android subscriptions are billed securely through <strong>Google Play</strong>.</p>
             <button type="button" class="btn btn-secondary btn-sm" onclick="restorePlayPurchases()">Restore Google Play Purchases</button>
         </div>
     </section>
@@ -156,7 +155,7 @@
     <!-- Feature Comparison Matrix -->
     <section class="card comparison-card" aria-label="Feature comparison matrix">
         <div class="card-header">
-            <h2 class="card-title">Plan Differences &amp; Feature Comparison</h2>
+            <h2 class="card-title">Feature Comparison</h2>
         </div>
         <div class="table-scroll">
             <table class="data-table">
@@ -169,7 +168,7 @@
                     </tr>
                 </thead>
                 <tbody>
-                    <tr><td>Income &amp; expense tracking, edit/delete, JSON export</td><td>Included</td><td>Included</td><td>Included</td></tr>
+                    <tr><td>Income &amp; expense tracking, edit/delete, Excel &amp; JSON export</td><td>Included</td><td>Included</td><td>Included</td></tr>
                     <tr><td>Financial analytics, FY savings &amp; GST summary</td><td>Included</td><td>Included</td><td>Included</td></tr>
                     <tr><td>Currency converter, Loan EMI &amp; Affordability</td><td>Included</td><td>Included</td><td>Included</td></tr>
                     <tr><td>Basic monthly budget planning</td><td>Included</td><td>Included</td><td>Included</td></tr>

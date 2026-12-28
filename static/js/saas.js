@@ -150,7 +150,7 @@ function renderAIBudgetPlan(data) {
 
             <div class="two-col-split" style="margin-top: 14px;">
                 <div class="loan-details-box">
-                    <h4>Category Limits (Excluding Loans/EMIs)</h4>
+                    <h4>Category Limits</h4>
                     ${allocRows}
                 </div>
                 <div class="loan-details-box">
@@ -235,7 +235,7 @@ async function loadAutomationOverview() {
                 <span class="status-badge ${prov.credentials_configured ? 'success' : 'neutral'}">${prov.credentials_configured ? 'Connected' : 'Setup Pending'}</span>
             </div>
             <p class="muted-note">${escapeHtml(prov.note || 'Read-only financial data synchronization via licensed RBI Account Aggregators.')}</p>
-            ${!prov.credentials_configured ? `<div class="inline-alert info">Live bank sync activates once RBI Account Aggregator API credentials are configured on your server. Your credentials and OTPs are never requested.</div>` : ''}
+            ${!prov.credentials_configured ? `<div class="inline-alert info">Live bank sync is currently unavailable. Your banking passwords and OTPs are never requested.</div>` : ''}
         </section>
 
         <section class="card">

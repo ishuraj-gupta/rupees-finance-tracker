@@ -19,31 +19,7 @@
         <div class="onboarding-head">
             <span class="status-badge neutral">Plan: {{ entitlements.plan_id | upper }}</span>
             <h1>Welcome, {{ user.username }}</h1>
-            <p>Your personal finance workspace is ready. Configure your baseline targets below or jump straight to your dashboard.</p>
-        </div>
-
-        <div class="onboarding-highlights">
-            <div class="highlight-item">
-                <i data-lucide="wallet" class="icon-md text-navy"></i>
-                <div>
-                    <strong>INR Ledger &amp; FY Tracking</strong>
-                    <span>Record transactions, track GST estimates, and monitor April–March savings.</span>
-                </div>
-            </div>
-            <div class="highlight-item">
-                <i data-lucide="calculator" class="icon-md text-green"></i>
-                <div>
-                    <strong>Calculators &amp; Monthly Budgets</strong>
-                    <span>Currency converter, home/personal loan EMI tools, and basic monthly budgets included free.</span>
-                </div>
-            </div>
-            <div class="highlight-item">
-                <i data-lucide="sparkles" class="icon-md text-saffron"></i>
-                <div>
-                    <strong>AI Planning &amp; Automation</strong>
-                    <span>Upgrade anytime to unlock Pro AI daily/weekly/monthly budgeting or Premium bank sync.</span>
-                </div>
-            </div>
+            <p>Set your optional monthly income and financial goal, or skip straight to your dashboard.</p>
         </div>
 
         <form id="onboardingForm" onsubmit="saveOnboarding(event)" class="auth-form-stack">
