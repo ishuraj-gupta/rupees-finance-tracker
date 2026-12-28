@@ -32,7 +32,7 @@
                 <div class="page-header">
                     <div>
                         <h1 class="page-title">
-                            {% if entitlements.is_admin %}Admin &amp; Financial Overview{% elif entitlements.plan_id == 'premium' %}Premium Financial Overview{% elif entitlements.plan_id == 'pro' %}Pro Financial Overview{% else %}Financial Overview{% endif %}
+                            {% if entitlements.is_admin %}Admin &amp; Your Finances{% elif entitlements.plan_id == 'premium' %}Your Finances · Premium{% elif entitlements.plan_id == 'pro' %}Your Finances · Pro{% else %}Your Finances{% endif %}
                         </h1>
                     </div>
                 </div>
@@ -41,9 +41,9 @@
                 {% include "partials/stats_cards.html" %}
 
                 <!-- Quick Record Transaction -->
-                <section class="card" aria-label="Record transaction">
+                <section class="card" aria-label="Add transaction">
                     <div class="card-header">
-                        <h2 class="card-title">Record Transaction</h2>
+                        <h2 class="card-title">Add Transaction</h2>
                     </div>
                     <div class="form-grid transaction-grid">
                         <div class="field-group">
@@ -70,7 +70,7 @@
                             <input type="text" id="description" placeholder="Optional note">
                         </div>
                         <div class="field-group btn-action-group">
-                            <button type="button" id="addTxBtn" class="btn btn-primary" data-magnetic onclick="addTransaction()">Add Entry</button>
+                            <button type="button" id="addTxBtn" class="btn btn-primary" data-magnetic onclick="addTransaction()">Add Transaction</button>
                         </div>
                     </div>
                 </section>
@@ -79,7 +79,7 @@
                 <div class="charts-grid">
                     <section class="card">
                         <div class="card-header">
-                            <h2 class="card-title">Monthly Income vs Expenses (₹)</h2>
+                            <h2 class="card-title">Monthly Cash Flow (₹)</h2>
                         </div>
                         <div class="chart-container" id="monthlyChartBox">
                             <canvas id="monthlyChart"></canvas>
@@ -88,7 +88,7 @@
 
                     <section class="card">
                         <div class="card-header">
-                            <h2 class="card-title">Expense Category Distribution (₹)</h2>
+                            <h2 class="card-title">Spending by Category (₹)</h2>
                         </div>
                         <div class="chart-container" id="categoryChartBox">
                             <canvas id="categoryChart"></canvas>
@@ -103,7 +103,7 @@
                 <!-- Secondary Financial Indicators -->
                 <section class="metrics-grid" aria-label="Financial indicators">
                     <div class="metric-card">
-                        <div class="metric-label">Emergency Runway</div>
+                        <div class="metric-label">Emergency Buffer</div>
                         <div class="metric-value" id="emergency-fund">0.0</div>
                         <div class="metric-sublabel">Months of expenses covered</div>
                         <div class="progress-track"><div class="progress-fill" id="emergency-fund-bar" style="width: 0%"></div></div>
@@ -133,7 +133,7 @@
             <div id="transactionsView" class="saas-view">
                 <div class="page-header">
                     <div>
-                        <h1 class="page-title">Transactions Ledger</h1>
+                        <h1 class="page-title">Transactions</h1>
                     </div>
                     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                         <button type="button" class="btn btn-secondary btn-sm" onclick="exportData()">
@@ -180,11 +180,11 @@
             <div id="analyticsView" class="saas-view">
                 <div class="page-header">
                     <div>
-                        <h1 class="page-title">Financial Analytics</h1>
+                        <h1 class="page-title">Spending Report</h1>
                     </div>
                 </div>
                 <section class="card">
-                    <div class="card-header"><h2 class="card-title">30-Day Running Balance (₹)</h2></div>
+                    <div class="card-header"><h2 class="card-title">30-Day Balance (₹)</h2></div>
                     <div class="chart-container"><canvas id="dailyChart"></canvas></div>
                 </section>
                 <div id="analyticsSummaryCards"></div>

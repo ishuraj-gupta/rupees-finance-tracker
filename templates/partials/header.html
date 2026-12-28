@@ -54,22 +54,22 @@
                     <a href="/reports" class="glass-menu-item {% if initial_view == 'reports' %}active{% endif %}" data-view="reports" role="menuitem" onclick="return navigateView(event, 'reports', '/reports')">
                         <i data-lucide="file-spreadsheet" class="icon-sm"></i>
                         <div>
-                            <span class="menu-item-title">Financial Reports</span>
-                            <span class="menu-item-sub">Monthly statements &amp; GST breakdown</span>
+                            <span class="menu-item-title">Reports</span>
+                            <span class="menu-item-sub">Monthly summary &amp; GST</span>
                         </div>
                     </a>
                     <a href="/calculators" class="glass-menu-item {% if initial_view == 'calculators' %}active{% endif %}" data-view="calculators" role="menuitem" onclick="return navigateView(event, 'calculators', '/calculators')">
                         <i data-lucide="calculator" class="icon-sm"></i>
                         <div>
                             <span class="menu-item-title">Loan Calculators</span>
-                            <span class="menu-item-sub">EMI &amp; affordability estimates</span>
+                            <span class="menu-item-sub">EMI &amp; affordability check</span>
                         </div>
                     </a>
                     <a href="/currency-converter" class="glass-menu-item {% if initial_view == 'currency' %}active{% endif %}" data-view="currency" role="menuitem" onclick="return navigateView(event, 'currency', '/currency-converter')">
                         <i data-lucide="arrow-left-right" class="icon-sm"></i>
                         <div>
                             <span class="menu-item-title">Currency Converter</span>
-                            <span class="menu-item-sub">9 global currencies to INR</span>
+                            <span class="menu-item-sub">Convert currencies to INR</span>
                         </div>
                     </a>
                     {% if entitlements.is_admin %}
