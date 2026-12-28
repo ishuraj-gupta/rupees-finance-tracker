@@ -53,7 +53,6 @@
 <main class="auth-layout">
     <!-- Left Column: Product Overview -->
     <section class="auth-showcase" aria-label="Platform overview">
-        <div class="eyebrow-pill">Indian Rupee (₹) Finance</div>
         <h1 class="showcase-title">Take control of your money with intelligent financial tracking, budgeting, and personalized insights.</h1>
         <p class="showcase-copy">
             Track your income and expenses in ₹, plan monthly budgets, and estimate loan EMIs in one place.
@@ -169,14 +168,14 @@
                     <div class="cf-turnstile" id="loginTurnstile" data-sitekey="{{ turnstile_site_key }}"></div>
                     {% else %}
                     <div class="captcha-row">
-                        <img id="loginCaptchaImg" src="" alt="5-character security code" width="168" height="46" class="captcha-svg-img">
+                        <img id="loginCaptchaImg" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='168' height='46' viewBox='0 0 168 46'%3E%3Crect width='168' height='46' rx='8' fill='%23F8FAFC' stroke='%23CBD5E1'/%3E%3C/svg%3E" alt="5-character security code" width="168" height="46" class="captcha-svg-img">
                         <input type="text" id="loginCaptchaAnswer" maxlength="5" autocapitalize="characters" oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,5)" placeholder="5-char code" autocomplete="off" required>
                     </div>
                     {% endif %}
                 </div>
                 {% endif %}
 
-                <label style="display:flex;align-items:center;gap:8px;font-size:0.8rem;color:var(--text-secondary);cursor:pointer;">
+                <label style="display:flex;align-items:center;gap:8px;margin:2px 0 4px;font-size:0.8rem;color:var(--text-secondary);cursor:pointer;">
                     <input type="checkbox" id="loginRememberMe" style="width:15px;height:15px;">
                     <span>Keep me signed in for 30 days</span>
                 </label>
@@ -253,7 +252,7 @@
                     <div class="cf-turnstile" id="regTurnstile" data-sitekey="{{ turnstile_site_key }}"></div>
                     {% else %}
                     <div class="captcha-row">
-                        <img id="regCaptchaImg" src="" alt="5-character security code" width="168" height="46" class="captcha-svg-img">
+                        <img id="regCaptchaImg" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='168' height='46' viewBox='0 0 168 46'%3E%3Crect width='168' height='46' rx='8' fill='%23F8FAFC' stroke='%23CBD5E1'/%3E%3C/svg%3E" alt="5-character security code" width="168" height="46" class="captcha-svg-img">
                         <input type="text" id="regCaptchaAnswer" maxlength="5" autocapitalize="characters" oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,5)" placeholder="5-char code" autocomplete="off" required>
                     </div>
                     {% endif %}

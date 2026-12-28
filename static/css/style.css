@@ -107,29 +107,25 @@ code, pre { font-variant-numeric: slashed-zero; }
 
 .floating-nav-wrap {
     position: sticky;
-    top: 12px;
+    top: 0;
     z-index: 70;
     width: 100%;
     padding: 0 20px;
-    pointer-events: none;
+    background: var(--bg-surface);
+    border-bottom: 1px solid var(--border-subtle);
+    box-shadow: var(--shadow-xs);
 }
 
 .floating-glass-nav {
-    pointer-events: auto;
     max-width: 1320px;
     margin: 0 auto;
-    min-height: 56px;
-    padding: 6px 12px 6px 14px;
+    min-height: 58px;
+    padding: 6px 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    border-radius: 16px;
-    background: rgba(255, 255, 255, 0.86);
-    backdrop-filter: blur(14px) saturate(160%);
-    -webkit-backdrop-filter: blur(14px) saturate(160%);
-    border: 1px solid rgba(226, 232, 240, 0.92);
-    box-shadow: 0 8px 28px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.04);
+    background: transparent;
     position: relative;
 }
 
@@ -206,16 +202,14 @@ code, pre { font-variant-numeric: slashed-zero; }
 .glass-dropdown-menu {
     display: none;
     position: absolute;
-    top: calc(100% + 10px);
+    top: calc(100% + 8px);
     left: 0;
     min-width: 248px;
     padding: 6px;
-    border-radius: 14px;
-    background: rgba(255, 255, 255, 0.96);
-    backdrop-filter: blur(16px) saturate(160%);
-    -webkit-backdrop-filter: blur(16px) saturate(160%);
-    border: 1px solid rgba(226, 232, 240, 0.95);
-    box-shadow: 0 14px 36px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.05);
+    border-radius: var(--radius-lg);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    box-shadow: var(--shadow-md);
     z-index: 80;
 }
 

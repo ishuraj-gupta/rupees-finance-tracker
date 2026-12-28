@@ -72,17 +72,18 @@ body.auth-page {
 .mini-plans-grid {
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    max-width: 520px;
+    gap: 12px;
+    max-width: 480px;
     margin-bottom: 12px;
 }
 
 .mini-plan-card {
-    background: var(--bg-surface);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-md);
-    padding: 12px 15px;
-    box-shadow: var(--shadow-xs);
+    background: transparent;
+    border: none;
+    border-left: 2px solid var(--border-strong);
+    border-radius: 0;
+    padding: 2px 0 2px 14px;
+    box-shadow: none;
 }
 
 .mini-plan-card.highlighted { border-color: var(--border-subtle); }
@@ -276,6 +277,10 @@ body.auth-page {
     letter-spacing: 0.16em;
     font-weight: 600;
 }
+.otp-row input::placeholder {
+    letter-spacing: normal;
+    font-weight: 400;
+}
 
 .req-star {
     color: var(--color-danger);
@@ -338,22 +343,22 @@ body.auth-page {
 @media (max-width: 960px) {
     .auth-page .public-nav { display: flex; }
     .auth-page .segmented-tabs { display: none; }
-    .auth-layout { grid-template-columns: 1fr; padding: 28px 16px; }
-    .auth-card-wrap { justify-self: stretch; max-width: 100%; }
+    .auth-layout { grid-template-columns: 1fr; padding: 24px 16px; gap: 28px; }
+    .auth-card-wrap { order: -1; justify-self: stretch; max-width: 100%; }
     .mini-plans-grid { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 640px) {
     .public-topbar-inner {
-        height: auto;
-        min-height: 60px;
-        padding: 10px 14px;
-        flex-wrap: wrap;
-        gap: 10px;
+        height: 56px;
+        padding: 0 14px;
+        flex-wrap: nowrap;
+        gap: 8px;
     }
-    .brand-link img { max-height: 28px; width: auto; }
-    .public-nav { flex-wrap: wrap; gap: 8px; max-width: 100%; }
-    .showcase-title { font-size: 1.55rem; }
+    .brand-link img { max-height: 26px; width: auto; }
+    .public-nav { flex-wrap: nowrap; gap: 6px; flex-shrink: 0; }
+    .public-nav .btn-sm { padding: 6px 10px; font-size: 0.76rem; white-space: nowrap; }
+    .showcase-title { font-size: 1.45rem; }
     .two-col-form { grid-template-columns: 1fr; }
 }
 
