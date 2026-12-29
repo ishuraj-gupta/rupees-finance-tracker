@@ -447,6 +447,9 @@ code, pre { font-variant-numeric: slashed-zero; }
 
 .mobile-glass-drawer.open {
     display: block;
+    max-height: calc(100dvh - 132px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
 }
 
 .mobile-drawer-section {

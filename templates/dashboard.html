@@ -280,7 +280,7 @@
     <a href="/budgets" class="dock-item {% if initial_view == 'budgets' %}active{% endif %}" data-view="budgets" onclick="return navigateView(event, 'budgets', '/budgets')">
         <i data-lucide="sliders" class="icon-sm"></i><span>Budgets</span>
     </a>
-    <button type="button" class="dock-item" onclick="toggleMobileNav(true)">
+    <button type="button" class="dock-item" id="mobileMoreBtn" aria-expanded="false" aria-controls="mobileGlassDrawer" onclick="toggleMobileNav()">
         <i data-lucide="grid" class="icon-sm"></i><span>More</span>
     </button>
 </nav>

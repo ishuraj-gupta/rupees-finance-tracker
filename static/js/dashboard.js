@@ -191,11 +191,16 @@ function toggleNavDropdown(menuId, triggerBtn) {
 function toggleMobileNav(forceState) {
     const drawer = document.getElementById('mobileGlassDrawer');
     const toggleBtn = document.getElementById('mobileMenuToggle');
+    const moreBtn = document.getElementById('mobileMoreBtn');
     if (!drawer) return;
     const open = typeof forceState === 'boolean' ? forceState : !drawer.classList.contains('open');
     if (open) closeNavMenus();
     drawer.classList.toggle('open', open);
     if (toggleBtn) toggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (moreBtn) {
+        moreBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        moreBtn.classList.toggle('active', open);
+    }
 }
 
 function navigateView(event, viewName, routePath) {
@@ -237,7 +242,7 @@ function updateNotificationsMenu() {
 document.addEventListener('click', event => {
     const insideNav = event.target.closest('.fnav-dropdown');
     const insideDrawer = event.target.closest('#mobileGlassDrawer');
-    const isToggle = event.target.closest('#mobileMenuToggle');
+    const isToggle = event.target.closest('#mobileMenuToggle, #mobileMoreBtn');
     if (!insideNav) closeNavMenus();
     if (!insideDrawer && !isToggle) toggleMobileNav(false);
 });
