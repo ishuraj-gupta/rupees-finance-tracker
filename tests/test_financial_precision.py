@@ -275,6 +275,12 @@ def test_analytics_periods_custom_and_future_projection(auth_client):
     d_today = today.strftime('%Y-%m-%d')
     d_future_end = (today + timedelta(days=10)).strftime('%Y-%m-%d')
 
+    # With 0 transactions, future projection must report insufficient_data and NOT emit a flat placeholder line
+    empty_f = auth_client.get('/api/daily?period=weekly&include_future=1').get_json()
+    assert empty_f['has_transactions'] is False
+    assert empty_f['projection_status'] == 'insufficient_data'
+    assert empty_f['projected_balances'] == []
+
     auth_client.post('/api/transaction', json={
         'type': 'income', 'amount': '10000', 'category': 'Salary', 'date': d_past
     })
@@ -285,11 +291,13 @@ def test_analytics_periods_custom_and_future_projection(auth_client):
     w = auth_client.get('/api/daily?period=weekly').get_json()
     assert len(w['dates']) == 7
     assert w['has_future'] is False
+    assert w['projection_status'] == 'disabled'
     assert w['summary']['ending_balance'] == 8000.0
 
     wf = auth_client.get('/api/daily?period=weekly&include_future=1').get_json()
     assert len(wf['dates']) == 14
     assert wf['has_future'] is True
+    assert wf['projection_status'] == 'computed'
     assert wf['projected_balances'][-1] is not None
     assert wf['projected_balances'][-1] > 8000.0
 

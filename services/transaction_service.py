@@ -432,6 +432,7 @@ class TransactionService:
         opening_balance = Decimal('0')
         earliest_past_date = None
         total_past_net = Decimal('0')
+        past_tx_count = 0
         period_income = Decimal('0')
         period_expense = Decimal('0')
 
@@ -444,6 +445,7 @@ class TransactionService:
             signed_amt = amt if tx_type == 'income' else -amt
 
             if tx_d <= today:
+                past_tx_count += 1
                 total_past_net += signed_amt
                 if earliest_past_date is None or tx_d < earliest_past_date:
                     earliest_past_date = tx_d
@@ -457,7 +459,8 @@ class TransactionService:
                     period_expense += amt
                 by_day[date_val].append((tx_type, amt))
 
-        if earliest_past_date is not None:
+        has_sufficient_history = past_tx_count >= 2
+        if earliest_past_date is not None and has_sufficient_history:
             hist_span = max(1, (today - earliest_past_date).days + 1)
             hist_daily_net = total_past_net / Decimal(hist_span)
         else:
@@ -470,6 +473,10 @@ class TransactionService:
         projected_running = None
         last_actual_idx = -1
         any_future = end_d > today
+        projection_status = (
+            'computed' if (any_future and has_sufficient_history)
+            else ('insufficient_data' if any_future else 'disabled')
+        )
 
         if granularity == 'day':
             cur = start_d
@@ -516,8 +523,10 @@ class TransactionService:
                     projected_balances.append(float(round_decimal(projected_running, 2)))
                 cur_idx += 1
 
-        if any_future and 0 <= last_actual_idx < len(projected_balances):
+        if projection_status == 'computed' and 0 <= last_actual_idx < len(projected_balances):
             projected_balances[last_actual_idx] = balances[last_actual_idx]
+        elif projection_status != 'computed':
+            projected_balances = []
 
         projected_end = next(
             (x for x in reversed(projected_balances) if x is not None),
@@ -529,6 +538,9 @@ class TransactionService:
             'balances': balances,
             'projected_balances': projected_balances,
             'has_future': any_future,
+            'has_transactions': len(rows) > 0,
+            'past_tx_count': past_tx_count,
+            'projection_status': projection_status,
             'period': period_norm,
             'granularity': granularity,
             'start_date': start_d.strftime('%Y-%m-%d'),

@@ -14,14 +14,15 @@ function setAnalyticsPeriod(period, btnEl) {
     if (currentAnalyticsPeriod === 'custom') {
         const startInput = document.getElementById('analyticsStartDate');
         const endInput = document.getElementById('analyticsEndDate');
+        const futureChecked = !!document.getElementById('analyticsFutureToggle')?.checked;
         if (startInput && !startInput.value) {
             const d = new Date();
-            d.setDate(d.getDate() - 15);
+            d.setDate(d.getDate() - 30);
             startInput.value = d.toISOString().slice(0, 10);
         }
         if (endInput && !endInput.value) {
             const d = new Date();
-            d.setDate(d.getDate() + 30);
+            if (futureChecked) d.setDate(d.getDate() + 30);
             endInput.value = d.toISOString().slice(0, 10);
         }
     }
@@ -30,6 +31,12 @@ function setAnalyticsPeriod(period, btnEl) {
 
 function applyCustomAnalyticsRange() {
     currentAnalyticsPeriod = 'custom';
+    const endVal = document.getElementById('analyticsEndDate')?.value || '';
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const futureToggle = document.getElementById('analyticsFutureToggle');
+    if (futureToggle && endVal) {
+        futureToggle.checked = endVal > todayStr;
+    }
     loadAnalyticsView();
 }
 
@@ -38,9 +45,20 @@ async function loadAnalyticsView() {
     if (errBox) {
         errBox.style.display = 'none';
         errBox.textContent = '';
+        errBox.className = 'inline-alert warning';
     }
 
-    const futureChecked = !!document.getElementById('analyticsFutureToggle')?.checked;
+    const futureToggle = document.getElementById('analyticsFutureToggle');
+    let futureChecked = !!futureToggle?.checked;
+    const todayStr = new Date().toISOString().slice(0, 10);
+
+    if (currentAnalyticsPeriod === 'custom') {
+        const endInput = document.getElementById('analyticsEndDate');
+        if (endInput && !futureChecked && endInput.value && endInput.value > todayStr) {
+            endInput.value = todayStr;
+        }
+    }
+
     const params = new URLSearchParams({
         period: currentAnalyticsPeriod,
         include_future: futureChecked ? '1' : '0',
@@ -58,6 +76,10 @@ async function loadAnalyticsView() {
         }
         params.set('start_date', sVal);
         params.set('end_date', eVal);
+        if (eVal > todayStr && futureToggle) {
+            futureChecked = true;
+            futureToggle.checked = true;
+        }
     }
 
     const { ok, data } = await apiFetch('/api/daily?' + params.toString());
@@ -77,28 +99,74 @@ async function loadAnalyticsView() {
             yearly: 'Yearly Balance (₹)',
             custom: `Custom Balance (${data.start_date || ''} → ${data.end_date || ''})`,
         };
-        titleEl.textContent = (labelsMap[currentAnalyticsPeriod] || 'Balance (₹)') + (data.has_future ? ' + Future' : '');
+        const showFutureSuffix = futureChecked && data.has_future;
+        titleEl.textContent = (labelsMap[currentAnalyticsPeriod] || 'Balance (₹)') + (showFutureSuffix ? ' + Future Projection' : '');
     }
+
+    if (errBox) {
+        if (data.has_future && data.projection_status === 'insufficient_data') {
+            errBox.className = 'inline-alert info';
+            errBox.textContent = 'Future projection: insufficient data (add at least 2 recorded transactions to compute a trend).';
+            errBox.style.display = 'block';
+        } else if (!data.has_transactions) {
+            errBox.className = 'inline-alert info';
+            errBox.textContent = 'No transactions recorded yet — add income or expenses to see your running balance trend.';
+            errBox.style.display = 'block';
+        }
+    }
+
+    const balances = data.balances || [];
+    const projected = Array.isArray(data.projected_balances) ? data.projected_balances : [];
+    const hasComputedProjection = futureChecked && data.has_future && data.projection_status === 'computed' && projected.length > 0;
 
     const datasets = [{
         label: 'Running Balance (₹)',
-        data: data.balances || [],
+        data: balances,
         borderColor: '#000078',
         backgroundColor: 'rgba(29, 78, 216, 0.08)',
+        borderWidth: 2.2,
+        pointRadius: balances.length > 45 ? 0 : 2,
+        pointHoverRadius: 5,
         fill: true,
         tension: 0.25,
     }];
-    if (data.has_future && Array.isArray(data.projected_balances)) {
+    if (hasComputedProjection) {
         datasets.push({
             label: 'Projected Future Balance (₹)',
-            data: data.projected_balances,
+            data: projected,
             borderColor: '#0F766E',
             backgroundColor: 'rgba(15, 118, 110, 0.06)',
+            borderWidth: 2.2,
             borderDash: [6, 4],
+            pointRadius: 0,
+            pointHoverRadius: 5,
             fill: false,
             tension: 0.25,
             spanGaps: false,
         });
+    }
+
+    const allNums = balances.concat(hasComputedProjection ? projected : []).filter(v => typeof v === 'number' && Number.isFinite(v));
+    const minVal = allNums.length ? Math.min(...allNums) : 0;
+    const maxVal = allNums.length ? Math.max(...allNums) : 0;
+    const isFlatZero = allNums.length > 0 && minVal === 0 && maxVal === 0;
+
+    const yScale = {
+        grid: { color: '#F1F5F9' },
+        grace: '10%',
+        ticks: {
+            maxTicksLimit: 6,
+            color: '#64748B',
+            font: { size: 11 },
+            padding: 8,
+            callback: v => formatRupees(v),
+        },
+    };
+    if (isFlatZero) {
+        yScale.min = 0;
+        yScale.suggestedMax = 1000;
+    } else if (minVal >= 0) {
+        yScale.beginAtZero = true;
     }
 
     const canvas = document.getElementById('dailyChart');
@@ -113,9 +181,35 @@ async function loadAnalyticsView() {
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
+                interaction: { mode: 'index', intersect: false },
+                layout: { padding: { top: 8, right: 16, bottom: 4, left: 4 } },
+                plugins: {
+                    legend: {
+                        display: true,
+                        position: 'top',
+                        align: 'end',
+                        labels: { usePointStyle: true, boxWidth: 8, padding: 16, font: { size: 12 } },
+                    },
+                    tooltip: {
+                        callbacks: {
+                            label: ctx => `${ctx.dataset.label}: ${formatRupees(ctx.parsed.y)}`,
+                        },
+                    },
+                },
                 scales: {
-                    x: { grid: { display: false } },
-                    y: { grid: { color: '#F1F5F9' }, ticks: { callback: v => formatRupees(v) } },
+                    x: {
+                        grid: { display: false },
+                        ticks: {
+                            autoSkip: true,
+                            maxTicksLimit: 8,
+                            maxRotation: 0,
+                            minRotation: 0,
+                            padding: 8,
+                            color: '#64748B',
+                            font: { size: 11 },
+                        },
+                    },
+                    y: yScale,
                 },
             },
         });
@@ -124,8 +218,8 @@ async function loadAnalyticsView() {
     const summaryEl = document.getElementById('analyticsSummaryCards');
     if (summaryEl && data.summary) {
         const s = data.summary;
-        const endLabel = data.has_future ? 'Projected End Balance' : 'Ending Balance';
-        const endVal = data.has_future ? s.projected_end_balance : s.ending_balance;
+        const endLabel = hasComputedProjection ? 'Projected End Balance' : 'Ending Balance';
+        const endVal = hasComputedProjection ? s.projected_end_balance : s.ending_balance;
         summaryEl.innerHTML = `
             <div class="kpi-card">
                 <div class="kpi-label">Period Income</div>
