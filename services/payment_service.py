@@ -13,7 +13,7 @@ import stripe
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 from flask import current_app, has_request_context, request
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from core.audit import log_audit
 from db.database import db
@@ -203,7 +203,11 @@ class PaymentService:
                     'payment_uid': payment_uid,
                     'invoice_number': invoice_number,
                 }, 200
+            except SQLAlchemyError:
+                db.session.rollback()
+                return {'success': False, 'error': 'Unable to record Razorpay payment order.'}, 500
             except Exception:
+                db.session.rollback()
                 return {'success': False, 'error': 'Unable to reach Razorpay payment service.'}, 502
 
         # Stripe Checkout
@@ -259,7 +263,11 @@ class PaymentService:
                 'checkout_url': checkout_session.url,
                 'payment_uid': payment_uid,
             }, 200
+        except SQLAlchemyError:
+            db.session.rollback()
+            return {'success': False, 'error': 'Unable to record Stripe checkout session.'}, 500
         except Exception:
+            db.session.rollback()
             return {'success': False, 'error': 'Unable to initialize Stripe checkout right now.'}, 502
 
     @staticmethod
@@ -272,7 +280,11 @@ class PaymentService:
         if not order_id or not payment_id or not signature:
             return {'success': False, 'error': 'Missing Razorpay verification parameters'}, 400
 
-        payment = Payment.query.filter_by(user_id=user.id, provider='razorpay', provider_order_id=order_id).first()
+        try:
+            payment = Payment.query.filter_by(user_id=user.id, provider='razorpay', provider_order_id=order_id).with_for_update().first()
+        except SQLAlchemyError:
+            db.session.rollback()
+            payment = Payment.query.filter_by(user_id=user.id, provider='razorpay', provider_order_id=order_id).first()
         if not payment:
             return {'success': False, 'error': 'Payment order not found'}, 404
 
@@ -685,12 +697,22 @@ class PaymentService:
     def initiate_refund(payment: Payment, amount_cents: int | None, reason: str, admin_user: User) -> tuple[dict, int]:
         """Initiate a real refund via official provider API (fail closed 503 if unconfigured — never simulate)."""
         from datetime import datetime, timezone
+        try:
+            locked_payment = Payment.query.filter_by(id=payment.id).with_for_update().first()
+            if locked_payment:
+                payment = locked_payment
+        except SQLAlchemyError:
+            db.session.rollback()
+
         if payment.status not in ('verified', 'partially_refunded'):
             return {'success': False, 'error': f'Cannot refund payment in status "{payment.status}".'}, 400
         net_paid = _expected_payable_cents(payment)
         already_ref = int(payment.refunded_amount_cents or 0)
         refundable = max(0, net_paid - already_ref)
-        ref_amt = refundable if amount_cents is None else int(amount_cents)
+        try:
+            ref_amt = refundable if amount_cents is None else int(amount_cents)
+        except (ValueError, TypeError):
+            return {'success': False, 'error': 'Invalid refund amount.'}, 400
         if ref_amt <= 0 or ref_amt > refundable:
             return {'success': False, 'error': f'Refund amount must be between 1 and {refundable} minor units.'}, 400
 

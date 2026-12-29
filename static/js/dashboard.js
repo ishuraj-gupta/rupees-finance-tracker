@@ -436,16 +436,10 @@ function showView(viewName, skipHash = false) {
 }
 
 async function refreshActiveView() {
-    const btn = document.getElementById('refreshBtn');
-    if (btn) btn.disabled = true;
-    try {
-        await checkAuth();
-        await loadAllData();
-        showView(activeView, true);
-        showNotification('Workspace refreshed.');
-    } finally {
-        if (btn) btn.disabled = false;
-    }
+    await checkAuth();
+    await loadAllData();
+    showView(activeView, true);
+    showNotification('Workspace refreshed.');
 }
 
 function updateCategories() {

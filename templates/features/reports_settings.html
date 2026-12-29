@@ -113,7 +113,7 @@
                 <strong style="display:block;font-size:0.85rem;margin-bottom:6px;">Administrator TOTP MFA</strong>
                 <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
                     <button type="button" class="btn btn-navy btn-sm" onclick="enrollAdminMfa()">Enroll TOTP Authenticator</button>
-                    <input type="text" id="mfaEnrollVerifyCode" placeholder="6-digit TOTP" style="max-width:140px;height:34px;padding:0 10px;border:1px solid var(--border-strong);border-radius:6px;">
+                    <input type="text" id="mfaEnrollVerifyCode" placeholder="6-digit TOTP" aria-label="6-digit TOTP verification code" style="max-width:140px;height:34px;padding:0 10px;border:1px solid var(--border-strong);border-radius:6px;">
                     <button type="button" class="btn btn-secondary btn-sm" onclick="verifyAdminMfaEnroll()">Verify MFA</button>
                 </div>
                 <div id="mfaEnrollDetails" class="muted-note" style="margin-top:8px;word-break:break-all;"></div>

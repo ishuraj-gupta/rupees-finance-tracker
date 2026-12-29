@@ -159,6 +159,7 @@ def _migration_002_import_legacy_json(app):
     if not isinstance(raw_users, dict):
         return
 
+    inserted_tx = False
     for username, udata in raw_users.items():
         if not isinstance(udata, dict):
             continue
@@ -220,6 +221,7 @@ def _migration_002_import_legacy_json(app):
                         gst_rate=tx.get('gst_rate'),
                         source='manual',
                     ))
+                    inserted_tx = True
             except Exception:
                 pass
 
@@ -242,6 +244,11 @@ def _migration_002_import_legacy_json(app):
                 pass
 
     db.session.commit()
+    if inserted_tx and db.engine.dialect.name == 'postgresql':
+        db.session.execute(text(
+            "SELECT setval(pg_get_serial_sequence('transactions', 'id'), COALESCE((SELECT MAX(id) FROM transactions), 1), true)"
+        ))
+        db.session.commit()
 
 
 def _migration_003_add_plan_selection_completed(app):

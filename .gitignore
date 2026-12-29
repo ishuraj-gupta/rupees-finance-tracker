@@ -5,6 +5,7 @@ __pycache__/
 .Python
 env/
 venv/
+.venv/
 ENV/
 build/
 develop-eggs/
@@ -27,11 +28,14 @@ htmlcov/
 .env
 .env.local
 .env.production
+.env.*
+!.env.example
 users.json
 user_data/
 *.db
 *.sqlite
 .DS_Store
+desktop.ini
 .vscode/
 .idea/
 *.log

@@ -4,6 +4,8 @@ import re
 from collections import defaultdict
 from decimal import Decimal
 
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+
 from core.budget_manager import IndianBudgetPlanner
 from core.finance_tracker import round_decimal, round_money, to_decimal
 from db.database import db
@@ -54,7 +56,23 @@ class BudgetService:
                 categories_json=json.dumps(cleaned),
                 total_budget=total,
             ))
-        db.session.commit()
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            existing = Budget.query.filter_by(user_id=user.id, month_year=month_year).first()
+            if not existing:
+                return {'success': False, 'error': 'Unable to save budget right now.'}
+            existing.categories_json = json.dumps(cleaned)
+            existing.total_budget = total
+            try:
+                db.session.commit()
+            except SQLAlchemyError:
+                db.session.rollback()
+                return {'success': False, 'error': 'Unable to save budget right now.'}
+        except SQLAlchemyError:
+            db.session.rollback()
+            return {'success': False, 'error': 'Unable to save budget right now.'}
 
         return {
             'success': True,

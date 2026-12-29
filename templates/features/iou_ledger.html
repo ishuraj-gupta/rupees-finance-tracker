@@ -112,7 +112,7 @@
             <button type="button" class="btn btn-secondary btn-sm" data-iou-filter="overdue" onclick="setIouFilter('overdue', this)">Overdue</button>
             <button type="button" class="btn btn-secondary btn-sm" data-iou-filter="settled" onclick="setIouFilter('settled', this)">Settled</button>
         </div>
-        <input type="text" id="iouSearchInput" placeholder="Search person or email..." oninput="renderIouCards()" style="max-width:240px; min-width:180px;">
+        <input type="text" id="iouSearchInput" placeholder="Search person or email..." aria-label="Search person, email, or notes" oninput="renderIouCards()" style="max-width:240px; min-width:180px;">
     </div>
 
     <div id="iouList" class="iou-list"></div>
@@ -129,7 +129,7 @@
             <div id="iouInterestBreakdown" class="inline-alert info" style="margin-bottom:12px;"></div>
             <form onsubmit="submitIouRepayment(event)" class="auth-form-stack" style="margin-bottom:14px;">
                 <input type="hidden" id="iouRepayUid">
-                <div class="form-grid" style="grid-template-columns: 1fr 1fr; gap:10px;">
+                <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:10px;">
                     <div class="field-group">
                         <label for="iouRepayAmt">Repayment Amount (₹)</label>
                         <input type="number" id="iouRepayAmt" min="0.01" step="0.01" required>

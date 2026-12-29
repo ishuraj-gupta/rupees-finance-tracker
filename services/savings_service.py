@@ -3,7 +3,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from core.audit import log_audit
 from core.finance_tracker import round_decimal, to_decimal
@@ -149,11 +149,15 @@ class SavingsService:
         if not name:
             return {'success': False, 'error': 'Goal name is required.'}, 400
 
-        target = to_decimal(data.get('target_amount'), default=Decimal('-1'))
+        try:
+            target = to_decimal(data.get('target_amount'), default=Decimal('-1'))
+            initial = to_decimal(data.get('initial_amount', 0), default=Decimal('-1'))
+        except (ValueError, TypeError):
+            return {'success': False, 'error': 'Invalid numeric amount.'}, 400
+
         if target <= 0 or target > MAX_GOAL_AMOUNT:
             return {'success': False, 'error': 'Target amount must be greater than zero.'}, 400
 
-        initial = to_decimal(data.get('initial_amount', 0), default=Decimal('-1'))
         if initial < 0 or initial > MAX_GOAL_AMOUNT:
             return {'success': False, 'error': 'Initial saved amount cannot be negative.'}, 400
 
@@ -206,7 +210,11 @@ class SavingsService:
                 description='Initial goal deposit',
             ))
 
-        db.session.commit()
+        try:
+            db.session.commit()
+        except SQLAlchemyError:
+            db.session.rollback()
+            return {'success': False, 'error': 'Unable to create savings goal right now.'}, 500
         log_audit('SAVINGS_GOAL_CREATED', user_id=user.id, actor_email=user.email, resource_type='savings_goal', resource_id=goal.goal_uid)
         return {'success': True, 'goal': cls.serialize_goal(goal)}, 201
 
@@ -234,7 +242,10 @@ class SavingsService:
         if 'allow_overfunding' in data:
             goal.allow_overfunding = bool(data.get('allow_overfunding'))
         if 'target_amount' in data:
-            new_target = to_decimal(data.get('target_amount'), default=Decimal('-1'))
+            try:
+                new_target = to_decimal(data.get('target_amount'), default=Decimal('-1'))
+            except (ValueError, TypeError):
+                return {'success': False, 'error': 'Invalid target amount.'}, 400
             if new_target <= 0 or new_target > MAX_GOAL_AMOUNT:
                 return {'success': False, 'error': 'Target amount must be greater than zero.'}, 400
             if to_decimal(goal.current_amount) > new_target and not goal.allow_overfunding:
@@ -254,7 +265,11 @@ class SavingsService:
             goal.status = 'completed'
             goal.completed_at = goal.completed_at or datetime.now(timezone.utc)
 
-        db.session.commit()
+        try:
+            db.session.commit()
+        except SQLAlchemyError:
+            db.session.rollback()
+            return {'success': False, 'error': 'Unable to update savings goal right now.'}, 500
         return {'success': True, 'goal': cls.serialize_goal(goal)}, 200
 
     @classmethod
@@ -268,7 +283,11 @@ class SavingsService:
         goal.status = st
         if st == 'completed' and not goal.completed_at:
             goal.completed_at = datetime.now(timezone.utc)
-        db.session.commit()
+        try:
+            db.session.commit()
+        except SQLAlchemyError:
+            db.session.rollback()
+            return {'success': False, 'error': 'Unable to update goal status right now.'}, 500
         log_audit('SAVINGS_GOAL_STATUS', user_id=user.id, actor_email=user.email, resource_type='savings_goal', resource_id=goal.goal_uid, details={'status': st})
         return {'success': True, 'goal': cls.serialize_goal(goal)}, 200
 
@@ -284,7 +303,10 @@ class SavingsService:
         if entry_type not in ALLOWED_ENTRY_TYPES:
             return {'success': False, 'error': 'Invalid entry type.'}, 400
 
-        amt = to_decimal(data.get('amount'), default=Decimal('0'))
+        try:
+            amt = to_decimal(data.get('amount'), default=Decimal('0'))
+        except (ValueError, TypeError):
+            return {'success': False, 'error': 'Invalid amount.'}, 400
         if entry_type in ('contribution', 'withdrawal') and amt <= 0:
             return {'success': False, 'error': 'Amount must be greater than zero.'}, 400
         if entry_type == 'adjustment' and amt == 0:
@@ -305,6 +327,13 @@ class SavingsService:
             existing = SavingsGoalEntry.query.filter_by(user_id=user.id, client_request_id=cid).first()
             if existing:
                 return {'success': True, 'duplicate': True, 'goal': cls.serialize_goal(goal), 'entry': cls.serialize_entry(existing)}, 200
+
+        try:
+            locked_goal = SavingsGoal.query.filter_by(id=goal.id, user_id=user.id).with_for_update().first()
+            if locked_goal:
+                goal = locked_goal
+        except SQLAlchemyError:
+            db.session.rollback()
 
         current = to_decimal(goal.current_amount)
         target = to_decimal(goal.target_amount)
@@ -339,6 +368,9 @@ class SavingsService:
         except IntegrityError:
             db.session.rollback()
             return {'success': False, 'error': 'Duplicate entry submission.'}, 409
+        except SQLAlchemyError:
+            db.session.rollback()
+            return {'success': False, 'error': 'Unable to save entry right now.'}, 500
 
         log_audit(
             'SAVINGS_GOAL_ENTRY',

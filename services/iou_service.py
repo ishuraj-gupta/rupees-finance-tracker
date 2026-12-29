@@ -8,7 +8,7 @@ import secrets
 from zoneinfo import ZoneInfo
 
 from flask import current_app, has_app_context, request
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from core.audit import log_audit
 from core.finance_tracker import round_decimal, to_decimal
@@ -387,7 +387,10 @@ class IOUService:
         if cp_email == (user.email or '').strip().lower():
             return {'success': False, 'error': 'Counterparty email must be different from your own email.'}, 400
 
-        principal = to_decimal(data.get('principal_amount'), default=Decimal('-1'))
+        try:
+            principal = to_decimal(data.get('principal_amount'), default=Decimal('-1'))
+        except (ValueError, TypeError):
+            return {'success': False, 'error': 'Invalid principal amount.'}, 400
         if principal <= 0 or principal > MAX_IOU_AMOUNT:
             return {'success': False, 'error': 'Principal amount must be greater than zero.'}, 400
 
@@ -404,7 +407,10 @@ class IOUService:
         int_method = str(data.get('interest_method') or 'simple').strip().lower()
         if int_method not in ALLOWED_INTEREST_METHODS:
             int_method = 'simple'
-        int_rate = to_decimal(data.get('interest_rate', 0), default=Decimal('0'))
+        try:
+            int_rate = to_decimal(data.get('interest_rate', 0), default=Decimal('0'))
+        except (ValueError, TypeError):
+            return {'success': False, 'error': 'Invalid interest rate.'}, 400
         if int_rate < 0 or int_rate > Decimal('1000'):
             return {'success': False, 'error': 'Interest rate must be between 0 and 1000.'}, 400
         comp_freq = str(data.get('compounding_frequency') or 'monthly').strip().lower()
@@ -423,6 +429,12 @@ class IOUService:
         if rem_start == 'INVALID' or rem_end == 'INVALID':
             return {'success': False, 'error': 'Invalid reminder date format.'}, 400
 
+        try:
+            custom_days = int(data['reminder_custom_days']) if data.get('reminder_custom_days') else None
+            calendar_day = int(data['reminder_calendar_day']) if data.get('reminder_calendar_day') else None
+        except (ValueError, TypeError):
+            return {'success': False, 'error': 'Invalid reminder interval or calendar day.'}, 400
+
         next_rem = None
         if rem_enabled:
             next_rem = compute_next_reminder_at(
@@ -430,8 +442,8 @@ class IOUService:
                 start_date_str=rem_start or exp_date,
                 time_str=str(data.get('reminder_time') or '09:00')[:5],
                 tz_name=str(data.get('reminder_timezone') or 'Asia/Kolkata')[:64],
-                custom_days=data.get('reminder_custom_days'),
-                calendar_day=data.get('reminder_calendar_day'),
+                custom_days=custom_days,
+                calendar_day=calendar_day,
             )
 
         iou = IOUTransaction(
@@ -461,8 +473,8 @@ class IOUService:
             reminder_enabled=rem_enabled,
             reminder_paused=False,
             reminder_frequency=rem_freq,
-            reminder_custom_days=int(data['reminder_custom_days']) if data.get('reminder_custom_days') else None,
-            reminder_calendar_day=int(data['reminder_calendar_day']) if data.get('reminder_calendar_day') else None,
+            reminder_custom_days=custom_days,
+            reminder_calendar_day=calendar_day,
             reminder_start_date=rem_start,
             reminder_end_date=rem_end,
             reminder_time=str(data.get('reminder_time') or '09:00')[:5],
@@ -475,7 +487,11 @@ class IOUService:
         db.session.flush()
 
         raw_tok = cls._issue_token(iou.id, 'initial', cp_email)
-        db.session.commit()
+        try:
+            db.session.commit()
+        except SQLAlchemyError:
+            db.session.rollback()
+            return {'success': False, 'error': 'Unable to save IOU transaction right now.'}, 500
 
         base = _base_url()
         verify_url = f"{base}/iou/verify/{raw_tok}"
@@ -510,7 +526,11 @@ class IOUService:
         IOUVerificationToken.query.filter_by(iou_id=iou.id, purpose='initial', consumed_at=None).update({'consumed_at': datetime.now(timezone.utc)})
         iou.status = 'pending_verification'
         raw_tok = cls._issue_token(iou.id, 'initial', iou.counterparty_email)
-        db.session.commit()
+        try:
+            db.session.commit()
+        except SQLAlchemyError:
+            db.session.rollback()
+            return {'success': False, 'error': 'Unable to update verification status right now.'}, 500
 
         base = _base_url()
         ok, err = send_iou_verification_email(
@@ -543,7 +563,10 @@ class IOUService:
         if exp <= now:
             if tok.purpose == 'initial' and iou.status == 'pending_verification':
                 iou.status = 'verification_expired'
-                db.session.commit()
+                try:
+                    db.session.commit()
+                except SQLAlchemyError:
+                    db.session.rollback()
             return {'valid': False, 'error': 'This verification link has expired.'}, 410
 
         rep = db.session.get(IOURepayment, tok.repayment_id) if tok.repayment_id else None
@@ -565,7 +588,11 @@ class IOUService:
         if ans not in ('yes', 'no'):
             return {'success': False, 'error': 'Response must be yes or no.'}, 400
 
-        tok = IOUVerificationToken.query.filter_by(token_hash=_hash_token(raw_token)).first()
+        try:
+            tok = IOUVerificationToken.query.filter_by(token_hash=_hash_token(raw_token)).with_for_update().first()
+        except SQLAlchemyError:
+            db.session.rollback()
+            tok = IOUVerificationToken.query.filter_by(token_hash=_hash_token(raw_token)).first()
         if not tok:
             return {'success': False, 'error': 'Verification token is invalid.'}, 404
         iou = db.session.get(IOUTransaction, tok.iou_id)
@@ -580,7 +607,10 @@ class IOUService:
         if exp <= now:
             if tok.purpose == 'initial' and iou.status == 'pending_verification':
                 iou.status = 'verification_expired'
-                db.session.commit()
+                try:
+                    db.session.commit()
+                except SQLAlchemyError:
+                    db.session.rollback()
             return {'success': False, 'error': 'Verification token has expired.'}, 410
 
         tok.consumed_at = now
@@ -588,7 +618,10 @@ class IOUService:
 
         if tok.purpose == 'initial':
             if iou.status == 'disputed':
-                db.session.commit()
+                try:
+                    db.session.commit()
+                except SQLAlchemyError:
+                    db.session.rollback()
                 return {'success': False, 'error': 'Disputed transactions cannot be auto-verified.'}, 409
             if ans == 'yes':
                 iou.status = 'verified'
@@ -605,7 +638,10 @@ class IOUService:
         elif tok.purpose == 'repayment':
             rep = db.session.get(IOURepayment, tok.repayment_id) if tok.repayment_id else None
             if not rep:
-                db.session.commit()
+                try:
+                    db.session.commit()
+                except SQLAlchemyError:
+                    db.session.rollback()
                 return {'success': False, 'error': 'Repayment record not found.'}, 404
             rep.acknowledgement_status = 'confirmed' if ans == 'yes' else 'disputed'
             rep.acknowledged_at = now
@@ -631,23 +667,37 @@ class IOUService:
                 event_label = 'Settlement Disputed'
             amt_str = f"{round_decimal(to_decimal(iou.principal_amount), 2):,.2f}"
         else:
-            db.session.commit()
+            try:
+                db.session.commit()
+            except SQLAlchemyError:
+                db.session.rollback()
             return {'success': False, 'error': 'Unknown verification purpose.'}, 400
 
-        db.session.commit()
+        try:
+            db.session.commit()
+        except SQLAlchemyError:
+            db.session.rollback()
+            return {'success': False, 'error': 'Unable to record verification response right now.'}, 500
         send_iou_status_notice_email(owner.email, owner.username, iou.counterparty_name, amt_str, event_label)
         log_audit('IOU_VERIFICATION_RESPONSE', user_id=owner.id, actor_email=iou.counterparty_email, resource_type='iou', resource_id=iou.iou_uid, details={'purpose': tok.purpose, 'choice': ans})
         return {'success': True, 'status': event_label, 'choice': ans}, 200
 
     @classmethod
     def record_repayment(cls, user: User, iou_uid: str, data: dict) -> tuple[dict, int]:
-        iou = IOUTransaction.query.filter_by(iou_uid=iou_uid, user_id=user.id).first()
+        try:
+            iou = IOUTransaction.query.filter_by(iou_uid=iou_uid, user_id=user.id).with_for_update().first()
+        except SQLAlchemyError:
+            db.session.rollback()
+            iou = IOUTransaction.query.filter_by(iou_uid=iou_uid, user_id=user.id).first()
         if not iou:
             return {'success': False, 'error': 'Transaction not found.'}, 404
         if iou.status in ('disputed', 'settled'):
             return {'success': False, 'error': f'Cannot record repayment on a {iou.status} transaction.'}, 400
 
-        amt = to_decimal(data.get('amount'), default=Decimal('-1'))
+        try:
+            amt = to_decimal(data.get('amount'), default=Decimal('-1'))
+        except (ValueError, TypeError):
+            return {'success': False, 'error': 'Invalid repayment amount.'}, 400
         if amt <= 0 or amt > MAX_IOU_AMOUNT:
             return {'success': False, 'error': 'Repayment amount must be greater than zero.'}, 400
 
@@ -660,12 +710,6 @@ class IOUService:
             existing = IOURepayment.query.filter_by(iou_id=iou.id, client_request_id=cid).first()
             if existing:
                 return {'success': True, 'duplicate': True, 'iou': cls.serialize_iou(iou, include_details=True)}, 200
-
-        # Lock row for concurrent repayment safety where supported
-        try:
-            IOUTransaction.query.filter_by(id=iou.id).with_for_update().first()
-        except Exception:
-            pass
 
         accrued_total, _ = cls._accrued_to_today(iou, rep_date)
         int_paid_so_far = to_decimal(iou.interest_paid)
@@ -720,6 +764,9 @@ class IOUService:
         except IntegrityError:
             db.session.rollback()
             return {'success': False, 'error': 'Duplicate repayment submission.'}, 409
+        except SQLAlchemyError:
+            db.session.rollback()
+            return {'success': False, 'error': 'Unable to record repayment right now.'}, 500
 
         if raw_tok:
             base = _base_url()
@@ -761,7 +808,11 @@ class IOUService:
         )
         db.session.add(sett)
         raw_tok = cls._issue_token(iou.id, 'settlement', iou.counterparty_email)
-        db.session.commit()
+        try:
+            db.session.commit()
+        except SQLAlchemyError:
+            db.session.rollback()
+            return {'success': False, 'error': 'Unable to initiate settlement right now.'}, 500
 
         base = _base_url()
         ok, err = send_iou_settlement_email(
@@ -808,10 +859,13 @@ class IOUService:
             iou.reminder_frequency = freq
             iou.reminder_enabled = freq != 'none'
             iou.reminder_paused = False
-            if 'reminder_custom_days' in data and data['reminder_custom_days']:
-                iou.reminder_custom_days = int(data['reminder_custom_days'])
-            if 'reminder_calendar_day' in data and data['reminder_calendar_day']:
-                iou.reminder_calendar_day = int(data['reminder_calendar_day'])
+            try:
+                if 'reminder_custom_days' in data and data['reminder_custom_days']:
+                    iou.reminder_custom_days = int(data['reminder_custom_days'])
+                if 'reminder_calendar_day' in data and data['reminder_calendar_day']:
+                    iou.reminder_calendar_day = int(data['reminder_calendar_day'])
+            except (ValueError, TypeError):
+                return {'success': False, 'error': 'Invalid reminder interval or calendar day.'}, 400
             if 'reminder_message' in data:
                 iou.reminder_message = str(data.get('reminder_message') or '')[:500]
             iou.next_reminder_at = compute_next_reminder_at(
@@ -826,12 +880,22 @@ class IOUService:
         else:
             return {'success': False, 'error': 'Invalid reminder action.'}, 400
 
-        db.session.commit()
+        try:
+            db.session.commit()
+        except SQLAlchemyError:
+            db.session.rollback()
+            return {'success': False, 'error': 'Unable to update reminders right now.'}, 500
         return {'success': True, 'iou': cls.serialize_iou(iou, include_details=True)}, 200
 
     @classmethod
-    def _dispatch_single_reminder(cls, iou: IOUTransaction, force_manual: bool = False) -> tuple[bool, str]:
-        owner = db.session.get(User, iou.user_id)
+    def _dispatch_single_reminder(
+        cls,
+        iou: IOUTransaction,
+        force_manual: bool = False,
+        owner: User | None = None,
+        opt_out_hashes: set[str] | None = None,
+    ) -> tuple[bool, str]:
+        owner = owner or db.session.get(User, iou.user_id)
         if not owner:
             return False, 'Owner not found.'
         if iou.status in ('disputed', 'settled'):
@@ -840,14 +904,24 @@ class IOUService:
         if ser['total_outstanding'] <= 0:
             iou.reminder_enabled = False
             iou.next_reminder_at = None
-            db.session.commit()
+            try:
+                db.session.commit()
+            except SQLAlchemyError:
+                db.session.rollback()
+                return False, 'Database error while updating reminder.'
             return False, 'Balance is already ₹0.'
 
         # Lent -> remind borrower; Borrowed -> remind user (unless send_lender_updates is explicitly enabled)
         target_email = iou.counterparty_email if iou.direction == 'lent' else owner.email
         target_name = iou.counterparty_name if iou.direction == 'lent' else owner.username
 
-        if IOURecipientOptOut.query.filter_by(email_hash=_hash_email(target_email)).first():
+        target_hash = _hash_email(target_email)
+        is_opted_out = (
+            target_hash in opt_out_hashes
+            if opt_out_hashes is not None
+            else bool(IOURecipientOptOut.query.filter_by(email_hash=target_hash).first())
+        )
+        if is_opted_out:
             db.session.add(IOUReminderLog(
                 log_uid=f"remlog_{secrets.token_hex(8)}",
                 iou_id=iou.id,
@@ -858,7 +932,11 @@ class IOUService:
             ))
             iou.reminder_enabled = False
             iou.next_reminder_at = None
-            db.session.commit()
+            try:
+                db.session.commit()
+            except SQLAlchemyError:
+                db.session.rollback()
+                return False, 'Database error while updating reminder.'
             return False, 'Recipient has opted out of reminders.'
 
         now = datetime.now(timezone.utc)
@@ -905,7 +983,11 @@ class IOUService:
                         nxt = None
                         iou.reminder_enabled = False
                 iou.next_reminder_at = nxt
-        db.session.commit()
+        try:
+            db.session.commit()
+        except SQLAlchemyError:
+            db.session.rollback()
+            return False, 'Database error while recording reminder.'
         return ok, '' if ok else (err or 'Email delivery failed.')
 
     @classmethod
@@ -923,11 +1005,37 @@ class IOUService:
             )
             .all()
         )
+        users_by_id: dict[int, User] = {}
+        opt_out_hashes: set[str] = set()
+        if due:
+            user_ids = {iou.user_id for iou in due}
+            users_by_id = {u.id: u for u in User.query.filter(User.id.in_(user_ids)).all()}
+            target_emails = set()
+            for iou in due:
+                if iou.direction == 'lent':
+                    if iou.counterparty_email:
+                        target_emails.add(iou.counterparty_email)
+                else:
+                    owner = users_by_id.get(iou.user_id)
+                    if owner and owner.email:
+                        target_emails.add(owner.email)
+            email_hashes = {_hash_email(e) for e in target_emails}
+            if email_hashes:
+                opt_out_hashes = {
+                    o.email_hash
+                    for o in IOURecipientOptOut.query.filter(IOURecipientOptOut.email_hash.in_(email_hashes)).all()
+                }
+
         sent = 0
         failed = 0
         skipped = 0
         for iou in due:
-            ok, msg = cls._dispatch_single_reminder(iou, force_manual=False)
+            ok, msg = cls._dispatch_single_reminder(
+                iou,
+                force_manual=False,
+                owner=users_by_id.get(iou.user_id),
+                opt_out_hashes=opt_out_hashes,
+            )
             if ok:
                 sent += 1
             elif 'opted out' in msg.lower() or 'duplicate' in msg.lower() or 'already ₹0' in msg.lower():
@@ -944,5 +1052,9 @@ class IOUService:
         eh = _hash_email(tok.recipient_email)
         if not IOURecipientOptOut.query.filter_by(email_hash=eh).first():
             db.session.add(IOURecipientOptOut(email_hash=eh))
-            db.session.commit()
+            try:
+                db.session.commit()
+            except SQLAlchemyError:
+                db.session.rollback()
+                return {'success': False, 'error': 'Unable to save opt-out preference right now.'}, 500
         return {'success': True, 'message': 'You have been opted out of automated IOU emails.'}, 200

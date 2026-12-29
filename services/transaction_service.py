@@ -3,7 +3,7 @@ import re
 from collections import OrderedDict, defaultdict
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from core.finance_tracker import GST_RATES, INDIAN_CATEGORIES, _current_fy_bounds, round_decimal, round_money, to_decimal
 from db.database import db
@@ -151,6 +151,9 @@ class TransactionService:
         except ValueError:
             db.session.rollback()
             return {'success': False, 'error': 'Invalid amount or date format'}
+        except SQLAlchemyError:
+            db.session.rollback()
+            return {'success': False, 'error': 'Unable to update transaction right now.'}
 
     def delete_transaction(self, transaction_id: int, user: User | None = None) -> dict:
         user = user or self._current_user()
@@ -392,8 +395,11 @@ class TransactionService:
         granularity = 'day'
 
         if period_norm == 'custom' and start_date_str and end_date_str:
-            start_d = datetime.strptime(start_date_str, '%Y-%m-%d').date()
-            end_d = datetime.strptime(end_date_str, '%Y-%m-%d').date()
+            try:
+                start_d = datetime.strptime(start_date_str, '%Y-%m-%d').date()
+                end_d = datetime.strptime(end_date_str, '%Y-%m-%d').date()
+            except ValueError:
+                return {'success': False, 'error': 'Invalid date format. Use YYYY-MM-DD.'}, 400
             if end_d < start_d:
                 start_d, end_d = end_d, start_d
             if (end_d - start_d).days > 1826:
