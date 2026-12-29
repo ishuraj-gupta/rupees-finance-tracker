@@ -1,0 +1,17 @@
+name: Uptime & Keep-Alive Health Check
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping-health:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check /health endpoint
+        run: |
+          set -euo pipefail
+          resp=$(curl -fsS --max-time 60 https://rupees-finance-tracker.onrender.com/health)
+          echo "Health response: $resp"
+          echo "$resp" | grep -q '"status":"ok"'
