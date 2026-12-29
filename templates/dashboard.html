@@ -269,7 +269,64 @@
     </div>
 </div>
 
-<!-- Mobile / Android Quick Bottom Dock -->
+<!-- Mobile / Android Thumb Bottom Sheet ("More" leftover pages) -->
+<div class="mobile-sheet-backdrop" id="mobileSheetBackdrop" onclick="toggleMobileBottomSheet(false)" aria-hidden="true"></div>
+<div class="mobile-bottom-sheet" id="mobileBottomSheet" role="dialog" aria-modal="true" aria-label="More pages">
+    <div class="mobile-sheet-handle" aria-hidden="true"></div>
+    <div class="mobile-sheet-head">
+        <span>More Features</span>
+        <button type="button" class="icon-delete-btn" onclick="toggleMobileBottomSheet(false)" aria-label="Close more menu">
+            <i data-lucide="x" class="icon-sm"></i>
+        </button>
+    </div>
+    <div class="mobile-sheet-grid">
+        {% if entitlements.is_admin or entitlements.plan_id in ['pro', 'premium'] %}
+        <a href="/analytics" class="mobile-nav-item {% if initial_view == 'analytics' %}active{% endif %}" data-view="analytics" onclick="return navigateView(event, 'analytics', '/analytics')">
+            <i data-lucide="bar-chart-3" class="icon-sm"></i><span>Analytics</span>
+        </a>
+        {% endif %}
+        {% if entitlements.is_admin or entitlements.plan_id == 'premium' %}
+        <a href="/budgets" class="mobile-nav-item {% if initial_view == 'budgets' %}active{% endif %}" data-view="budgets" onclick="return navigateView(event, 'budgets', '/budgets')">
+            <i data-lucide="sliders" class="icon-sm"></i><span>Budgets</span>
+        </a>
+        {% endif %}
+        {% if not (entitlements.is_admin or entitlements.plan_id in ['pro', 'premium']) %}
+        <a href="/ai-budget-planner" class="mobile-nav-item {% if initial_view == 'ai-planner' %}active{% endif %}" data-view="ai-planner" onclick="return navigateView(event, 'ai-planner', '/ai-budget-planner')">
+            <i data-lucide="sparkles" class="icon-sm"></i><span>AI Planner</span>
+        </a>
+        {% endif %}
+        {% if not (entitlements.is_admin or entitlements.plan_id == 'premium') %}
+        <a href="/automation" class="mobile-nav-item {% if initial_view == 'automation' %}active{% endif %}" data-view="automation" onclick="return navigateView(event, 'automation', '/automation')">
+            <i data-lucide="refresh-cw" class="icon-sm"></i><span>Automation</span>
+        </a>
+        {% endif %}
+        <a href="/reports" class="mobile-nav-item {% if initial_view == 'reports' %}active{% endif %}" data-view="reports" onclick="return navigateView(event, 'reports', '/reports')">
+            <i data-lucide="file-text" class="icon-sm"></i><span>Reports</span>
+        </a>
+        <a href="/calculators" class="mobile-nav-item {% if initial_view == 'calculators' %}active{% endif %}" data-view="calculators" onclick="return navigateView(event, 'calculators', '/calculators')">
+            <i data-lucide="calculator" class="icon-sm"></i><span>Calculators</span>
+        </a>
+        <a href="/currency-converter" class="mobile-nav-item {% if initial_view == 'currency' %}active{% endif %}" data-view="currency" onclick="return navigateView(event, 'currency', '/currency-converter')">
+            <i data-lucide="coins" class="icon-sm"></i><span>Currency</span>
+        </a>
+        <a href="/subscription" class="mobile-nav-item {% if initial_view == 'subscription' %}active{% endif %}" data-view="subscription" onclick="return navigateView(event, 'subscription', '/subscription')">
+            <i data-lucide="credit-card" class="icon-sm"></i><span>Subscription</span>
+        </a>
+        <a href="/settings" class="mobile-nav-item {% if initial_view == 'settings' %}active{% endif %}" data-view="settings" onclick="return navigateView(event, 'settings', '/settings')">
+            <i data-lucide="settings" class="icon-sm"></i><span>Settings</span>
+        </a>
+        {% if entitlements.is_admin %}
+        <a href="/admin" class="mobile-nav-item">
+            <i data-lucide="shield" class="icon-sm"></i><span>Admin</span>
+        </a>
+        {% endif %}
+    </div>
+    <div class="mobile-sheet-footer">
+        <button type="button" class="btn btn-secondary btn-sm btn-full" onclick="logout()">Sign out</button>
+    </div>
+</div>
+
+<!-- Mobile / Android Plan-Aware 5-Tab Bottom Dock -->
 <nav class="mobile-bottom-dock" id="mobileBottomDock" aria-label="Quick mobile navigation">
     <a href="/dashboard" class="dock-item {% if initial_view == 'overview' %}active{% endif %}" data-view="overview" onclick="return navigateView(event, 'overview', '/dashboard')">
         <i data-lucide="layout-dashboard" class="icon-sm"></i><span>Overview</span>
@@ -277,10 +334,29 @@
     <a href="/transactions" class="dock-item {% if initial_view == 'transactions' %}active{% endif %}" data-view="transactions" onclick="return navigateView(event, 'transactions', '/transactions')">
         <i data-lucide="receipt" class="icon-sm"></i><span>Transactions</span>
     </a>
+    {% if entitlements.is_admin or entitlements.plan_id == 'premium' %}
+    <a href="/ai-budget-planner" class="dock-item {% if initial_view == 'ai-planner' %}active{% endif %}" data-view="ai-planner" onclick="return navigateView(event, 'ai-planner', '/ai-budget-planner')">
+        <i data-lucide="sparkles" class="icon-sm"></i><span>AI Planner</span>
+    </a>
+    <a href="/automation" class="dock-item {% if initial_view == 'automation' %}active{% endif %}" data-view="automation" onclick="return navigateView(event, 'automation', '/automation')">
+        <i data-lucide="refresh-cw" class="icon-sm"></i><span>Automation</span>
+    </a>
+    {% elif entitlements.plan_id == 'pro' %}
     <a href="/budgets" class="dock-item {% if initial_view == 'budgets' %}active{% endif %}" data-view="budgets" onclick="return navigateView(event, 'budgets', '/budgets')">
         <i data-lucide="sliders" class="icon-sm"></i><span>Budgets</span>
     </a>
-    <button type="button" class="dock-item" id="mobileMoreBtn" aria-expanded="false" aria-controls="mobileGlassDrawer" onclick="toggleMobileNav()">
+    <a href="/ai-budget-planner" class="dock-item {% if initial_view == 'ai-planner' %}active{% endif %}" data-view="ai-planner" onclick="return navigateView(event, 'ai-planner', '/ai-budget-planner')">
+        <i data-lucide="sparkles" class="icon-sm"></i><span>AI Planner</span>
+    </a>
+    {% else %}
+    <a href="/analytics" class="dock-item {% if initial_view == 'analytics' %}active{% endif %}" data-view="analytics" onclick="return navigateView(event, 'analytics', '/analytics')">
+        <i data-lucide="bar-chart-3" class="icon-sm"></i><span>Analytics</span>
+    </a>
+    <a href="/budgets" class="dock-item {% if initial_view == 'budgets' %}active{% endif %}" data-view="budgets" onclick="return navigateView(event, 'budgets', '/budgets')">
+        <i data-lucide="sliders" class="icon-sm"></i><span>Budgets</span>
+    </a>
+    {% endif %}
+    <button type="button" class="dock-item" id="mobileMoreBtn" aria-expanded="false" aria-controls="mobileBottomSheet" onclick="toggleMobileBottomSheet()">
         <i data-lucide="grid" class="icon-sm"></i><span>More</span>
     </button>
 </nav>

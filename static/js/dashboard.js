@@ -191,12 +191,28 @@ function toggleNavDropdown(menuId, triggerBtn) {
 function toggleMobileNav(forceState) {
     const drawer = document.getElementById('mobileGlassDrawer');
     const toggleBtn = document.getElementById('mobileMenuToggle');
-    const moreBtn = document.getElementById('mobileMoreBtn');
     if (!drawer) return;
     const open = typeof forceState === 'boolean' ? forceState : !drawer.classList.contains('open');
-    if (open) closeNavMenus();
+    if (open) {
+        closeNavMenus();
+        toggleMobileBottomSheet(false);
+    }
     drawer.classList.toggle('open', open);
     if (toggleBtn) toggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
+function toggleMobileBottomSheet(forceState) {
+    const sheet = document.getElementById('mobileBottomSheet');
+    const backdrop = document.getElementById('mobileSheetBackdrop');
+    const moreBtn = document.getElementById('mobileMoreBtn');
+    if (!sheet) return;
+    const open = typeof forceState === 'boolean' ? forceState : !sheet.classList.contains('open');
+    if (open) {
+        closeNavMenus();
+        toggleMobileNav(false);
+    }
+    sheet.classList.toggle('open', open);
+    if (backdrop) backdrop.classList.toggle('open', open);
     if (moreBtn) {
         moreBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
         moreBtn.classList.toggle('active', open);
@@ -210,6 +226,7 @@ function navigateView(event, viewName, routePath) {
     if (event) event.preventDefault();
     closeNavMenus();
     toggleMobileNav(false);
+    toggleMobileBottomSheet(false);
     showView(viewName, true);
     const targetRoute = routePath || VIEW_ROUTES[viewName] || '/dashboard';
     if (window.location.pathname !== targetRoute) {
@@ -242,15 +259,19 @@ function updateNotificationsMenu() {
 document.addEventListener('click', event => {
     const insideNav = event.target.closest('.fnav-dropdown');
     const insideDrawer = event.target.closest('#mobileGlassDrawer');
-    const isToggle = event.target.closest('#mobileMenuToggle, #mobileMoreBtn');
+    const insideSheet = event.target.closest('#mobileBottomSheet');
+    const isToggle = event.target.closest('#mobileMenuToggle');
+    const isMore = event.target.closest('#mobileMoreBtn');
     if (!insideNav) closeNavMenus();
     if (!insideDrawer && !isToggle) toggleMobileNav(false);
+    if (!insideSheet && !isMore) toggleMobileBottomSheet(false);
 });
 
 document.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
         closeNavMenus();
         toggleMobileNav(false);
+        toggleMobileBottomSheet(false);
     }
 });
 
