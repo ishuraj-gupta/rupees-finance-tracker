@@ -21,8 +21,10 @@ def _active_provider() -> str:
     mode = _cfg('EMAIL_PROVIDER', 'auto').lower()
     if mode == 'disabled':
         return 'disabled'
-    if mode in ('sendgrid', 'resend', 'smtp'):
+    if mode in ('brevo', 'sendgrid', 'resend', 'smtp'):
         return mode
+    if _cfg('BREVO_API_KEY'):
+        return 'brevo'
     if _cfg('SENDGRID_API_KEY'):
         return 'sendgrid'
     if _cfg('RESEND_API_KEY'):
@@ -34,6 +36,8 @@ def _active_provider() -> str:
 
 def is_email_delivery_configured() -> bool:
     prov = _active_provider()
+    if prov == 'brevo':
+        return bool(_cfg('BREVO_API_KEY'))
     if prov == 'sendgrid':
         return bool(_cfg('SENDGRID_API_KEY'))
     if prov == 'resend':
@@ -50,6 +54,42 @@ def _send_email(recipient_email: str, subject: str, text_body: str, html_body: s
 
     if prov == 'disabled':
         return False, 'Email delivery credentials are not configured on the server.'
+
+    if prov == 'brevo':
+        brevo_key = _cfg('BREVO_API_KEY')
+        if not brevo_key:
+            return False, 'Brevo API key is missing.'
+        sender_email = _cfg('EMAIL_FROM_ADDRESS') or _cfg('SMTP_USER')
+        if not sender_email:
+            return False, 'EMAIL_FROM_ADDRESS is required for Brevo delivery.'
+        sender_clean = sender_email.split('<')[-1].rstrip('>').strip() if '<' in sender_email else sender_email.strip()
+        try:
+            breaker = get_breaker('email_provider', failure_threshold=5, recovery_timeout=30.0)
+            resp = resilient_call(
+                breaker,
+                lambda: httpx.post(
+                    'https://api.brevo.com/v3/smtp/email',
+                    headers={'api-key': brevo_key, 'Content-Type': 'application/json'},
+                    json={
+                        'sender': {'name': 'Rupees Finance', 'email': sender_clean},
+                        'to': [{'email': recipient_email}],
+                        'subject': subject,
+                        'textContent': text_body,
+                        'htmlContent': html_body,
+                    },
+                    timeout=12.0,
+                ),
+                idempotent=False,
+            )
+            if resp.status_code < 400:
+                return True, ''
+            if has_app_context():
+                current_app.logger.warning('Brevo email rejected (%s): %s', resp.status_code, (resp.text or '')[:240])
+            return False, 'Brevo rejected message delivery.'
+        except CircuitOpenError:
+            return False, 'Email service temporarily unavailable. Please retry shortly.'
+        except Exception:
+            return False, 'Unable to reach Brevo email service.'
 
     if prov == 'sendgrid':
         sg_key = _cfg('SENDGRID_API_KEY')

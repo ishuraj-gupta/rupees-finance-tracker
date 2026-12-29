@@ -62,6 +62,7 @@ class Config:
     EMAIL_PROVIDER = os.getenv('EMAIL_PROVIDER', 'auto').strip().lower()
     EMAIL_OTP_MODE = os.getenv('EMAIL_OTP_MODE', 'auto').strip().lower()
     EMAIL_FROM_ADDRESS = (os.getenv('EMAIL_FROM_ADDRESS') or os.getenv('SMTP_FROM') or '').strip()
+    BREVO_API_KEY = os.getenv('BREVO_API_KEY', '').strip()
     SENDGRID_API_KEY = os.getenv('SENDGRID_API_KEY', '').strip()
     SMTP_HOST = os.getenv('SMTP_HOST', '').strip()
     SMTP_PORT = int(os.getenv('SMTP_PORT', '587'))
