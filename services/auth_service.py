@@ -174,14 +174,15 @@ class AuthService:
         if not EMAIL_PATTERN.match(email):
             return {'success': False, 'error': 'Please enter a valid email address'}
 
+        if User.query.filter(func.lower(User.email) == email).first():
+            return {'success': False, 'code': 'EMAIL_EXISTS', 'error': DUPLICATE_EMAIL_MSG}
+
         ok_pw, pw_err = validate_password_strength(password, username=username, email=email)
         if not ok_pw:
             return {'success': False, 'error': pw_err}
 
         if User.query.filter(func.lower(User.username) == username.lower()).first():
             return {'success': False, 'error': 'Username already exists'}
-        if User.query.filter(func.lower(User.email) == email).first():
-            return {'success': False, 'code': 'EMAIL_EXISTS', 'error': DUPLICATE_EMAIL_MSG}
 
         admin_emails = get_configured_admin_emails()
         is_admin = email in admin_emails
@@ -1336,7 +1337,7 @@ class AuthService:
                 return {'success': False, 'error': 'Enter a valid email address first.'}, 400
             existing = User.query.filter(func.lower(User.email) == email).first()
             if existing and (existing.is_active or not allow_inactive_user):
-                return {'success': False, 'error': 'An account with this email already exists. Try signing in instead.'}, 400
+                return {'success': False, 'code': 'EMAIL_EXISTS', 'error': DUPLICATE_EMAIL_MSG}, 409
         elif purpose == 'email_change':
             email = identifier.lower()
             if not EMAIL_PATTERN.match(email):

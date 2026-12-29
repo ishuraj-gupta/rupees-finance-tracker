@@ -54,12 +54,20 @@ def test_unique_normalized_email_across_case_whitespace_and_db_index(app):
     r1 = c.post('/api/register', json={'username': 'uniqone', 'email': '  User@Example.IN ', 'password': 'StrongPass!2026'})
     assert r1.status_code == 200
 
-    # Same email with different case and whitespace rejected cleanly with HTTP 409
-    for variant in ('user@example.in', 'USER@EXAMPLE.IN', '  User@Example.in  '):
-        dup = c.post('/api/register', json={'username': 'uniqtwo', 'email': variant, 'password': 'StrongPass!2026'})
-        assert dup.status_code == 409
-        assert dup.get_json()['code'] == 'EMAIL_EXISTS'
-        assert 'already registered' in dup.get_json()['error'].lower()
+    # Same email with different case and whitespace rejected cleanly with HTTP 409 (even with same or different username)
+    for uname in ('uniqtwo', 'uniqone'):
+        for variant in ('user@example.in', 'USER@EXAMPLE.IN', '  User@Example.in  '):
+            dup = c.post('/api/register', json={'username': uname, 'email': variant, 'password': 'StrongPass!2026'})
+            assert dup.status_code == 409
+            assert dup.get_json()['code'] == 'EMAIL_EXISTS'
+            assert 'already registered' in dup.get_json()['error'].lower()
+
+    # OTP send for registration must also warn with 409 EMAIL_EXISTS if email is already registered
+    app.config['RESEND_API_KEY'] = 're_test_dummy_key'
+    otp_dup = c.post('/api/auth/otp/send', json={'email': 'USER@EXAMPLE.IN', 'purpose': 'register'})
+    assert otp_dup.status_code == 409
+    assert otp_dup.get_json()['code'] == 'EMAIL_EXISTS'
+    assert 'already registered' in otp_dup.get_json()['error'].lower()
 
     # DB-level unique case-insensitive index must reject direct raw uppercase insert
     with app.app_context():
