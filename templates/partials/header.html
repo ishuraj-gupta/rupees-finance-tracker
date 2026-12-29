@@ -94,10 +94,6 @@
                 {% if entitlements.is_admin %}Admin{% elif entitlements.plan_id == 'pro' %}Pro{% elif entitlements.plan_id == 'premium' %}Premium{% else %}Free{% endif %}
             </a>
 
-            <button type="button" class="fnav-icon-btn" id="refreshBtn" onclick="refreshActiveView()" title="Refresh data" aria-label="Refresh workspace data">
-                <i data-lucide="rotate-cw" class="icon-xs"></i>
-            </button>
-
             <!-- Notifications Dropdown -->
             <div class="fnav-dropdown" id="notifDropdown">
                 <button type="button" class="fnav-icon-btn" id="notifMenuBtn" aria-expanded="false" aria-haspopup="true"
