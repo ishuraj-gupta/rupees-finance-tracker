@@ -24,6 +24,12 @@ def resolve_database_uri(app_config) -> str:
     if explicit:
         if explicit.startswith('postgres://'):
             explicit = 'postgresql://' + explicit[len('postgres://'):]
+        if explicit.startswith('postgresql://'):
+            try:
+                import psycopg  # noqa: F401
+                explicit = 'postgresql+psycopg://' + explicit[len('postgresql://'):]
+            except ImportError:
+                pass
         return explicit
 
     data_dir = app_config.get('USER_DATA_DIR', 'user_data')
