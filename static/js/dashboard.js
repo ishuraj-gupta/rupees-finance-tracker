@@ -9,6 +9,35 @@ let notificationTimer = null;
 const inFlightGets = new Map();
 const responseCache = new Map();
 const CACHE_TTL_MS = 10000;
+let activeRefreshPromise = null;
+
+async function trySilentTokenRefresh() {
+    if (activeRefreshPromise) return activeRefreshPromise;
+    activeRefreshPromise = (async () => {
+        try {
+            const res = await fetch('/api/auth/refresh', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': getCsrfToken(),
+                },
+                body: '{}',
+                credentials: 'same-origin',
+            });
+            if (!res.ok) return false;
+            const data = await res.json().catch(() => ({}));
+            if (data.csrf_token && currentUser) {
+                currentUser.csrf_token = data.csrf_token;
+            }
+            return !!data.success;
+        } catch {
+            return false;
+        } finally {
+            activeRefreshPromise = null;
+        }
+    })();
+    return activeRefreshPromise;
+}
 
 const VIEW_TITLES = {
     overview: 'Overview',
@@ -62,16 +91,25 @@ async function apiFetch(url, options = {}) {
         }
     }
 
-    const exec = async (attempt = 0) => {
+    const exec = async (attempt = 0, refreshed = false) => {
         try {
             const res = await fetch(url, { ...options, method, headers, credentials: 'same-origin' });
             if (res.status === 401 && !options.allowUnauthorized) {
+                if (!refreshed && url !== '/api/auth/refresh') {
+                    const okRefresh = await trySilentTokenRefresh();
+                    if (okRefresh) {
+                        if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+                            headers.set('X-CSRF-Token', getCsrfToken());
+                        }
+                        return exec(attempt, true);
+                    }
+                }
                 window.location.href = '/login';
                 throw new Error('unauthorized');
             }
             if (method === 'GET' && res.status >= 500 && attempt < 1) {
                 await new Promise(r => setTimeout(r, 350));
-                return exec(attempt + 1);
+                return exec(attempt + 1, refreshed);
             }
             const data = await res.json().catch(() => ({}));
             if (method === 'GET' && res.ok) {
@@ -81,7 +119,7 @@ async function apiFetch(url, options = {}) {
         } catch (err) {
             if (method === 'GET' && err.message !== 'unauthorized' && attempt < 1) {
                 await new Promise(r => setTimeout(r, 350));
-                return exec(attempt + 1);
+                return exec(attempt + 1, refreshed);
             }
             throw err;
         } finally {

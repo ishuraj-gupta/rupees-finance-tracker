@@ -223,8 +223,10 @@ def get_authenticated_user() -> User | None:
     # 1. Check HttpOnly JWT cookie or Authorization: Bearer token first
     auth_hdr = request.headers.get('Authorization', '') if request else ''
     raw_jwt = ''
+    from_bearer = False
     if auth_hdr.startswith('Bearer '):
         raw_jwt = auth_hdr[7:].strip()
+        from_bearer = True
     elif request:
         raw_jwt = request.cookies.get('rf_access_token', '')
 
@@ -255,6 +257,8 @@ def get_authenticated_user() -> User | None:
                     g.current_session = user_sess
                     g.auth_claims = claims
                     return user
+            return None
+        if from_bearer:
             return None
 
     # 2. Fall back to signed Flask session while enforcing session_version & revocation

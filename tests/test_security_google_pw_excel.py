@@ -307,3 +307,82 @@ def test_excel_export_large_dataset(auth_client):
     wb = openpyxl.load_workbook(BytesIO(resp.data))
     assert wb['Summary']['B5'].value == 150
     assert wb['Summary']['B3'].value == 1500.0
+
+
+def test_google_login_persists_across_refresh_and_expired_access_cookie(app, monkeypatch):
+    """Sign in with Google -> refresh /dashboard -> remain authenticated even if access JWT expires."""
+    from urllib.parse import parse_qs, urlparse
+    from core.security import hash_password
+    from db.database import db
+    from db.models import Role, User
+    import api.auth as auth_api
+
+    app.config['GOOGLE_OAUTH_CLIENT_ID'] = 'mock-cid'
+    app.config['GOOGLE_OAUTH_CLIENT_SECRET'] = 'mock-csec'
+
+    with app.app_context():
+        user_role = Role.query.filter_by(name='user').first()
+        u = User(
+            public_id='goog_ref_01',
+            username='goog_refresh',
+            email='googrefresh@example.in',
+            password_hash=hash_password('StrongPass!2026'),
+            auth_provider='google',
+            google_sub='sub-refresh-01',
+            needs_password_setup=False,
+            email_verified=True,
+            is_active=True,
+            plan_selection_completed=True,
+            role_id=user_role.id,
+        )
+        db.session.add(u)
+        db.session.commit()
+
+    c = app.test_client()
+    init_resp = c.get('/api/auth/google/login')
+    assert init_resp.status_code == 302
+    qs = parse_qs(urlparse(init_resp.headers['Location']).query)
+    state = qs['state'][0]
+    nonce = qs['nonce'][0]
+
+    class _FakeTokenResp:
+        status_code = 200
+        def json(self):
+            return {'access_token': 'mock-ga', 'id_token': 'mock-id-jwt'}
+
+    monkeypatch.setattr(auth_api.httpx, 'post', lambda *a, **k: _FakeTokenResp())
+    monkeypatch.setattr(
+        auth_api,
+        '_verify_google_id_token',
+        lambda tok, cid, expected_nonce: {
+            'sub': 'sub-refresh-01',
+            'email': 'googrefresh@example.in',
+            'email_verified': True,
+            'name': 'Google Refresh User',
+            'nonce': expected_nonce,
+        },
+    )
+
+    cb = c.get(f'/api/auth/google/callback?state={state}&code=mock-code')
+    assert cb.status_code == 302
+    assert cb.headers['Location'].endswith('/dashboard')
+
+    # Immediate refresh on /dashboard and /api/auth/me must stay authenticated
+    dash1 = c.get('/dashboard')
+    assert dash1.status_code == 200
+    me1 = c.get('/api/auth/me')
+    assert me1.status_code == 200
+    assert me1.get_json()['email'] == 'googrefresh@example.in'
+
+    # Simulate 15-min access JWT expiry/staleness while Flask session + refresh token persist
+    c.set_cookie('rf_access_token', 'expired.invalid.jwt', path='/')
+    dash2 = c.get('/dashboard')
+    assert dash2.status_code == 200
+    me2 = c.get('/api/auth/me')
+    assert me2.status_code == 200
+    assert me2.get_json()['email'] == 'googrefresh@example.in'
+
+    # Refresh endpoint must also succeed and issue fresh cookies
+    ref = c.post('/api/auth/refresh', json={})
+    assert ref.status_code == 200
+    assert ref.get_json()['success'] is True
