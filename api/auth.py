@@ -112,7 +112,6 @@ def api_otp_status():
     return jsonify({
         'configured': is_email_delivery_configured(),
         'required': auth_service.is_email_otp_required(),
-        'missing_env': [] if is_email_delivery_configured() else ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD', 'RESEND_API_KEY'],
     })
 
 

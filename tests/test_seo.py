@@ -54,4 +54,4 @@ def test_robots_txt_and_sitemap_xml(tmp_path):
 
     health = c.get('/health')
     assert health.status_code == 200
-    assert health.get_json()['database'] == 'connected'
+    assert health.get_json() == {'status': 'ok'}

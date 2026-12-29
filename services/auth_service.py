@@ -1326,8 +1326,7 @@ class AuthService:
             return {
                 'success': False,
                 'code': 'EMAIL_DELIVERY_NOT_CONFIGURED',
-                'error': 'Email delivery is not configured on the server yet. Set SENDGRID_API_KEY, RESEND_API_KEY, or SMTP credentials to send verification codes.',
-                'missing_env': ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD', 'RESEND_API_KEY'],
+                'error': 'Email delivery is currently unavailable. Please try again later.',
             }, 503
 
         identifier = (identifier or '').strip()

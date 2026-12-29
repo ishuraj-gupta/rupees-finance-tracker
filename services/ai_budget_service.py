@@ -283,12 +283,10 @@ class AIBudgetService:
             return {'success': False, 'error': str(exc), 'code': 'AI_CIRCUIT_OPEN'}, 503
         except RuntimeError as exc:
             if 'AI_PROVIDER_NOT_CONFIGURED' in str(exc):
-                missing_key = str(exc).split(':')[-1]
                 return {
                     'success': False,
-                    'error': f'AI provider is not configured on the server ({missing_key} missing).',
+                    'error': 'AI service is currently unavailable. Please try again later.',
                     'code': 'AI_PROVIDER_NOT_CONFIGURED',
-                    'missing_env': [missing_key],
                 }, 503
             return {'success': False, 'error': str(exc)}, 502
         except httpx.TimeoutException:

@@ -390,6 +390,6 @@ def health():
     from db.database import db
     try:
         db.session.execute(text('SELECT 1'))
-        return jsonify({'status': 'ok', 'database': 'connected'}), 200
+        return jsonify({'status': 'ok'}), 200
     except Exception:
-        return jsonify({'status': 'degraded', 'database': 'unavailable'}), 503
+        return jsonify({'status': 'degraded'}), 503

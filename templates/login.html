@@ -492,7 +492,7 @@ async function loadCaptchaChallenge(which) {
 function handleGoogleContinue(intent) {
     hideAuthMessages();
     if (!GOOGLE_OAUTH_CONFIGURED) {
-        showAuthError('Google Sign-In is not configured on the server yet (add GOOGLE_OAUTH_CLIENT_ID & GOOGLE_OAUTH_CLIENT_SECRET). Use Email & Password below or try again once configured.');
+        showAuthError('Google Sign-In is currently unavailable. Please sign in with Email & Password.');
         return;
     }
     const mode = intent === 'register' ? '?intent=register' : '';
@@ -644,7 +644,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const authErr = params.get('auth_error');
     if (authErr) {
         const errorMap = {
-            google_not_configured: 'Google Sign-In is awaiting server OAuth credentials (GOOGLE_OAUTH_CLIENT_ID & GOOGLE_OAUTH_CLIENT_SECRET).',
+            google_not_configured: 'Google Sign-In is currently unavailable. Please sign in with Email & Password.',
             google_cancelled: 'Google Sign-In was cancelled before completion.',
             google_state_invalid: 'Google Sign-In security check expired. Please try again.',
             google_email_unverified: 'Your Google account email must be verified to sign in.',

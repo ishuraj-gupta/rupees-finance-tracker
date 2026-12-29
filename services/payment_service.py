@@ -154,10 +154,9 @@ class PaymentService:
             if not key_id or not key_secret:
                 return {
                     'success': False,
-                    'error': 'Razorpay credentials are not configured on the server.',
+                    'error': 'Razorpay checkout is currently unavailable.',
                     'code': 'PAYMENT_GATEWAY_NOT_CONFIGURED',
                     'provider': 'razorpay',
-                    'missing_env': ['RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'RAZORPAY_WEBHOOK_SECRET'],
                 }, 503
 
             try:
@@ -212,10 +211,9 @@ class PaymentService:
         if not stripe_secret:
             return {
                 'success': False,
-                'error': 'Stripe credentials are not configured on the server.',
+                'error': 'Stripe checkout is currently unavailable.',
                 'code': 'PAYMENT_GATEWAY_NOT_CONFIGURED',
                 'provider': 'stripe',
-                'missing_env': ['STRIPE_SECRET_KEY', 'STRIPE_PUBLISHABLE_KEY', 'STRIPE_WEBHOOK_SECRET'],
             }, 503
 
         try:
@@ -579,9 +577,8 @@ class PaymentService:
         if not sa_info or not sa_info.get('private_key') or not sa_info.get('client_email'):
             return {
                 'success': False,
-                'error': 'Google Play Developer verification credentials are not configured on the server.',
+                'error': 'Google Play verification is currently unavailable.',
                 'code': 'PLAY_BILLING_NOT_CONFIGURED',
-                'missing_env': ['GOOGLE_PLAY_SERVICE_ACCOUNT_JSON'],
             }, 503
 
         package_name = (os.getenv('GOOGLE_PLAY_PACKAGE_NAME') or 'com.istaron.rupeesfinance').strip()
@@ -666,7 +663,7 @@ class PaymentService:
                 'status': 'dynamic_order_pricing' if (current_app.config.get('RAZORPAY_KEY_ID') and current_app.config.get('RAZORPAY_KEY_SECRET')) else 'not_configured',
                 'note': 'Razorpay orders read updated INR paise from the database for new purchases without altering active subscriptions.',
             },
-            'stripe': {'status': 'not_configured', 'note': 'STRIPE_SECRET_KEY is not configured; local DB price updated only.'},
+            'stripe': {'status': 'not_configured', 'note': 'Stripe is not configured; local DB price updated only.'},
         }
         stripe_secret = current_app.config.get('STRIPE_SECRET_KEY')
         if stripe_secret and plan.id in ('pro', 'premium') and plan.price_usd > 0:

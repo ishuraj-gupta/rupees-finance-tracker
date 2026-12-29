@@ -115,7 +115,6 @@ class AAIntegrationService:
                 'id': provider.provider_id,
                 'framework': provider.regulatory_framework,
                 'credentials_configured': provider.is_configured(),
-                'missing_env': [] if provider.is_configured() else ['AA_BASE_URL', 'AA_CLIENT_ID', 'AA_CLIENT_SECRET'],
                 'note': 'Production bank/UPI/card sync requires RBI-licensed NBFC-AA TSP approval and FIU registration.',
             },
             'supported_institutions': SUPPORTED_INSTITUTIONS_CATALOG,
@@ -199,7 +198,6 @@ class AAIntegrationService:
                 'success': False,
                 'error': 'Account Aggregator provider credentials are not configured. Live bank connection requires RBI NBFC-AA / TSP sandbox or production keys.',
                 'code': 'PROVIDER_CREDENTIALS_REQUIRED',
-                'missing_env': ['AA_BASE_URL', 'AA_CLIENT_ID', 'AA_CLIENT_SECRET'],
             }, 503
 
         consent_uid = f"con_{secrets.token_hex(8)}"

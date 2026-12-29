@@ -222,15 +222,15 @@ def test_indian_fy_boundaries_and_leap_year():
 
 
 def test_health_endpoint_ok_and_degraded(client):
-    """Verify /health checks database connectivity and returns 503 when DB fails."""
+    """Verify /health checks database connectivity without exposing internal DB state."""
     ok_resp = client.get('/health')
     assert ok_resp.status_code == 200
-    assert ok_resp.get_json() == {'status': 'ok', 'database': 'connected'}
+    assert ok_resp.get_json() == {'status': 'ok'}
 
     with patch('db.database.db.session.execute', side_effect=RuntimeError('db down')):
         bad_resp = client.get('/health')
         assert bad_resp.status_code == 503
-        assert bad_resp.get_json() == {'status': 'degraded', 'database': 'unavailable'}
+        assert bad_resp.get_json() == {'status': 'degraded'}
 
 
 def test_non_finite_rejected_across_financial_apis(auth_client):
