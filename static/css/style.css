@@ -826,7 +826,7 @@ button[type="submit"],
 .chart-container { height: 310px; position: relative; padding-top: 4px; }
 .analytics-card-header { flex-wrap: wrap; gap: 12px; align-items: center; }
 .analytics-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-left: auto; max-width: 100%; }
-.analytics-segmented {
+.segmented-tabs.analytics-segmented {
     display: inline-grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 4px;
@@ -834,8 +834,9 @@ button[type="submit"],
     padding: 4px;
     max-width: 100%;
     box-sizing: border-box;
+    overflow: hidden;
 }
-.analytics-segmented .tab-btn {
+.segmented-tabs.analytics-segmented .tab-btn {
     min-height: 36px;
     padding: 7px 14px;
     white-space: nowrap;
@@ -843,11 +844,11 @@ button[type="submit"],
     touch-action: manipulation;
     transition: color 150ms ease;
 }
-.analytics-segmented .tab-btn:focus-visible {
+.segmented-tabs.analytics-segmented .tab-btn:focus-visible {
     outline: 2px solid var(--brand-primary, #000078);
     outline-offset: 2px;
 }
-.analytics-segmented.rf-pill-group .rf-tab-pill {
+.segmented-tabs.analytics-segmented.rf-pill-group > .rf-tab-pill {
     transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
                 width 180ms cubic-bezier(0.22, 1, 0.36, 1),
                 opacity 120ms ease;
@@ -874,8 +875,8 @@ button[type="submit"],
 .analytics-date-label { display: block; font-size: 0.78rem; color: var(--text-muted); margin-bottom: 4px; }
 @media (max-width: 640px) {
     .analytics-controls { width: 100%; margin-left: 0; }
-    .analytics-segmented { width: 100%; }
-    .analytics-segmented .tab-btn { padding: 8px 6px; font-size: 0.8rem; }
+    .segmented-tabs.analytics-segmented { width: 100%; }
+    .segmented-tabs.analytics-segmented .tab-btn { padding: 8px 6px; font-size: 0.8rem; }
 }
 .chart-empty-state {
     position: absolute; inset: 0; display: flex; flex-direction: column;
