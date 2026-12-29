@@ -185,6 +185,14 @@
                                 <option value="amount_asc">Lowest amount</option>
                             </select>
                         </div>
+                        <div class="field-group">
+                            <label for="txFromDate">From</label>
+                            <input type="date" id="txFromDate" onchange="renderFullTransactions()">
+                        </div>
+                        <div class="field-group">
+                            <label for="txToDate">To</label>
+                            <input type="date" id="txToDate" onchange="renderFullTransactions()">
+                        </div>
                     </div>
                     <div id="txFilterSummary" class="muted-note" style="font-size:0.82rem; margin-bottom:12px;"></div>
                     <div id="fullTransactionsContainer">

@@ -15,12 +15,13 @@
     <!-- Create Goal Form (hidden until toggled) -->
     <section class="card" id="savingsGoalFormCard" style="display:none; margin-bottom:18px;">
         <div class="card-header">
-            <h2 class="card-title">Create Savings Goal</h2>
+            <h2 class="card-title" id="sgFormTitle">Create Savings Goal</h2>
             <button type="button" class="icon-delete-btn" onclick="toggleSavingsGoalForm(false)" aria-label="Close goal form">
                 <i data-lucide="x" class="icon-sm"></i>
             </button>
         </div>
         <form onsubmit="submitSavingsGoal(event)" class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap:12px;">
+            <input type="hidden" id="sgEditUid" value="">
             <div class="field-group">
                 <label for="sgName">Goal Name</label>
                 <input type="text" id="sgName" placeholder="e.g. Emergency Fund" required>

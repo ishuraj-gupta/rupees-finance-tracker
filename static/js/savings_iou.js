@@ -1,6 +1,8 @@
 // Savings Goals & Lending/Borrowing (IOU Ledger) Frontend Module
 
 let currentIouFilter = 'all';
+let lastGoalsList = [];
+let lastIouItems = [];
 
 // ==========================================================================
 // 1. Savings Goals
@@ -10,7 +12,38 @@ function toggleSavingsGoalForm(force) {
     const card = document.getElementById('savingsGoalFormCard');
     if (!card) return;
     const show = typeof force === 'boolean' ? force : card.style.display === 'none';
+    if (!show) {
+        const editEl = document.getElementById('sgEditUid');
+        if (editEl) editEl.value = '';
+        const titleEl = document.getElementById('sgFormTitle');
+        if (titleEl) titleEl.textContent = 'Create Savings Goal';
+        const initEl = document.getElementById('sgInitial');
+        if (initEl) initEl.disabled = false;
+        card.querySelector('form')?.reset();
+    }
     card.style.display = show ? 'block' : 'none';
+}
+
+function editSavingsGoal(goalUid) {
+    const g = lastGoalsList.find(item => item.goal_uid === goalUid);
+    if (!g) return;
+    toggleSavingsGoalForm(true);
+    document.getElementById('sgEditUid').value = g.goal_uid;
+    const titleEl = document.getElementById('sgFormTitle');
+    if (titleEl) titleEl.textContent = 'Edit Savings Goal';
+    document.getElementById('sgName').value = g.name || '';
+    document.getElementById('sgTarget').value = Number(g.target_amount || 0);
+    const initEl = document.getElementById('sgInitial');
+    if (initEl) {
+        initEl.value = Number(g.current_amount || 0);
+        initEl.disabled = true;
+    }
+    document.getElementById('sgDate').value = g.target_date || '';
+    document.getElementById('sgCategory').value = g.category || 'General';
+    document.getElementById('sgPriority').value = g.priority || 'medium';
+    document.getElementById('sgDesc').value = g.description || '';
+    document.getElementById('sgOverfund').checked = !!g.allow_overfunding;
+    document.getElementById('savingsGoalFormCard')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
 async function loadSavingsGoalsView() {
@@ -33,6 +66,7 @@ async function loadSavingsGoalsView() {
     }
 
     const goals = data.goals || [];
+    lastGoalsList = goals;
     if (!goals.length) {
         list.innerHTML = `<section class="card" style="grid-column: 1 / -1;"><div class="empty-state"><p>No savings goals yet. Click <strong>+ New Goal</strong> to create your first target bucket.</p></div></section>`;
         return;
@@ -71,6 +105,7 @@ async function loadSavingsGoalsView() {
             </div>
             <div style="display:flex; flex-wrap:wrap; gap:6px;">
                 ${g.status !== 'cancelled' ? `<button type="button" class="btn btn-primary btn-sm" onclick="openSavingsEntryModal('${g.goal_uid}', '${escapeHtml(g.name)}')">Contribute / History</button>` : ''}
+                ${g.status !== 'cancelled' ? `<button type="button" class="btn btn-secondary btn-sm" onclick="editSavingsGoal('${g.goal_uid}')">Edit</button>` : ''}
                 ${pauseBtn}
                 ${g.status === 'active' || g.status === 'paused' ? `<button type="button" class="btn btn-secondary btn-sm" onclick="changeGoalStatus('${g.goal_uid}','cancelled')">Cancel</button>` : ''}
             </div>
@@ -81,10 +116,10 @@ async function loadSavingsGoalsView() {
 
 async function submitSavingsGoal(event) {
     event.preventDefault();
+    const editUid = document.getElementById('sgEditUid')?.value || '';
     const payload = {
         name: document.getElementById('sgName').value.trim(),
         target_amount: document.getElementById('sgTarget').value,
-        initial_amount: document.getElementById('sgInitial').value || 0,
         target_date: document.getElementById('sgDate').value || null,
         category: document.getElementById('sgCategory').value,
         priority: document.getElementById('sgPriority').value,
@@ -94,14 +129,19 @@ async function submitSavingsGoal(event) {
         notify_completion: !!document.getElementById('sgNotifyComplete')?.checked,
         notify_weekly: !!document.getElementById('sgNotifyWeekly')?.checked,
     };
-    const { ok, data } = await apiFetch('/api/savings/goals', { method: 'POST', body: JSON.stringify(payload) });
+    if (!editUid) {
+        payload.initial_amount = document.getElementById('sgInitial').value || 0;
+    }
+    const endpoint = editUid ? `/api/savings/goals/${editUid}` : '/api/savings/goals';
+    const method = editUid ? 'PUT' : 'POST';
+    const { ok, data } = await apiFetch(endpoint, { method, body: JSON.stringify(payload) });
     if (!ok) {
-        showNotification(data?.error || 'Could not create savings goal.', 'error');
+        showNotification(data?.error || 'Could not save savings goal.', 'error');
         return;
     }
     event.target.reset();
     toggleSavingsGoalForm(false);
-    showNotification('Savings goal created.');
+    showNotification(editUid ? 'Savings goal updated.' : 'Savings goal created.');
     loadSavingsGoalsView();
 }
 
@@ -230,11 +270,32 @@ async function loadIouLedgerView() {
         `;
     }
 
-    const items = data.transactions || [];
+    lastIouItems = data.transactions || [];
+    renderIouCards();
+}
+
+function renderIouCards() {
+    const list = document.getElementById('iouList');
+    if (!list) return;
+    const q = (document.getElementById('iouSearchInput')?.value || '').trim().toLowerCase();
+    const items = q
+        ? lastIouItems.filter(it =>
+            (it.counterparty_name || '').toLowerCase().includes(q) ||
+            (it.counterparty_email || '').toLowerCase().includes(q) ||
+            (it.description || '').toLowerCase().includes(q))
+        : lastIouItems;
     if (!items.length) {
-        list.innerHTML = `<section class="card"><div class="empty-state"><p>No IOU entries in this filter. Use <strong>Lend Money</strong> or <strong>Borrow Money</strong> above.</p></div></section>`;
+        list.innerHTML = `<section class="card"><div class="empty-state"><p>${q ? 'No matching IOU entries.' : 'No IOU entries in this filter. Use <strong>Lend Money</strong> or <strong>Borrow Money</strong> above.'}</p></div></section>`;
         return;
     }
+
+    const freqOptions = [
+        ['none', 'Reminders: Off'],
+        ['weekly', 'Weekly'],
+        ['monthly', 'Monthly'],
+        ['quarterly', 'Quarterly'],
+        ['one_time', 'One-time'],
+    ];
 
     list.innerHTML = items.map(it => {
         const dirBadge = it.direction === 'lent' ? 'Lent' : 'Borrowed';
@@ -245,6 +306,10 @@ async function loadIouLedgerView() {
         const canRepay = it.status === 'verified' && it.total_outstanding > 0;
         const canSettle = it.status === 'verified' && it.total_outstanding === 0;
         const canResend = it.status === 'pending_verification' || it.status === 'verification_expired';
+        const curFreq = it.reminder_enabled ? (it.reminder_frequency || 'monthly') : 'none';
+        const freqPicker = canRepay
+            ? `<select class="btn btn-secondary btn-sm" style="width:auto; min-width:118px;" aria-label="Reminder frequency" onchange="changeIouReminderFrequency('${it.iou_uid}', this.value)">${freqOptions.map(([val, lbl]) => `<option value="${val}" ${curFreq === val ? 'selected' : ''}>${lbl}</option>`).join('')}</select>`
+            : '';
         return `
         <section class="card">
             <div class="card-header" style="flex-wrap:wrap; gap:8px;">
@@ -261,11 +326,12 @@ async function loadIouLedgerView() {
                 <span>Total Outstanding: <strong class="tabular-nums">${formatRupees(it.total_outstanding)}</strong></span>
             </div>
             ${it.description ? `<p class="muted-note" style="font-size:0.8rem; margin-bottom:10px;">${escapeHtml(it.description)}</p>` : ''}
-            <div style="display:flex; flex-wrap:wrap; gap:6px;">
+            <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
                 ${canRepay ? `<button type="button" class="btn btn-primary btn-sm" onclick="openIouRepayModal('${it.iou_uid}')">Record Repayment</button>` : ''}
                 ${canSettle ? `<button type="button" class="btn btn-primary btn-sm" onclick="initiateIouSettlement('${it.iou_uid}')">Final Settlement</button>` : ''}
                 ${canResend ? `<button type="button" class="btn btn-secondary btn-sm" onclick="resendIouVerification('${it.iou_uid}')">Resend Verification</button>` : ''}
-                ${it.status === 'verified' && it.total_outstanding > 0 ? `<button type="button" class="btn btn-secondary btn-sm" onclick="iouReminderAction('${it.iou_uid}','send_now')">Send Reminder</button>` : ''}
+                ${canRepay ? `<button type="button" class="btn btn-secondary btn-sm" onclick="iouReminderAction('${it.iou_uid}','send_now')">Send Reminder</button>` : ''}
+                ${freqPicker}
                 ${it.reminder_enabled && !it.reminder_paused ? `<button type="button" class="btn btn-secondary btn-sm" onclick="iouReminderAction('${it.iou_uid}','pause')">Pause Reminders</button>` : ''}
                 ${it.reminder_enabled && it.reminder_paused ? `<button type="button" class="btn btn-secondary btn-sm" onclick="iouReminderAction('${it.iou_uid}','resume')">Resume Reminders</button>` : ''}
                 <button type="button" class="btn btn-secondary btn-sm" onclick="openIouRepayModal('${it.iou_uid}', true)">History</button>
@@ -273,6 +339,18 @@ async function loadIouLedgerView() {
         </section>`;
     }).join('');
     window.RupeesMotion?.revealContent(list);
+}
+
+async function changeIouReminderFrequency(uid, freq) {
+    const payload = freq === 'none'
+        ? { action: 'disable' }
+        : { action: 'update', reminder_frequency: freq };
+    const { ok, data } = await apiFetch(`/api/iou/transactions/${uid}/reminders`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+    });
+    showNotification(ok ? 'Reminder schedule updated.' : (data?.error || 'Could not update reminder schedule.'), ok ? 'success' : 'error');
+    if (ok) loadIouLedgerView();
 }
 
 async function submitIouForm(event) {

@@ -122,7 +122,8 @@ function displayBudgetProgress(progress) {
     const entries = Object.entries(progress.category_progress || {}).sort((a, b) => b[1].actual - a[1].actual);
     entries.slice(0, 8).forEach(([category, data]) => {
         const barWidth = Math.max(0, Math.min(100, data.percentage));
-        const color = data.overspent ? 'var(--color-danger)' : 'var(--brand-primary)';
+        const pctVal = Number(data.percentage || 0);
+        const color = data.overspent ? 'var(--color-danger)' : (pctVal >= 85 ? '#D97706' : 'var(--brand-primary)');
         const remAmt = Number(data.remaining || 0);
         const paceTxt = (remDays > 0 && remAmt > 0)
             ? ` · ₹${Math.round(remAmt / remDays).toLocaleString('en-IN')}/day (${remDays}d left)`

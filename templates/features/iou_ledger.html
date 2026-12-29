@@ -101,15 +101,18 @@
         </form>
     </section>
 
-    <!-- Filters -->
-    <div class="iou-filter-bar" id="iouFilterBar">
-        <button type="button" class="btn btn-primary btn-sm" data-iou-filter="all" onclick="setIouFilter('all', this)">All</button>
-        <button type="button" class="btn btn-secondary btn-sm" data-iou-filter="lent" onclick="setIouFilter('lent', this)">Lent</button>
-        <button type="button" class="btn btn-secondary btn-sm" data-iou-filter="borrowed" onclick="setIouFilter('borrowed', this)">Borrowed</button>
-        <button type="button" class="btn btn-secondary btn-sm" data-iou-filter="verified" onclick="setIouFilter('verified', this)">Verified</button>
-        <button type="button" class="btn btn-secondary btn-sm" data-iou-filter="pending" onclick="setIouFilter('pending', this)">Pending</button>
-        <button type="button" class="btn btn-secondary btn-sm" data-iou-filter="overdue" onclick="setIouFilter('overdue', this)">Overdue</button>
-        <button type="button" class="btn btn-secondary btn-sm" data-iou-filter="settled" onclick="setIouFilter('settled', this)">Settled</button>
+    <!-- Filters & Search -->
+    <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin-bottom:14px;">
+        <div class="iou-filter-bar" id="iouFilterBar" style="margin-bottom:0;">
+            <button type="button" class="btn btn-primary btn-sm" data-iou-filter="all" onclick="setIouFilter('all', this)">All</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-iou-filter="lent" onclick="setIouFilter('lent', this)">Lent</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-iou-filter="borrowed" onclick="setIouFilter('borrowed', this)">Borrowed</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-iou-filter="verified" onclick="setIouFilter('verified', this)">Verified</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-iou-filter="pending" onclick="setIouFilter('pending', this)">Pending</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-iou-filter="overdue" onclick="setIouFilter('overdue', this)">Overdue</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-iou-filter="settled" onclick="setIouFilter('settled', this)">Settled</button>
+        </div>
+        <input type="text" id="iouSearchInput" placeholder="Search person or email..." oninput="renderIouCards()" style="max-width:240px; min-width:180px;">
     </div>
 
     <div id="iouList" class="iou-list"></div>

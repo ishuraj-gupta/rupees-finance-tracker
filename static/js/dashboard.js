@@ -946,6 +946,9 @@ function buildTransactionTableHtml(transactions) {
                 <td><span class="type-badge ${isIncome ? 'income' : 'expense'}">${isIncome ? 'Income' : 'Expense'}</span></td>
                 <td class="col-right amount-cell ${isIncome ? 'income' : 'expense'}">${isIncome ? '+' : '−'}₹${formattedAmt}</td>
                 <td class="col-actions">
+                    <button type="button" class="icon-edit-btn" onclick="repeatTransaction(${Number(t.id)})" title="Repeat" aria-label="Repeat transaction">
+                        <i data-lucide="repeat" class="icon-xs"></i>
+                    </button>
                     <button type="button" class="icon-edit-btn" onclick="openEditModal(${Number(t.id)})" title="Edit" aria-label="Edit transaction">
                         <i data-lucide="pencil" class="icon-xs"></i>
                     </button>
@@ -998,6 +1001,27 @@ function setQuickTxAmount(val) {
     }
 }
 
+function repeatTransaction(txId) {
+    const tx = allTransactions.find(t => Number(t.id) === Number(txId));
+    if (!tx) return;
+    if (typeof showView === 'function') showView('overview');
+    const typeEl = document.getElementById('type');
+    if (typeEl) {
+        typeEl.value = tx.type === 'income' ? 'income' : 'expense';
+        if (typeof updateCategories === 'function') updateCategories();
+    }
+    const catEl = document.getElementById('category');
+    if (catEl && tx.category) catEl.value = tx.category;
+    const amtEl = document.getElementById('amount');
+    if (amtEl) amtEl.value = Number(tx.amount || 0);
+    const descEl = document.getElementById('description');
+    if (descEl) descEl.value = tx.description || '';
+    const dateEl = document.getElementById('date');
+    if (dateEl) dateEl.value = getLocalTodayISO();
+    if (amtEl) amtEl.focus();
+    showNotification('Transaction copied to Add form.');
+}
+
 function renderFullTransactions() {
     const container = document.getElementById('fullTransactionsContainer');
     if (!container) return;
@@ -1013,10 +1037,14 @@ function renderFullTransactions() {
     const typeFilter = document.getElementById('txTypeFilter')?.value || 'all';
     const catFilter = catEl?.value || 'all';
     const sortOrder = document.getElementById('txSortOrder')?.value || 'newest';
+    const fromDate = document.getElementById('txFromDate')?.value || '';
+    const toDate = document.getElementById('txToDate')?.value || '';
 
     let rows = [...allTransactions];
     if (typeFilter !== 'all') rows = rows.filter(t => t.type === typeFilter);
     if (catFilter !== 'all') rows = rows.filter(t => t.category === catFilter);
+    if (fromDate) rows = rows.filter(t => (t.date || '') >= fromDate);
+    if (toDate) rows = rows.filter(t => (t.date || '') <= toDate);
     if (search) {
         rows = rows.filter(t =>
             (t.description || '').toLowerCase().includes(search) ||
