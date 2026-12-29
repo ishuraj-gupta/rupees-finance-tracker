@@ -7,6 +7,11 @@ body.auth-page {
     display: flex;
     flex-direction: column;
     min-height: 100vh;
+    min-height: 100dvh;
+}
+
+.auth-card button[type="submit"] {
+    scroll-margin-bottom: 84px;
 }
 
 .public-topbar {

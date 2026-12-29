@@ -8,7 +8,7 @@ def test_login_page_has_no_demo_account_and_has_intro(client):
     resp = client.get('/')
     assert resp.status_code == 200
     html = resp.get_data(as_text=True)
-    assert 'Take control of your money with intelligent financial tracking, budgeting, and personalized insights.' in html
+    assert 'Track your money in ₹.' in html
     assert 'demo' not in html.lower()
 
     login_resp = client.get('/login')

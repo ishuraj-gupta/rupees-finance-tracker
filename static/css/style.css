@@ -67,6 +67,7 @@ body {
     color: var(--text-primary);
     background-color: var(--bg-canvas);
     min-height: 100vh;
+    min-height: 100dvh;
 }
 
 .sr-only {
@@ -102,6 +103,7 @@ code, pre { font-variant-numeric: slashed-zero; }
     display: flex;
     flex-direction: column;
     min-height: 100vh;
+    min-height: 100dvh;
     width: 100%;
 }
 
@@ -435,7 +437,7 @@ code, pre { font-variant-numeric: slashed-zero; }
     max-width: 1280px;
     margin: 8px auto 0;
     padding: 14px;
-    border-radius: 16px;
+    border-radius: var(--radius-lg, 12px);
     background: rgba(255, 255, 255, 0.96);
     backdrop-filter: blur(16px) saturate(160%);
     -webkit-backdrop-filter: blur(16px) saturate(160%);
@@ -721,15 +723,24 @@ code, pre { font-variant-numeric: slashed-zero; }
 
 /* Upgrade Gate */
 .upgrade-gate-card {
-    text-align: center;
-    padding: 48px 24px;
+    text-align: left;
+    padding: 28px 24px;
 }
 
 .upgrade-gate-icon {
-    width: 48px; height: 48px; border-radius: 50%;
+    width: 42px; height: 42px; border-radius: var(--radius-md);
     background: var(--bg-subtle); color: var(--text-secondary);
     display: inline-flex; align-items: center; justify-content: center;
-    margin-bottom: 14px;
+    margin-bottom: 12px;
+}
+
+.btn:not(:disabled):active {
+    transform: scale(0.985);
+}
+
+button[type="submit"],
+.btn-action-group .btn {
+    scroll-margin-bottom: 84px;
 }
 
 .upgrade-gate-card h2 { font-size: 1.15rem; font-weight: 600; margin-bottom: 8px; }
