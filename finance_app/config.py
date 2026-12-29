@@ -79,7 +79,7 @@ class Config:
 
     # AI Provider configuration (backend-only)
     AI_PROVIDER = os.getenv('AI_PROVIDER', 'gemini').strip().lower()
-    AI_MODEL = os.getenv('AI_MODEL', 'gemini-2.5-flash').strip()
+    AI_MODEL = os.getenv('AI_MODEL', 'gemini-3.5-flash-lite').strip()
     GEMINI_API_KEY = os.getenv('GEMINI_API_KEY', '').strip()
     OPENAI_API_KEY = os.getenv('OPENAI_API_KEY', '').strip()
     AI_TIMEOUT_SECONDS = float(os.getenv('AI_TIMEOUT_SECONDS', '20'))

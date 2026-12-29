@@ -102,7 +102,7 @@ class AIBudgetService:
     def _call_ai_provider(prompt: str) -> tuple[dict, str, str]:
         """Call configured AI provider (Gemini or OpenAI) and return parsed dict, provider, model."""
         provider = current_app.config.get('AI_PROVIDER', 'gemini')
-        model = current_app.config.get('AI_MODEL', 'gemini-2.5-flash')
+        model = current_app.config.get('AI_MODEL', 'gemini-3.5-flash-lite')
         timeout = float(current_app.config.get('AI_TIMEOUT_SECONDS', 20))
 
         if provider == 'openai':
