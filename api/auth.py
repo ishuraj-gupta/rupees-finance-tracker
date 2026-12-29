@@ -123,6 +123,9 @@ def api_send_otp():
     data = get_json_dict()
     if str(data.get('website_url', '')).strip():
         return jsonify({'success': False, 'error': 'Automated submission blocked.', 'code': 'CAPTCHA_FAILED'}), 400
+    if data.get('flow_token'):
+        payload, status = auth_service.resend_flow_otp(str(data.get('flow_token') or ''))
+        return jsonify(payload), status
     identifier = data.get('email') or data.get('identifier') or data.get('username') or ''
     purpose = str(data.get('purpose') or 'login').strip().lower()
     if purpose not in ('register', 'login', 'recovery'):
@@ -155,17 +158,93 @@ def api_register_start():
         username=data.get('username', ''),
         email=data.get('email', ''),
         password=data.get('password', ''),
+        phone_number=data.get('phone_number', ''),
     )
     return jsonify(payload), status
+
+
+@auth_bp.route('/auth/register/verify-email', methods=['POST'])
+@rate_limit(15, 60, 'register_verify')
+def api_register_verify_email():
+    data = get_json_dict()
+    payload, status = auth_service.register_verify_email_challenge(
+        challenge_id=str(data.get('challenge_id') or ''),
+        flow_token=str(data.get('flow_token') or ''),
+        otp=str(data.get('otp') or data.get('otp_code') or ''),
+    )
+    return _attach_tokens_and_respond(payload, status)
+
+
+@auth_bp.route('/auth/register/verify-phone', methods=['POST'])
+@rate_limit(15, 60, 'register_verify')
+def api_register_verify_phone():
+    data = get_json_dict()
+    payload, status = auth_service.register_verify_phone_challenge(
+        challenge_id=str(data.get('challenge_id') or ''),
+        flow_token=str(data.get('flow_token') or ''),
+        otp=str(data.get('otp') or data.get('otp_code') or ''),
+    )
+    return _attach_tokens_and_respond(payload, status)
 
 
 @auth_bp.route('/auth/register/verify-otp', methods=['POST'])
 @rate_limit(15, 60, 'register_verify')
 def api_register_verify_otp():
     data = get_json_dict()
+    if data.get('flow_token') and data.get('challenge_id'):
+        payload, status = auth_service.register_verify_email_challenge(
+            challenge_id=str(data.get('challenge_id') or ''),
+            flow_token=str(data.get('flow_token') or ''),
+            otp=str(data.get('otp') or data.get('otp_code') or ''),
+        )
+        return _attach_tokens_and_respond(payload, status)
     payload, status = auth_service.register_verify_otp(
         email=data.get('email', ''),
         otp_code=data.get('otp_code', ''),
+    )
+    return _attach_tokens_and_respond(payload, status)
+
+
+@auth_bp.route('/auth/login/email', methods=['POST'])
+@rate_limit(20, 60, 'login_email_2fa')
+def api_login_email_2fa():
+    data = get_json_dict()
+    ok_captcha, captcha_err = verify_captcha_challenge(data)
+    if not ok_captcha:
+        return jsonify({'success': False, 'error': captcha_err, 'code': 'CAPTCHA_FAILED'}), 400
+    payload, status = auth_service.start_password_2fa_login(
+        identifier=data.get('email') or data.get('identifier') or data.get('username') or '',
+        password=data.get('password', ''),
+        channel='email',
+        remember_me=bool(data.get('remember_me', False)),
+    )
+    return jsonify(payload), status
+
+
+@auth_bp.route('/auth/login/phone', methods=['POST'])
+@rate_limit(20, 60, 'login_phone_2fa')
+def api_login_phone_2fa():
+    data = get_json_dict()
+    ok_captcha, captcha_err = verify_captcha_challenge(data)
+    if not ok_captcha:
+        return jsonify({'success': False, 'error': captcha_err, 'code': 'CAPTCHA_FAILED'}), 400
+    payload, status = auth_service.start_password_2fa_login(
+        identifier=data.get('phone_number') or data.get('phone') or data.get('identifier') or '',
+        password=data.get('password', ''),
+        channel='sms',
+        remember_me=bool(data.get('remember_me', False)),
+    )
+    return jsonify(payload), status
+
+
+@auth_bp.route('/auth/login/verify-otp', methods=['POST'])
+@rate_limit(20, 60, 'login_verify_2fa')
+def api_login_verify_otp():
+    data = get_json_dict()
+    payload, status = auth_service.verify_login_2fa_challenge(
+        challenge_id=str(data.get('challenge_id') or ''),
+        flow_token=str(data.get('flow_token') or ''),
+        otp=str(data.get('otp') or data.get('otp_code') or ''),
     )
     return _attach_tokens_and_respond(payload, status)
 
@@ -496,8 +575,20 @@ def api_get_user():
     return jsonify(user)
 
 
-@auth_bp.route('/auth/forgot-password', methods=['POST'])
 @auth_bp.route('/auth/recovery/request', methods=['POST'])
+@rate_limit(10, 60, 'recovery_req')
+def api_recovery_request():
+    data = get_json_dict()
+    if current_app.config.get('CAPTCHA_ENABLED', True):
+        ok_cap, cap_err = verify_captcha_challenge(data)
+        if not ok_cap:
+            return jsonify({'success': False, 'error': cap_err, 'code': 'CAPTCHA_FAILED'}), 400
+    target = data.get('target') or data.get('email') or data.get('phone_number') or ''
+    payload, status = auth_service.request_recovery_challenge(target)
+    return jsonify(payload), status
+
+
+@auth_bp.route('/auth/forgot-password', methods=['POST'])
 @rate_limit(10, 60, 'forgot_pw')
 def api_forgot_password():
     data = get_json_dict()
@@ -514,6 +605,17 @@ def api_forgot_password():
 @rate_limit(10, 60, 'reset_pw')
 def api_reset_password():
     data = get_json_dict()
+    if data.get('flow_token') and data.get('challenge_id'):
+        payload, status = auth_service.confirm_recovery_challenge(
+            challenge_id=str(data.get('challenge_id') or ''),
+            flow_token=str(data.get('flow_token') or ''),
+            otp=str(data.get('otp') or data.get('otp_code') or ''),
+            new_password=data.get('new_password', ''),
+        )
+        resp = make_response(jsonify(payload), status)
+        if status < 400 and payload.get('success'):
+            clear_auth_cookies(resp)
+        return resp
     if data.get('otp_code') and data.get('email'):
         payload, status = auth_service.reset_password_with_otp(
             data.get('email', ''),
@@ -573,6 +675,62 @@ def api_verify_email_change():
         user,
         new_email=data.get('new_email', ''),
         otp_code=data.get('otp_code', ''),
+    )
+    return jsonify(payload), status
+
+
+@auth_bp.route('/users/me/contact/email/request', methods=['POST'])
+@require_recent_auth(15)
+@rate_limit(10, 60, 'contact_email_req')
+@csrf_protect
+def api_user_contact_email_request():
+    user = get_authenticated_user()
+    data = get_json_dict()
+    payload, status = auth_service.request_contact_change_challenge(user, 'email', data.get('new_email', ''))
+    return jsonify(payload), status
+
+
+@auth_bp.route('/users/me/contact/email/verify', methods=['POST'])
+@require_recent_auth(15)
+@rate_limit(15, 60, 'contact_email_verify')
+@csrf_protect
+def api_user_contact_email_verify():
+    user = get_authenticated_user()
+    data = get_json_dict()
+    payload, status = auth_service.verify_contact_change_challenge(
+        user,
+        channel='email',
+        challenge_id=str(data.get('challenge_id') or ''),
+        flow_token=str(data.get('flow_token') or ''),
+        otp=str(data.get('otp') or data.get('otp_code') or ''),
+    )
+    return jsonify(payload), status
+
+
+@auth_bp.route('/users/me/contact/phone/request', methods=['POST'])
+@require_recent_auth(15)
+@rate_limit(10, 60, 'contact_phone_req')
+@csrf_protect
+def api_user_contact_phone_request():
+    user = get_authenticated_user()
+    data = get_json_dict()
+    payload, status = auth_service.request_contact_change_challenge(user, 'sms', data.get('new_phone', ''))
+    return jsonify(payload), status
+
+
+@auth_bp.route('/users/me/contact/phone/verify', methods=['POST'])
+@require_recent_auth(15)
+@rate_limit(15, 60, 'contact_phone_verify')
+@csrf_protect
+def api_user_contact_phone_verify():
+    user = get_authenticated_user()
+    data = get_json_dict()
+    payload, status = auth_service.verify_contact_change_challenge(
+        user,
+        channel='sms',
+        challenge_id=str(data.get('challenge_id') or ''),
+        flow_token=str(data.get('flow_token') or ''),
+        otp=str(data.get('otp') or data.get('otp_code') or ''),
     )
     return jsonify(payload), status
 

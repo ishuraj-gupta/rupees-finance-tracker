@@ -37,6 +37,7 @@ from db.models import (
     FinancialAccount,
     FinancialConsent,
     MFARecoveryCode,
+    OTPChallenge,
     PasswordResetToken,
     Payment,
     Role,
@@ -46,6 +47,18 @@ from db.models import (
     User,
     UserSession,
     UserSubscription,
+)
+from services.notifications import (
+    E164_PHONE_PATTERN,
+    is_sms_delivery_configured,
+    normalize_e164_phone,
+)
+from services.otp_service import (
+    OTPError,
+    create_dummy_otp_challenge,
+    decode_flow_token,
+    issue_otp_challenge,
+    verify_otp_challenge,
 )
 from services.email_service import (
     is_email_delivery_configured,
@@ -213,16 +226,19 @@ class AuthService:
             '_tokens': tokens,
         }
 
-    def register_start(self, username: str, email: str, password: str) -> tuple[dict, int]:
+    def register_start(self, username: str, email: str, password: str, phone_number: str = '') -> tuple[dict, int]:
         """Create account in pending_verification (`is_active=False`) and dispatch Email OTP."""
         username = (username or '').strip()
         email = (email or '').strip().lower()
         password = password or ''
+        phone = normalize_e164_phone(phone_number) if phone_number else ''
 
         if not USERNAME_PATTERN.match(username):
             return {'success': False, 'error': 'Username must be 2-32 characters (letters, numbers, _, ., -)'}, 400
         if not EMAIL_PATTERN.match(email):
             return {'success': False, 'error': 'Please enter a valid email address'}, 400
+        if phone and not E164_PHONE_PATTERN.match(phone):
+            return {'success': False, 'error': 'Phone number must be in E.164 format (e.g. +919876543210).'}, 400
         ok_pw, pw_err = validate_password_strength(password, username=username, email=email)
         if not ok_pw:
             return {'success': False, 'error': pw_err}, 400
@@ -233,13 +249,10 @@ class AuthService:
         existing_uname = User.query.filter(func.lower(User.username) == username.lower()).first()
         if existing_uname and (existing_uname.is_active or existing_uname.email_verified or (existing_email is None or existing_uname.id != existing_email.id)):
             return {'success': False, 'error': 'Username already exists'}, 409
-
-        if not is_email_delivery_configured():
-            return {
-                'success': False,
-                'code': 'EMAIL_DELIVERY_NOT_CONFIGURED',
-                'error': 'Email delivery credentials are not configured on the server.',
-            }, 503
+        if phone:
+            existing_phone = User.query.filter(User.phone_number == phone).first()
+            if existing_phone and (existing_phone.is_active or existing_phone.phone_verified or (existing_email is None or existing_phone.id != existing_email.id)):
+                return {'success': False, 'code': 'PHONE_EXISTS', 'error': 'Phone number is already registered.'}, 409
 
         admin_emails = get_configured_admin_emails()
         is_admin = email in admin_emails
@@ -254,6 +267,9 @@ class AuthService:
                 public_id=secrets.token_hex(8),
                 username=username,
                 email=email,
+                phone_number=(phone or None),
+                phone_verified=False,
+                account_status='pending_verification',
                 password_hash=hash_password(password),
                 email_verified=False,
                 is_active=False,
@@ -266,7 +282,10 @@ class AuthService:
         else:
             user.username = username
             user.email = email
+            if phone:
+                user.phone_number = phone
             user.password_hash = hash_password(password)
+            user.account_status = 'pending_verification'
             user.is_active = False
         try:
             db.session.commit()
@@ -274,18 +293,125 @@ class AuthService:
             db.session.rollback()
             return {'success': False, 'code': 'EMAIL_EXISTS', 'error': DUPLICATE_EMAIL_MSG}, 409
 
-        payload, status = self.send_email_otp(email, purpose='register', allow_inactive_user=True)
-        if status >= 400:
+        try:
+            challenge_data = issue_otp_challenge(
+                user_id=user.id,
+                purpose='register_email',
+                channel='email',
+                target_value=email,
+                enforce_cooldown=True,
+            )
+        except OTPError as exc:
             if created_new:
                 db.session.delete(user)
                 db.session.commit()
-            return payload, status
+            return {'success': False, 'code': exc.code, 'error': exc.message, **exc.extra}, exc.status_code
 
         return {
             'success': True,
             'pending_verification': True,
             'email': email,
-            'message': payload.get('message', f'Verification code sent to {email}.'),
+            'message': f"Verification code sent to {challenge_data['masked_target']}.",
+            **challenge_data,
+        }, 200
+
+    def register_verify_email_challenge(self, challenge_id: str, flow_token: str, otp: str) -> tuple[dict, int]:
+        try:
+            ch = verify_otp_challenge(
+                db.session,
+                challenge_id=challenge_id,
+                flow_token=flow_token,
+                purpose='register_email',
+                otp=otp,
+            )
+        except OTPError as exc:
+            return {'success': False, 'code': exc.code, 'error': exc.message, **exc.extra}, exc.status_code
+
+        user = db.session.get(User, ch.user_id)
+        if not user:
+            return {'success': False, 'error': 'Pending registration not found.'}, 404
+        if user.email_verified and not user.is_active:
+            return {'success': False, 'code': 'ACCOUNT_SUSPENDED', 'error': 'This account has been suspended.'}, 403
+
+        user.email_verified = True
+        if is_sms_delivery_configured() and user.phone_number and not user.phone_verified:
+            db.session.commit()
+            try:
+                sms_ch = issue_otp_challenge(
+                    user_id=user.id,
+                    purpose='register_phone',
+                    channel='sms',
+                    target_value=user.phone_number,
+                    enforce_cooldown=False,
+                )
+            except OTPError as exc:
+                return {'success': False, 'code': exc.code, 'error': exc.message, **exc.extra}, exc.status_code
+            return {
+                'success': True,
+                'status': 'phone_verification_required',
+                'pending_verification': True,
+                **sms_ch,
+            }, 200
+
+        user.is_active = True
+        user.account_status = 'active'
+        user.last_login = datetime.now(timezone.utc)
+        user.last_reauth_at = datetime.now(timezone.utc)
+        db.session.commit()
+
+        is_admin = EntitlementService.is_admin_user(user)
+        log_audit('USER_REGISTERED', user_id=user.id, actor_email=user.email,
+                  resource_type='user', resource_id=user.public_id,
+                  details={'verified_via': 'email_otp'})
+        tokens = self._create_session_tokens(user, remember_me=False, mfa_verified=False)
+        return {
+            'success': True,
+            'authenticated': True,
+            'user_id': user.public_id,
+            'username': user.username,
+            'plan_selection_completed': is_admin,
+            'redirect_url': '/dashboard' if is_admin else '/pricing',
+            '_tokens': tokens,
+        }, 200
+
+    def register_verify_phone_challenge(self, challenge_id: str, flow_token: str, otp: str) -> tuple[dict, int]:
+        try:
+            ch = verify_otp_challenge(
+                db.session,
+                challenge_id=challenge_id,
+                flow_token=flow_token,
+                purpose='register_phone',
+                otp=otp,
+            )
+        except OTPError as exc:
+            return {'success': False, 'code': exc.code, 'error': exc.message, **exc.extra}, exc.status_code
+
+        user = db.session.get(User, ch.user_id)
+        if not user:
+            return {'success': False, 'error': 'Pending registration not found.'}, 404
+        if user.email_verified and user.account_status == 'suspended':
+            return {'success': False, 'code': 'ACCOUNT_SUSPENDED', 'error': 'This account has been suspended.'}, 403
+
+        user.phone_verified = True
+        user.is_active = True
+        user.account_status = 'active'
+        user.last_login = datetime.now(timezone.utc)
+        user.last_reauth_at = datetime.now(timezone.utc)
+        db.session.commit()
+
+        is_admin = EntitlementService.is_admin_user(user)
+        log_audit('USER_REGISTERED', user_id=user.id, actor_email=user.email,
+                  resource_type='user', resource_id=user.public_id,
+                  details={'verified_via': 'email_and_sms_otp'})
+        tokens = self._create_session_tokens(user, remember_me=False, mfa_verified=False)
+        return {
+            'success': True,
+            'authenticated': True,
+            'user_id': user.public_id,
+            'username': user.username,
+            'plan_selection_completed': is_admin,
+            'redirect_url': '/dashboard' if is_admin else '/pricing',
+            '_tokens': tokens,
         }, 200
 
     def register_verify_otp(self, email: str, otp_code: str) -> tuple[dict, int]:
@@ -1123,6 +1249,7 @@ class AuthService:
 
             EmailOTPChallenge.query.filter_by(email=user_email).delete()
             MFARecoveryCode.query.filter_by(user_id=uid).delete()
+            OTPChallenge.query.filter_by(user_id=uid).delete()
             UserSession.query.filter_by(user_id=uid).delete()
             PasswordResetToken.query.filter_by(user_id=uid).delete()
             AIBudgetPlan.query.filter_by(user_id=uid).delete()
@@ -1366,3 +1493,285 @@ class AuthService:
             'entitlements': ent,
             '_tokens': tokens,
         }
+
+    # =========================================================================
+    # Zero-Trust 2FA Login, Universal Resend, Recovery & Contact Change (OTPChallenge)
+    # =========================================================================
+
+    def start_password_2fa_login(self, identifier: str, password: str, channel: str = 'email', remember_me: bool = False) -> tuple[dict, int]:
+        identifier = (identifier or '').strip()
+        password = password or ''
+        if not identifier or not password:
+            return {'success': False, 'error': 'Identifier and password are required.'}, 400
+
+        if channel == 'sms':
+            norm_phone = normalize_e164_phone(identifier)
+            user = User.query.filter(User.phone_number == norm_phone).first() if norm_phone else None
+        else:
+            user = User.query.filter(
+                (func.lower(User.username) == identifier.lower()) | (func.lower(User.email) == identifier.lower())
+            ).first()
+
+        now = datetime.now(timezone.utc)
+        if not user:
+            dummy_password_verify(password)
+            return {'success': False, 'error': 'Invalid credentials.'}, 401
+
+        if user.locked_until:
+            lu = user.locked_until if user.locked_until.tzinfo else user.locked_until.replace(tzinfo=timezone.utc)
+            if lu > now:
+                wait_mins = max(1, int((lu - now).total_seconds() // 60) + 1)
+                return {'success': False, 'code': 'ACCOUNT_LOCKED', 'error': f'Account locked. Try again in {wait_mins} min.'}, 423
+
+        if not user.is_active:
+            if user.email_verified:
+                return {'success': False, 'code': 'ACCOUNT_SUSPENDED', 'error': 'This account has been suspended.'}, 403
+            return {'success': False, 'code': 'PENDING_VERIFICATION', 'error': 'Complete email verification before signing in.'}, 403
+
+        if not verify_password(user.password_hash, password):
+            user.failed_login_attempts = int(user.failed_login_attempts or 0) + 1
+            if user.failed_login_attempts >= 5:
+                user.locked_until = now + timedelta(minutes=15)
+            db.session.commit()
+            return {'success': False, 'error': 'Invalid credentials.'}, 401
+
+        user.failed_login_attempts = 0
+        user.locked_until = None
+        if needs_password_rehash(user.password_hash):
+            user.password_hash = hash_password(password)
+        db.session.commit()
+
+        purpose = 'login_phone' if channel == 'sms' else 'login_email'
+        target = user.phone_number if channel == 'sms' else user.email
+        if not target:
+            return {'success': False, 'error': 'Selected verification channel is not configured for this account.'}, 400
+
+        try:
+            ch = issue_otp_challenge(
+                user_id=user.id,
+                purpose=purpose,
+                channel=channel,
+                target_value=target,
+                enforce_cooldown=False,
+                metadata={'remember_me': bool(remember_me)},
+            )
+        except OTPError as exc:
+            return {'success': False, 'code': exc.code, 'error': exc.message, **exc.extra}, exc.status_code
+
+        return {'success': True, 'status': 'login_otp_required', **ch}, 200
+
+    def verify_login_2fa_challenge(self, challenge_id: str, flow_token: str, otp: str) -> tuple[dict, int]:
+        claims = None
+        try:
+            claims = decode_flow_token(flow_token)
+        except OTPError as exc:
+            return {'success': False, 'code': exc.code, 'error': exc.message}, exc.status_code
+
+        purpose = claims.get('purpose')
+        if purpose not in ('login_email', 'login_phone'):
+            return {'success': False, 'code': 'FLOW_TOKEN_INVALID', 'error': 'Invalid login verification flow.'}, 400
+
+        try:
+            ch = verify_otp_challenge(
+                db.session,
+                challenge_id=challenge_id,
+                flow_token=flow_token,
+                purpose=purpose,
+                otp=otp,
+            )
+        except OTPError as exc:
+            return {'success': False, 'code': exc.code, 'error': exc.message, **exc.extra}, exc.status_code
+
+        user = db.session.get(User, ch.user_id)
+        if not user or not user.is_active:
+            return {'success': False, 'code': 'UNAUTHORIZED', 'error': 'Account is inactive.'}, 403
+
+        meta = json.loads(ch.metadata_json or '{}')
+        remember_me = bool(meta.get('remember_me', False))
+        now = datetime.now(timezone.utc)
+        user.last_login = now
+        user.last_reauth_at = now
+        db.session.commit()
+
+        tokens = self._create_session_tokens(user, remember_me=remember_me, mfa_verified=(not bool(user.mfa_enabled)))
+        ent = EntitlementService.resolve_user_entitlements(user)
+        return {
+            'success': True,
+            'username': user.username,
+            'user_id': user.public_id,
+            'mfa_required': bool(user.mfa_enabled),
+            'redirect_url': '/dashboard' if ent['plan_selection_completed'] else '/pricing',
+            'entitlements': ent,
+            '_tokens': tokens,
+        }, 200
+
+    def resend_flow_otp(self, flow_token: str) -> tuple[dict, int]:
+        try:
+            claims = decode_flow_token(flow_token)
+        except OTPError as exc:
+            return {'success': False, 'code': exc.code, 'error': exc.message}, exc.status_code
+
+        purpose = str(claims.get('purpose') or '')
+        sub = str(claims.get('sub') or '')
+        if sub.startswith('dummy:'):
+            # Anti-enumeration: return cooldown or synthetic resend cleanly
+            return {
+                'success': False,
+                'code': 'OTP_COOLDOWN',
+                'retry_after': 60,
+                'error': 'Please wait 60s before requesting another verification code.',
+            }, 429
+
+        last = (
+            OTPChallenge.query.filter_by(purpose=purpose)
+            .filter(OTPChallenge.user_id == int(sub) if sub.isdigit() else OTPChallenge.target_value == sub)
+            .order_by(OTPChallenge.created_at.desc())
+            .first()
+        )
+        if not last:
+            return {'success': False, 'code': 'OTP_INVALID', 'error': 'No active verification session found.'}, 400
+
+        try:
+            ch = issue_otp_challenge(
+                user_id=last.user_id,
+                purpose=purpose,
+                channel=last.channel,
+                target_value=last.target_value,
+                enforce_cooldown=True,
+                metadata=json.loads(last.metadata_json or '{}'),
+            )
+        except OTPError as exc:
+            return {'success': False, 'code': exc.code, 'error': exc.message, **exc.extra}, exc.status_code
+
+        return {'success': True, **ch}, 200
+
+    def request_recovery_challenge(self, target: str) -> tuple[dict, int]:
+        raw = (target or '').strip()
+        is_phone = raw.startswith('+')
+        generic_msg = 'If an account matches this contact, a 6-digit recovery code has been sent.'
+
+        if is_phone:
+            norm = normalize_e164_phone(raw)
+            if not E164_PHONE_PATTERN.match(norm):
+                return {'success': False, 'error': 'Enter a valid email or E.164 phone number.'}, 400
+            user = User.query.filter_by(phone_number=norm).first()
+            channel, target_val = 'sms', norm
+        else:
+            norm = raw.lower()
+            if not EMAIL_PATTERN.match(norm):
+                return {'success': False, 'error': 'Enter a valid email or E.164 phone number.'}, 400
+            user = User.query.filter(func.lower(User.email) == norm).first()
+            channel, target_val = 'email', norm
+
+        if not user or (user.email_verified and not user.is_active):
+            dummy = create_dummy_otp_challenge(purpose='recovery', channel=channel, target_value=target_val)
+            return {'success': True, 'message': generic_msg, **dummy}, 200
+
+        try:
+            ch = issue_otp_challenge(
+                user_id=user.id,
+                purpose='recovery',
+                channel=channel,
+                target_value=target_val,
+                enforce_cooldown=True,
+            )
+        except OTPError as exc:
+            return {'success': False, 'code': exc.code, 'error': exc.message, **exc.extra}, exc.status_code
+
+        return {'success': True, 'message': generic_msg, **ch}, 200
+
+    def confirm_recovery_challenge(self, challenge_id: str, flow_token: str, otp: str, new_password: str) -> tuple[dict, int]:
+        try:
+            ch = verify_otp_challenge(
+                db.session,
+                challenge_id=challenge_id,
+                flow_token=flow_token,
+                purpose='recovery',
+                otp=otp,
+            )
+        except OTPError as exc:
+            return {'success': False, 'code': exc.code, 'error': exc.message, **exc.extra}, exc.status_code
+
+        user = db.session.get(User, ch.user_id)
+        if not user or (user.email_verified and not user.is_active):
+            return {'success': False, 'error': 'Account recovery is not available.'}, 403
+
+        ok_pw, pw_err = validate_password_strength(new_password, username=user.username, email=user.email)
+        if not ok_pw:
+            return {'success': False, 'error': pw_err}, 400
+
+        user.password_hash = hash_password(new_password)
+        user.needs_password_setup = False
+        user.failed_login_attempts = 0
+        user.locked_until = None
+        self._revoke_all_user_sessions(user)
+        session.clear()
+        log_audit('PASSWORD_RESET_VIA_OTP', user_id=user.id, actor_email=user.email, resource_type='auth')
+        return {'success': True, 'message': 'Password updated and all sessions signed out.'}, 200
+
+    def request_contact_change_challenge(self, user: User, channel: str, new_target: str) -> tuple[dict, int]:
+        if channel == 'sms':
+            norm = normalize_e164_phone(new_target)
+            if not E164_PHONE_PATTERN.match(norm):
+                return {'success': False, 'error': 'Enter a valid E.164 phone number (e.g. +919876543210).'}, 400
+            if norm == (user.phone_number or ''):
+                return {'success': False, 'error': 'New phone number must differ from your current phone.'}, 400
+            if User.query.filter(User.phone_number == norm, User.id != user.id).first():
+                return {'success': False, 'error': 'Unable to use this phone number.'}, 409
+            purpose = 'change_phone'
+        else:
+            norm = (new_target or '').strip().lower()
+            if not EMAIL_PATTERN.match(norm):
+                return {'success': False, 'error': 'Enter a valid new email address.'}, 400
+            if norm == (user.email or '').strip().lower():
+                return {'success': False, 'error': 'New email must differ from your current email.'}, 400
+            if User.query.filter(func.lower(User.email) == norm, User.id != user.id).first():
+                return {'success': False, 'error': 'Unable to use this email address.'}, 409
+            purpose = 'change_email'
+
+        try:
+            ch = issue_otp_challenge(
+                user_id=user.id,
+                purpose=purpose,
+                channel=channel,
+                target_value=norm,
+                enforce_cooldown=True,
+                metadata={'new_target': norm},
+            )
+        except OTPError as exc:
+            return {'success': False, 'code': exc.code, 'error': exc.message, **exc.extra}, exc.status_code
+
+        return {'success': True, **ch}, 200
+
+    def verify_contact_change_challenge(self, user: User, channel: str, challenge_id: str, flow_token: str, otp: str) -> tuple[dict, int]:
+        purpose = 'change_phone' if channel == 'sms' else 'change_email'
+        try:
+            ch = verify_otp_challenge(
+                db.session,
+                challenge_id=challenge_id,
+                flow_token=flow_token,
+                purpose=purpose,
+                otp=otp,
+            )
+        except OTPError as exc:
+            return {'success': False, 'code': exc.code, 'error': exc.message, **exc.extra}, exc.status_code
+
+        if ch.user_id != user.id:
+            return {'success': False, 'error': 'Challenge ownership mismatch.'}, 403
+
+        if channel == 'sms':
+            if User.query.filter(User.phone_number == ch.target_value, User.id != user.id).first():
+                return {'success': False, 'error': 'Phone number is already linked to another account.'}, 409
+            user.phone_number = ch.target_value
+            user.phone_verified = True
+            audit_action = 'PHONE_CHANGED'
+        else:
+            if User.query.filter(func.lower(User.email) == ch.target_value.lower(), User.id != user.id).first():
+                return {'success': False, 'error': 'Email address is already linked to another account.'}, 409
+            user.email = ch.target_value
+            user.email_verified = True
+            audit_action = 'EMAIL_CHANGED'
+
+        db.session.commit()
+        log_audit(audit_action, user_id=user.id, actor_email=user.email, resource_type='user', resource_id=user.public_id)
+        return {'success': True, 'user': self.get_current_user()}, 200

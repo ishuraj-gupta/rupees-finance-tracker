@@ -465,6 +465,25 @@ def _migration_012_tx_idempotency(app):
     db.session.commit()
 
 
+def _migration_013_otp_challenges_and_phone(app):
+    """Add phone_number, phone_verified, account_status on users and create otp_challenges table."""
+    inspector = inspect(db.engine)
+    if 'users' in inspector.get_table_names():
+        cols = {c['name'] for c in inspector.get_columns('users')}
+        if 'phone_number' not in cols:
+            db.session.execute(text('ALTER TABLE users ADD COLUMN phone_number VARCHAR(32)'))
+        if 'phone_verified' not in cols:
+            db.session.execute(text('ALTER TABLE users ADD COLUMN phone_verified BOOLEAN NOT NULL DEFAULT FALSE'))
+        if 'account_status' not in cols:
+            db.session.execute(text("ALTER TABLE users ADD COLUMN account_status VARCHAR(32) NOT NULL DEFAULT 'active'"))
+        db.session.execute(text(
+            'CREATE UNIQUE INDEX IF NOT EXISTS ix_users_phone_number_unique '
+            'ON users (phone_number) WHERE phone_number IS NOT NULL'
+        ))
+    db.session.commit()
+    db.create_all()
+
+
 MIGRATIONS = [
     ('001_seed_roles_and_plans', 'Seed roles, Free/Pro/Premium plans, and feature entitlements', _migration_001_seed_roles_and_plans),
     ('002_import_legacy_json', 'Non-destructive import of legacy users.json and user_data JSON files', _migration_002_import_legacy_json),
@@ -478,6 +497,7 @@ MIGRATIONS = [
     ('010_add_perf_indexes', 'Add indexes on audit_logs.created_at and user_sessions active lookup', _migration_010_add_perf_indexes),
     ('011_owner_admin_and_retention', 'Add owner-only admin control center, promo, refund, campaign & retention tables/columns', _migration_011_owner_admin_and_retention),
     ('012_tx_idempotency_and_integrity', 'Add unique (user_id, client_request_id) index for atomic transaction deduplication', _migration_012_tx_idempotency),
+    ('013_otp_challenges_and_phone', 'Add phone verification columns and otp_challenges table', _migration_013_otp_challenges_and_phone),
 ]
 
 

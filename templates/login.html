@@ -194,6 +194,9 @@
                 <button type="submit" id="mfaVerifyBtn" class="btn btn-primary btn-full">Verify &amp; Continue</button>
             </form>
 
+            <!-- Reusable Zero-Trust OTP Verification Card Slot -->
+            <div id="otpChallengeTab" class="tab-content"></div>
+
             <!-- Register Form -->
             <form id="registerTab" class="tab-content auth-form-stack" onsubmit="handleRegister(event)" novalidate>
                 <button type="button" class="btn btn-google btn-full" onclick="handleGoogleContinue('register')">
@@ -273,6 +276,7 @@
 {% endblock %}
 
 {% block extra_js %}
+<script src="{{ url_for('static', filename='js/otp_card.js') }}" defer></script>
 <script>
 function switchAuthTab(tabName) {
     hideAuthMessages();

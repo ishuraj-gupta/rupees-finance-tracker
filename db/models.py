@@ -1,4 +1,5 @@
 """SQLAlchemy relational models for Rupees Finance Tracker SaaS"""
+import uuid
 from datetime import datetime, timezone
 from db.database import db
 
@@ -59,6 +60,9 @@ class User(db.Model):
     google_sub = db.Column(db.String(128), unique=True, nullable=True, index=True)
     needs_password_setup = db.Column(db.Boolean, nullable=False, default=False)
     email_verified = db.Column(db.Boolean, nullable=False, default=False)
+    phone_number = db.Column(db.String(32), unique=True, nullable=True, index=True)
+    phone_verified = db.Column(db.Boolean, nullable=False, default=False)
+    account_status = db.Column(db.String(32), nullable=False, default='active')
     is_active = db.Column(db.Boolean, nullable=False, default=True)
     session_version = db.Column(db.Integer, nullable=False, default=1)
     failed_login_attempts = db.Column(db.Integer, nullable=False, default=0)
@@ -102,6 +106,30 @@ class EmailOTPChallenge(db.Model):
     max_attempts = db.Column(db.Integer, nullable=False, default=5)
     expires_at = db.Column(db.DateTime(timezone=True), nullable=False)
     consumed_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class OTPChallenge(db.Model):
+    __tablename__ = 'otp_challenges'
+    __table_args__ = (
+        db.Index('ix_otp_challenges_user_purpose', 'user_id', 'purpose'),
+    )
+    id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=True, index=True)
+    flow_token_hash = db.Column(db.String(64), nullable=False, index=True)
+    purpose = db.Column(db.String(32), nullable=False, index=True)
+    channel = db.Column(db.String(16), nullable=False)  # email | sms
+    target_value = db.Column(db.String(255), nullable=False, index=True)
+    otp_hash = db.Column(db.String(64), nullable=False)
+    otp_salt = db.Column(db.String(32), nullable=False)
+    attempts = db.Column(db.Integer, nullable=False, default=0)
+    max_attempts = db.Column(db.Integer, nullable=False, default=5)
+    resend_available_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    expires_at = db.Column(db.DateTime(timezone=True), nullable=False, index=True)
+    consumed_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    invalidated_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    metadata_json = db.Column(db.Text, nullable=False, default='{}')
+    ip_hash = db.Column(db.String(64), nullable=False, default='')
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
 
 
