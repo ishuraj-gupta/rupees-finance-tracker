@@ -42,7 +42,7 @@ async function loadSavingsGoalsView() {
         const pace = g.required_monthly != null
             ? `Pace: ${formatRupees(g.required_monthly)}/mo · ${formatRupees(g.required_weekly)}/wk`
             : (g.effective_status === 'overdue' ? 'Deadline passed — overdue' : (g.effective_status === 'completed' ? 'Target achieved' : 'No deadline set'));
-        const statusCls = g.effective_status === 'completed' ? 'text-success' : (g.effective_status === 'overdue' ? 'text-danger' : '');
+        const statusCls = g.effective_status === 'completed' ? 'is-good' : (g.effective_status === 'overdue' ? 'is-bad' : '');
         const pauseBtn = g.status === 'active'
             ? `<button type="button" class="btn btn-secondary btn-sm" onclick="changeGoalStatus('${g.goal_uid}','paused')">Pause</button>`
             : (g.status === 'paused' ? `<button type="button" class="btn btn-secondary btn-sm" onclick="changeGoalStatus('${g.goal_uid}','active')">Resume</button>` : '');
@@ -53,7 +53,7 @@ async function loadSavingsGoalsView() {
                     <h2 class="card-title">${escapeHtml(g.name)}</h2>
                     <div class="muted-note" style="font-size:0.76rem;">${escapeHtml(g.category)} · ${escapeHtml(g.priority.toUpperCase())}</div>
                 </div>
-                <span class="plan-pill ${statusCls}" style="text-transform:capitalize;">${escapeHtml(g.effective_status)}</span>
+                <span class="status-pill ${statusCls}">${escapeHtml(g.effective_status)}</span>
             </div>
             <div style="display:flex; justify-content:space-between; font-size:0.84rem; margin-bottom:6px;">
                 <span>Saved: <strong class="tabular-nums">${formatRupees(g.current_amount)}</strong></span>
@@ -225,7 +225,7 @@ async function loadIouLedgerView() {
         summaryEl.innerHTML = `
             <div class="kpi-card"><div class="kpi-label">Receivables (Lent)</div><div class="kpi-value tabular-nums text-success">${formatRupees(s.outstanding_receivables || 0)}</div><div class="kpi-meta">Total lent: ${formatRupees(s.total_lent || 0)} · Recovered: ${formatRupees(s.total_recovered || 0)}</div></div>
             <div class="kpi-card"><div class="kpi-label">Payables (Borrowed)</div><div class="kpi-value tabular-nums text-danger">${formatRupees(s.outstanding_payables || 0)}</div><div class="kpi-meta">Total borrowed: ${formatRupees(s.total_borrowed || 0)} · Repaid: ${formatRupees(s.total_repaid || 0)}</div></div>
-            <div class="kpi-card"><div class="kpi-label">Pending &amp; Overdue</div><div class="kpi-value tabular-nums">${s.pending_verifications || 0} / ${s.overdue_count || 0}</div><div class="kpi-meta">${s.disputed_count || 0} disputed</div></div>
+            <div class="kpi-card"><div class="kpi-label">Action Needed</div><div class="kpi-value tabular-nums">${s.pending_verifications || 0} pending</div><div class="kpi-meta">${s.overdue_count || 0} overdue · ${s.disputed_count || 0} disputed</div></div>
             <div class="kpi-card"><div class="kpi-label">Interest (Earned / Paid)</div><div class="kpi-value tabular-nums">${formatRupees(s.interest_earned || 0)}</div><div class="kpi-meta">Paid: ${formatRupees(s.interest_paid || 0)}</div></div>
         `;
     }
@@ -239,6 +239,9 @@ async function loadIouLedgerView() {
     list.innerHTML = items.map(it => {
         const dirBadge = it.direction === 'lent' ? 'Lent' : 'Borrowed';
         const statusTxt = it.is_overdue ? 'overdue' : it.status.replace(/_/g, ' ');
+        const pillCls = (it.status === 'settled' || it.status === 'verified') && !it.is_overdue
+            ? 'is-good'
+            : ((it.is_overdue || it.status === 'disputed') ? 'is-bad' : 'is-warn');
         const canRepay = it.status === 'verified' && it.total_outstanding > 0;
         const canSettle = it.status === 'verified' && it.total_outstanding === 0;
         const canResend = it.status === 'pending_verification' || it.status === 'verification_expired';
@@ -249,9 +252,9 @@ async function loadIouLedgerView() {
                     <h2 class="card-title">${escapeHtml(it.counterparty_name)} <span class="muted-note" style="font-weight:400;">(${escapeHtml(it.counterparty_email)})</span></h2>
                     <div class="muted-note" style="font-size:0.78rem;">${dirBadge} on ${escapeHtml(it.transaction_date)}${it.expected_repayment_date ? ` · Due ${escapeHtml(it.expected_repayment_date)}` : ''}</div>
                 </div>
-                <span class="plan-pill" style="text-transform:capitalize;">${escapeHtml(statusTxt)}</span>
+                <span class="status-pill ${pillCls}">${escapeHtml(statusTxt)}</span>
             </div>
-            <div style="display:flex; flex-wrap:wrap; gap:16px; font-size:0.84rem; margin-bottom:10px;">
+            <div class="iou-metrics-row">
                 <span>Principal: <strong class="tabular-nums">${formatRupees(it.principal_amount)}</strong></span>
                 <span>Repaid: <strong class="tabular-nums">${formatRupees(it.total_principal_repaid)}</strong></span>
                 <span>Accrued Int: <strong class="tabular-nums">${formatRupees(it.accrued_interest)}</strong></span>

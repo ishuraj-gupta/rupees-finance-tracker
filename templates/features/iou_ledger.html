@@ -102,7 +102,7 @@
     </section>
 
     <!-- Filters -->
-    <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:16px;" id="iouFilterBar">
+    <div class="iou-filter-bar" id="iouFilterBar">
         <button type="button" class="btn btn-primary btn-sm" data-iou-filter="all" onclick="setIouFilter('all', this)">All</button>
         <button type="button" class="btn btn-secondary btn-sm" data-iou-filter="lent" onclick="setIouFilter('lent', this)">Lent</button>
         <button type="button" class="btn btn-secondary btn-sm" data-iou-filter="borrowed" onclick="setIouFilter('borrowed', this)">Borrowed</button>
@@ -112,7 +112,7 @@
         <button type="button" class="btn btn-secondary btn-sm" data-iou-filter="settled" onclick="setIouFilter('settled', this)">Settled</button>
     </div>
 
-    <div id="iouList" style="display:flex; flex-direction:column; gap:14px;"></div>
+    <div id="iouList" class="iou-list"></div>
 
     <!-- Repayment & Details Modal -->
     <div class="modal-backdrop" id="iouRepayModal" role="dialog" aria-modal="true" aria-labelledby="iouModalTitle">

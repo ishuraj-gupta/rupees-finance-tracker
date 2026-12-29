@@ -276,6 +276,8 @@ document.addEventListener('keydown', event => {
         closeNavMenus();
         toggleMobileNav(false);
         toggleMobileBottomSheet(false);
+        if (typeof closeSavingsEntryModal === 'function') closeSavingsEntryModal();
+        if (typeof closeIouRepayModal === 'function') closeIouRepayModal();
     }
 });
 
