@@ -184,29 +184,28 @@
                     </div>
                 </div>
                 <section class="card">
-                    <div class="card-header" style="flex-wrap: wrap; gap: 12px;">
+                    <div class="card-header analytics-card-header">
                         <h2 class="card-title" id="analyticsChartTitle">Monthly Balance (₹)</h2>
-                        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-left:auto;">
-                            <div class="segmented-tabs" id="analyticsPeriodTabs" role="tablist" aria-label="Analysis time range">
-                                <button type="button" class="tab-btn" data-period="weekly" onclick="setAnalyticsPeriod('weekly', this)">Weekly</button>
-                                <button type="button" class="tab-btn active" data-period="monthly" onclick="setAnalyticsPeriod('monthly', this)">Monthly</button>
-                                <button type="button" class="tab-btn" data-period="yearly" onclick="setAnalyticsPeriod('yearly', this)">Yearly</button>
-                                <button type="button" class="tab-btn" data-period="custom" onclick="setAnalyticsPeriod('custom', this)">Custom</button>
+                        <div class="analytics-controls">
+                            <div class="segmented-tabs analytics-segmented" id="analyticsPeriodTabs" role="tablist" aria-label="Analysis time range">
+                                <button type="button" class="tab-btn" role="tab" aria-selected="false" tabindex="-1" data-period="weekly" onclick="setAnalyticsPeriod('weekly', this)" onkeydown="handleAnalyticsTabKeydown(event)">Weekly</button>
+                                <button type="button" class="tab-btn active" role="tab" aria-selected="true" tabindex="0" data-period="monthly" onclick="setAnalyticsPeriod('monthly', this)" onkeydown="handleAnalyticsTabKeydown(event)">Monthly</button>
+                                <button type="button" class="tab-btn" role="tab" aria-selected="false" tabindex="-1" data-period="custom" onclick="setAnalyticsPeriod('custom', this)" onkeydown="handleAnalyticsTabKeydown(event)">Custom</button>
                             </div>
-                            <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.85rem; color:var(--text-secondary); cursor:pointer;">
+                            <label class="analytics-future-toggle" for="analyticsFutureToggle">
                                 <input type="checkbox" id="analyticsFutureToggle" onchange="loadAnalyticsView()">
                                 <span>Future Projection</span>
                             </label>
                         </div>
                     </div>
-                    <div id="analyticsCustomRangeBar" style="display:none; flex-wrap:wrap; align-items:end; gap:10px; padding: 0 0 14px 0;">
+                    <div id="analyticsCustomRangeBar" class="analytics-custom-bar" style="display:none;">
                         <div>
-                            <label for="analyticsStartDate" style="display:block; font-size:0.78rem; color:var(--text-muted); margin-bottom:4px;">From</label>
-                            <input type="date" id="analyticsStartDate" class="filter-select" style="min-width:145px;">
+                            <label for="analyticsStartDate" class="analytics-date-label">From</label>
+                            <input type="date" id="analyticsStartDate" class="filter-select">
                         </div>
                         <div>
-                            <label for="analyticsEndDate" style="display:block; font-size:0.78rem; color:var(--text-muted); margin-bottom:4px;">To (supports future dates)</label>
-                            <input type="date" id="analyticsEndDate" class="filter-select" style="min-width:145px;">
+                            <label for="analyticsEndDate" class="analytics-date-label">To (supports future dates)</label>
+                            <input type="date" id="analyticsEndDate" class="filter-select">
                         </div>
                         <button type="button" class="btn btn-primary btn-sm" onclick="applyCustomAnalyticsRange()">Apply Range</button>
                     </div>

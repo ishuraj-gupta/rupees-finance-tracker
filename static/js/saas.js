@@ -2,11 +2,43 @@
 
 let currentAnalyticsPeriod = 'monthly';
 
+function syncAnalyticsTabAccessibility() {
+    const tabsEl = document.getElementById('analyticsPeriodTabs');
+    if (!tabsEl) return;
+    tabsEl.querySelectorAll('.tab-btn').forEach(b => {
+        const active = b.dataset.period === currentAnalyticsPeriod;
+        b.classList.toggle('active', active);
+        b.setAttribute('aria-selected', active ? 'true' : 'false');
+        b.setAttribute('tabindex', active ? '0' : '-1');
+    });
+    requestAnimationFrame(() => {
+        window.RupeesMotion?.syncTabPill?.(tabsEl, '.tab-btn.active');
+    });
+}
+
+function handleAnalyticsTabKeydown(event) {
+    const tabsEl = document.getElementById('analyticsPeriodTabs');
+    if (!tabsEl) return;
+    const btns = Array.from(tabsEl.querySelectorAll('.tab-btn'));
+    const idx = btns.indexOf(event.currentTarget);
+    if (idx === -1) return;
+
+    let nextIdx = -1;
+    if (event.key === 'ArrowRight') nextIdx = (idx + 1) % btns.length;
+    else if (event.key === 'ArrowLeft') nextIdx = (idx - 1 + btns.length) % btns.length;
+    else if (event.key === 'Home') nextIdx = 0;
+    else if (event.key === 'End') nextIdx = btns.length - 1;
+    if (nextIdx === -1) return;
+
+    event.preventDefault();
+    const nextBtn = btns[nextIdx];
+    nextBtn.focus();
+    setAnalyticsPeriod(nextBtn.dataset.period, nextBtn);
+}
+
 function setAnalyticsPeriod(period, btnEl) {
     currentAnalyticsPeriod = period || 'monthly';
-    document.querySelectorAll('#analyticsPeriodTabs .tab-btn').forEach(b => {
-        b.classList.toggle('active', b.dataset.period === currentAnalyticsPeriod);
-    });
+    syncAnalyticsTabAccessibility();
     const customBar = document.getElementById('analyticsCustomRangeBar');
     if (customBar) {
         customBar.style.display = currentAnalyticsPeriod === 'custom' ? 'flex' : 'none';
@@ -41,6 +73,7 @@ function applyCustomAnalyticsRange() {
 }
 
 async function loadAnalyticsView() {
+    syncAnalyticsTabAccessibility();
     const errBox = document.getElementById('analyticsErrorBox');
     if (errBox) {
         errBox.style.display = 'none';
