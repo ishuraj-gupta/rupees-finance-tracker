@@ -650,6 +650,7 @@ code, pre { font-variant-numeric: slashed-zero; }
     border-radius: var(--radius-lg);
     padding: 18px 20px;
     box-shadow: var(--shadow-xs);
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), border-color 160ms ease, box-shadow 160ms ease;
 }
 
 .kpi-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
@@ -666,9 +667,10 @@ code, pre { font-variant-numeric: slashed-zero; }
 .kpi-value {
     font-size: 1.45rem; font-weight: 600; letter-spacing: -0.02em;
     color: var(--text-primary); font-variant-numeric: tabular-nums; line-height: 1.25;
+    min-height: 1.82rem;
     overflow-wrap: anywhere;
 }
-.kpi-meta { font-size: 0.78rem; color: var(--text-muted); margin-top: 4px; font-variant-numeric: tabular-nums; }
+.kpi-meta { font-size: 0.78rem; color: var(--text-muted); margin-top: 4px; font-variant-numeric: tabular-nums; min-height: 1.15rem; }
 
 .metrics-grid {
     display: grid;
@@ -683,6 +685,30 @@ code, pre { font-variant-numeric: slashed-zero; }
     border-radius: var(--radius-lg);
     padding: 16px;
     box-shadow: var(--shadow-xs);
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), border-color 160ms ease, box-shadow 160ms ease;
+}
+
+@media (hover: hover) {
+    .kpi-card:hover,
+    .metric-card:hover {
+        transform: translateY(-1px);
+        border-color: var(--border-strong);
+        box-shadow: var(--shadow-sm);
+    }
+}
+
+.card input:not([type="checkbox"]):not([type="radio"]),
+.card select,
+.filter-select {
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.card input:not([type="checkbox"]):not([type="radio"]):focus,
+.card select:focus,
+.filter-select:focus {
+    outline: none;
+    border-color: var(--brand-primary);
+    box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.12);
 }
 .metric-label { font-size: 0.78rem; font-weight: 500; color: var(--text-secondary); }
 .metric-value { font-size: 1.3rem; font-weight: 600; color: var(--text-primary); margin: 4px 0 2px; font-variant-numeric: tabular-nums; }
