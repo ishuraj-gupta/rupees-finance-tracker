@@ -1,0 +1,120 @@
+<!-- Savings Goals (Target Buckets) View -->
+<div id="savings-goalsView" class="saas-view">
+    <div class="page-header" style="flex-wrap:wrap; gap:12px;">
+        <div>
+            <h1 class="page-title">Savings Goals</h1>
+            <p class="page-subtitle">Set target buckets and track your monthly &amp; weekly saving pace</p>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" onclick="toggleSavingsGoalForm()">
+            <i data-lucide="plus" class="icon-xs"></i> New Goal
+        </button>
+    </div>
+
+    <div id="savingsSummaryGrid" class="kpi-grid" style="margin-bottom:18px;"></div>
+
+    <!-- Create Goal Form (hidden until toggled) -->
+    <section class="card" id="savingsGoalFormCard" style="display:none; margin-bottom:18px;">
+        <div class="card-header">
+            <h2 class="card-title">Create Savings Goal</h2>
+            <button type="button" class="icon-delete-btn" onclick="toggleSavingsGoalForm(false)" aria-label="Close goal form">
+                <i data-lucide="x" class="icon-sm"></i>
+            </button>
+        </div>
+        <form onsubmit="submitSavingsGoal(event)" class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap:12px;">
+            <div class="field-group">
+                <label for="sgName">Goal Name</label>
+                <input type="text" id="sgName" placeholder="e.g. Emergency Fund" required>
+            </div>
+            <div class="field-group">
+                <label for="sgTarget">Target Amount (₹)</label>
+                <input type="number" id="sgTarget" placeholder="200000" min="1" step="0.01" required>
+            </div>
+            <div class="field-group">
+                <label for="sgInitial">Initial Saved (₹)</label>
+                <input type="number" id="sgInitial" placeholder="0" min="0" step="0.01" value="0">
+            </div>
+            <div class="field-group">
+                <label for="sgDate">Target Date</label>
+                <input type="date" id="sgDate">
+            </div>
+            <div class="field-group">
+                <label for="sgCategory">Category</label>
+                <select id="sgCategory">
+                    <option value="Emergency">Emergency Fund</option>
+                    <option value="Gadgets">Laptop / Phone</option>
+                    <option value="Travel">Travel</option>
+                    <option value="Education">Education</option>
+                    <option value="Vehicle">Vehicle</option>
+                    <option value="General">General</option>
+                </select>
+            </div>
+            <div class="field-group">
+                <label for="sgPriority">Priority</label>
+                <select id="sgPriority">
+                    <option value="high">High</option>
+                    <option value="medium" selected>Medium</option>
+                    <option value="low">Low</option>
+                </select>
+            </div>
+            <div class="field-group" style="grid-column: 1 / -1;">
+                <label for="sgDesc">Description (Optional)</label>
+                <input type="text" id="sgDesc" placeholder="6 months of living expenses">
+            </div>
+            <div style="grid-column: 1 / -1; display:flex; flex-wrap:wrap; gap:14px; font-size:0.82rem; color:var(--text-secondary);">
+                <label><input type="checkbox" id="sgOverfund"> Allow overfunding</label>
+                <label><input type="checkbox" id="sgNotifyDeadline" checked> Deadline alerts</label>
+                <label><input type="checkbox" id="sgNotifyComplete" checked> Completion alert</label>
+                <label><input type="checkbox" id="sgNotifyWeekly"> Weekly progress</label>
+            </div>
+            <div style="grid-column: 1 / -1; display:flex; justify-content:flex-end; gap:8px;">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="toggleSavingsGoalForm(false)">Cancel</button>
+                <button type="submit" id="sgSubmitBtn" class="btn btn-primary btn-sm rf-btn-progress">Save Goal</button>
+            </div>
+        </form>
+    </section>
+
+    <div id="savingsGoalsList" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap:16px;"></div>
+
+    <!-- Contribution / Withdrawal / History Modal -->
+    <div class="modal-backdrop" id="savingsEntryModal" role="dialog" aria-modal="true" aria-labelledby="sgModalTitle">
+        <div class="modal-card" style="max-width:540px;">
+            <div class="card-header">
+                <h2 class="card-title" id="sgModalTitle">Goal Activity</h2>
+                <button type="button" class="icon-delete-btn" onclick="closeSavingsEntryModal()" aria-label="Close">
+                    <i data-lucide="x" class="icon-sm"></i>
+                </button>
+            </div>
+            <form onsubmit="submitSavingsEntry(event)" class="auth-form-stack" style="margin-bottom:16px;">
+                <input type="hidden" id="sgEntryGoalUid">
+                <div class="form-grid" style="grid-template-columns: 1fr 1fr; gap:10px;">
+                    <div class="field-group">
+                        <label for="sgEntryType">Action</label>
+                        <select id="sgEntryType" onchange="toggleSavingsReasonReq()">
+                            <option value="contribution">Add Contribution</option>
+                            <option value="withdrawal">Record Withdrawal</option>
+                            <option value="adjustment">Controlled Adjustment</option>
+                        </select>
+                    </div>
+                    <div class="field-group">
+                        <label for="sgEntryAmount">Amount (₹)</label>
+                        <input type="number" id="sgEntryAmount" step="0.01" required>
+                    </div>
+                    <div class="field-group">
+                        <label for="sgEntryDate">Date</label>
+                        <input type="date" id="sgEntryDate">
+                    </div>
+                    <div class="field-group">
+                        <label for="sgEntrySource">Source</label>
+                        <input type="text" id="sgEntrySource" value="Bank Account">
+                    </div>
+                </div>
+                <div class="field-group">
+                    <label for="sgEntryReason" id="sgEntryReasonLabel">Description / Reason</label>
+                    <input type="text" id="sgEntryReason" placeholder="Monthly SIP transfer">
+                </div>
+                <button type="submit" class="btn btn-primary btn-sm">Record Entry</button>
+            </form>
+            <div id="sgEntryHistoryBox" style="max-height:220px; overflow-y:auto;"></div>
+        </div>
+    </div>
+</div>

@@ -49,6 +49,8 @@ const VIEW_TITLES = {
     calculators: 'Loan Calculators',
     currency: 'Currency Converter',
     automation: 'Automation',
+    'savings-goals': 'Savings Goals',
+    'iou-ledger': 'Lending & Borrowing',
     subscription: 'Subscription & Billing',
     settings: 'Settings',
 };
@@ -63,6 +65,8 @@ const VIEW_ROUTES = {
     calculators: '/calculators',
     currency: '/currency-converter',
     automation: '/automation',
+    'savings-goals': '/savings-goals',
+    'iou-ledger': '/iou-ledger',
     subscription: '/subscription',
     settings: '/settings',
 };
@@ -386,7 +390,7 @@ function showView(viewName, skipHash = false) {
     });
     const toolsBtn = document.getElementById('toolsDropdownBtn');
     if (toolsBtn) {
-        toolsBtn.classList.toggle('active', ['reports', 'calculators', 'currency'].includes(viewName));
+        toolsBtn.classList.toggle('active', ['reports', 'calculators', 'currency', 'savings-goals', 'iou-ledger'].includes(viewName));
     }
     window.RupeesMotion?.syncTabPill(document.querySelector('.fnav-center'), '.fnav-link.active');
 
@@ -419,6 +423,10 @@ function showView(viewName, skipHash = false) {
         loadReportsView();
     } else if (viewName === 'automation' && typeof loadAutomationOverview === 'function') {
         loadAutomationOverview();
+    } else if (viewName === 'savings-goals' && typeof loadSavingsGoalsView === 'function') {
+        loadSavingsGoalsView();
+    } else if (viewName === 'iou-ledger' && typeof loadIouLedgerView === 'function') {
+        loadIouLedgerView();
     } else if (viewName === 'subscription' && typeof loadSubscriptionView === 'function') {
         loadSubscriptionView();
     }

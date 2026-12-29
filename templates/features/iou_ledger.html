@@ -1,0 +1,161 @@
+<!-- Lending & Borrowing (IOU Ledger) View -->
+<div id="iou-ledgerView" class="saas-view">
+    <div class="page-header" style="flex-wrap:wrap; gap:12px;">
+        <div>
+            <h1 class="page-title">Lending &amp; Borrowing</h1>
+            <p class="page-subtitle">Peer-to-peer IOU ledger with email verification, interest &amp; automated reminders</p>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary btn-sm" onclick="openIouCreateForm('lent')">
+                <i data-lucide="arrow-up-right" class="icon-xs"></i> Lend Money
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="openIouCreateForm('borrowed')">
+                <i data-lucide="arrow-down-left" class="icon-xs"></i> Borrow Money
+            </button>
+        </div>
+    </div>
+
+    <div id="iouSummaryGrid" class="kpi-grid" style="margin-bottom:18px;"></div>
+
+    <!-- Lend / Borrow Form (hidden until clicked) -->
+    <section class="card" id="iouFormCard" style="display:none; margin-bottom:18px;">
+        <div class="card-header">
+            <h2 class="card-title" id="iouFormTitle">Lend Money</h2>
+            <button type="button" class="icon-delete-btn" onclick="closeIouCreateForm()" aria-label="Close IOU form">
+                <i data-lucide="x" class="icon-sm"></i>
+            </button>
+        </div>
+        <form onsubmit="submitIouForm(event)" class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap:12px;">
+            <input type="hidden" id="iouDirection" value="lent">
+            <div class="field-group">
+                <label for="iouPersonName" id="iouPersonNameLabel">Recipient Full Name</label>
+                <input type="text" id="iouPersonName" placeholder="e.g. Rohan Sharma" required>
+            </div>
+            <div class="field-group">
+                <label for="iouPersonEmail" id="iouPersonEmailLabel">Recipient Email</label>
+                <input type="email" id="iouPersonEmail" placeholder="rohan@gmail.com" required>
+            </div>
+            <div class="field-group">
+                <label for="iouPrincipal">Principal Amount (₹)</label>
+                <input type="number" id="iouPrincipal" min="0.01" step="0.01" placeholder="10000" required>
+            </div>
+            <div class="field-group">
+                <label for="iouTxDate">Transaction Date</label>
+                <input type="date" id="iouTxDate" required>
+            </div>
+            <div class="field-group">
+                <label for="iouDueDate">Expected Repayment Date</label>
+                <input type="date" id="iouDueDate">
+            </div>
+            <div class="field-group">
+                <label for="iouRef">Reference No. (Optional)</label>
+                <input type="text" id="iouRef" placeholder="UPI-Ref-12345">
+            </div>
+            <div class="field-group">
+                <label for="iouInterestType">Interest</label>
+                <select id="iouInterestType" onchange="toggleIouInterestFields()">
+                    <option value="none" selected>No Interest</option>
+                    <option value="daily">Daily (%)</option>
+                    <option value="monthly">Monthly (%)</option>
+                    <option value="yearly">Yearly (%)</option>
+                </select>
+            </div>
+            <div class="field-group iou-int-extra" style="display:none;">
+                <label for="iouInterestRate">Rate (%)</label>
+                <input type="number" id="iouInterestRate" min="0" step="0.01" value="0">
+            </div>
+            <div class="field-group iou-int-extra" style="display:none;">
+                <label for="iouInterestMethod">Method</label>
+                <select id="iouInterestMethod">
+                    <option value="simple" selected>Simple Interest</option>
+                    <option value="compound">Compound Interest</option>
+                </select>
+            </div>
+            <div class="field-group iou-int-extra" style="display:none;">
+                <label for="iouAllocationPolicy">Repayment Allocation</label>
+                <select id="iouAllocationPolicy">
+                    <option value="interest_first" selected>Interest First</option>
+                    <option value="principal_first">Principal First</option>
+                </select>
+            </div>
+            <div class="field-group">
+                <label for="iouReminderFreq">Reminder Schedule</label>
+                <select id="iouReminderFreq">
+                    <option value="none" selected>No automatic reminders</option>
+                    <option value="weekly">Every week</option>
+                    <option value="monthly">Every month</option>
+                    <option value="quarterly">Every 3 months</option>
+                    <option value="half_yearly">Every 6 months</option>
+                    <option value="yearly">Every year</option>
+                    <option value="one_time">One-time reminder</option>
+                </select>
+            </div>
+            <div class="field-group" style="grid-column: 1 / -1;">
+                <label for="iouDesc">Description / Notes</label>
+                <input type="text" id="iouDesc" placeholder="Short-term medical / business advance">
+            </div>
+            <div style="grid-column: 1 / -1; display:flex; justify-content:flex-end; gap:8px;">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="closeIouCreateForm()">Cancel</button>
+                <button type="submit" id="iouSubmitBtn" class="btn btn-primary btn-sm rf-btn-progress">Record &amp; Send Verification</button>
+            </div>
+        </form>
+    </section>
+
+    <!-- Filters -->
+    <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:16px;" id="iouFilterBar">
+        <button type="button" class="btn btn-primary btn-sm" data-iou-filter="all" onclick="setIouFilter('all', this)">All</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-iou-filter="lent" onclick="setIouFilter('lent', this)">Lent</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-iou-filter="borrowed" onclick="setIouFilter('borrowed', this)">Borrowed</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-iou-filter="verified" onclick="setIouFilter('verified', this)">Verified</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-iou-filter="pending" onclick="setIouFilter('pending', this)">Pending</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-iou-filter="overdue" onclick="setIouFilter('overdue', this)">Overdue</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-iou-filter="settled" onclick="setIouFilter('settled', this)">Settled</button>
+    </div>
+
+    <div id="iouList" style="display:flex; flex-direction:column; gap:14px;"></div>
+
+    <!-- Repayment & Details Modal -->
+    <div class="modal-backdrop" id="iouRepayModal" role="dialog" aria-modal="true" aria-labelledby="iouModalTitle">
+        <div class="modal-card" style="max-width:560px;">
+            <div class="card-header">
+                <h2 class="card-title" id="iouModalTitle">Record Repayment</h2>
+                <button type="button" class="icon-delete-btn" onclick="closeIouRepayModal()" aria-label="Close">
+                    <i data-lucide="x" class="icon-sm"></i>
+                </button>
+            </div>
+            <div id="iouInterestBreakdown" class="inline-alert info" style="margin-bottom:12px;"></div>
+            <form onsubmit="submitIouRepayment(event)" class="auth-form-stack" style="margin-bottom:14px;">
+                <input type="hidden" id="iouRepayUid">
+                <div class="form-grid" style="grid-template-columns: 1fr 1fr; gap:10px;">
+                    <div class="field-group">
+                        <label for="iouRepayAmt">Repayment Amount (₹)</label>
+                        <input type="number" id="iouRepayAmt" min="0.01" step="0.01" required>
+                    </div>
+                    <div class="field-group">
+                        <label for="iouRepayDate">Date</label>
+                        <input type="date" id="iouRepayDate" required>
+                    </div>
+                    <div class="field-group">
+                        <label for="iouRepayMethod">Method</label>
+                        <select id="iouRepayMethod">
+                            <option value="UPI">UPI</option>
+                            <option value="Bank Transfer">Bank Transfer</option>
+                            <option value="Cash">Cash</option>
+                            <option value="Card">Card</option>
+                        </select>
+                    </div>
+                    <div class="field-group">
+                        <label for="iouRepayRef">Reference (Optional)</label>
+                        <input type="text" id="iouRepayRef" placeholder="UTR / Ref">
+                    </div>
+                </div>
+                <label style="display:flex; align-items:center; gap:8px; font-size:0.82rem; color:var(--text-secondary);">
+                    <input type="checkbox" id="iouRepayConfirm" checked>
+                    <span>Email counterparty to confirm receipt</span>
+                </label>
+                <button type="submit" class="btn btn-primary btn-sm">Save Repayment</button>
+            </form>
+            <div id="iouRepayHistory" style="max-height:200px; overflow-y:auto;"></div>
+        </div>
+    </div>
+</div>

@@ -484,6 +484,22 @@ def _migration_013_otp_challenges_and_phone(app):
     db.create_all()
 
 
+def _migration_014_savings_goals_and_iou_ledger(app):
+    """Create Savings Goals and IOU Ledger tables and idempotency indexes."""
+    db.create_all()
+    db.session.execute(text(
+        'CREATE UNIQUE INDEX IF NOT EXISTS ix_savings_entry_client_req '
+        'ON savings_goal_entries (user_id, client_request_id) '
+        'WHERE client_request_id IS NOT NULL'
+    ))
+    db.session.execute(text(
+        'CREATE UNIQUE INDEX IF NOT EXISTS ix_iou_repayment_client_req '
+        'ON iou_repayments (iou_id, client_request_id) '
+        'WHERE client_request_id IS NOT NULL'
+    ))
+    db.session.commit()
+
+
 MIGRATIONS = [
     ('001_seed_roles_and_plans', 'Seed roles, Free/Pro/Premium plans, and feature entitlements', _migration_001_seed_roles_and_plans),
     ('002_import_legacy_json', 'Non-destructive import of legacy users.json and user_data JSON files', _migration_002_import_legacy_json),
@@ -498,6 +514,7 @@ MIGRATIONS = [
     ('011_owner_admin_and_retention', 'Add owner-only admin control center, promo, refund, campaign & retention tables/columns', _migration_011_owner_admin_and_retention),
     ('012_tx_idempotency_and_integrity', 'Add unique (user_id, client_request_id) index for atomic transaction deduplication', _migration_012_tx_idempotency),
     ('013_otp_challenges_and_phone', 'Add phone verification columns and otp_challenges table', _migration_013_otp_challenges_and_phone),
+    ('014_savings_goals_and_iou_ledger', 'Add Savings Goals and IOU Ledger tables and idempotency indexes', _migration_014_savings_goals_and_iou_ledger),
 ]
 
 

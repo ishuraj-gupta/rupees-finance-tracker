@@ -591,3 +591,183 @@ class BackupRecord(db.Model):
     expires_at = db.Column(db.DateTime(timezone=True), nullable=False, index=True)
     restored_at = db.Column(db.DateTime(timezone=True), nullable=True)
     deleted_at = db.Column(db.DateTime(timezone=True), nullable=True)
+
+
+# =============================================================================
+# Savings Goals (Target Buckets)
+# =============================================================================
+
+class SavingsGoal(db.Model):
+    __tablename__ = 'savings_goals'
+    id = db.Column(db.Integer, primary_key=True)
+    goal_uid = db.Column(db.String(32), unique=True, nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    name = db.Column(db.String(120), nullable=False)
+    description = db.Column(db.String(500), nullable=False, default='')
+    category = db.Column(db.String(64), nullable=False, default='General')
+    icon = db.Column(db.String(40), nullable=False, default='target')
+    priority = db.Column(db.String(16), nullable=False, default='medium')  # high | medium | low
+    target_amount = db.Column(db.Numeric(14, 2), nullable=False)
+    current_amount = db.Column(db.Numeric(14, 2), nullable=False, default=0)
+    allow_overfunding = db.Column(db.Boolean, nullable=False, default=False)
+    target_date = db.Column(db.String(10), nullable=True, index=True)  # YYYY-MM-DD
+    status = db.Column(db.String(24), nullable=False, default='active', index=True)  # active|paused|completed|cancelled
+    notify_weekly = db.Column(db.Boolean, nullable=False, default=False)
+    notify_monthly = db.Column(db.Boolean, nullable=False, default=False)
+    notify_deadline = db.Column(db.Boolean, nullable=False, default=True)
+    notify_completion = db.Column(db.Boolean, nullable=False, default=True)
+    notify_missed = db.Column(db.Boolean, nullable=False, default=False)
+    completed_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+    updated_at = db.Column(db.DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class SavingsGoalEntry(db.Model):
+    __tablename__ = 'savings_goal_entries'
+    __table_args__ = (
+        db.Index('ix_savings_entry_goal_date', 'goal_id', 'entry_date'),
+    )
+    id = db.Column(db.Integer, primary_key=True)
+    entry_uid = db.Column(db.String(32), unique=True, nullable=False, index=True)
+    goal_id = db.Column(db.Integer, db.ForeignKey('savings_goals.id', ondelete='CASCADE'), nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    entry_type = db.Column(db.String(24), nullable=False)  # contribution | withdrawal | adjustment
+    amount = db.Column(db.Numeric(14, 2), nullable=False)
+    entry_date = db.Column(db.String(10), nullable=False, index=True)  # YYYY-MM-DD
+    payment_source = db.Column(db.String(64), nullable=False, default='Bank Account')
+    description = db.Column(db.String(255), nullable=False, default='')
+    reason = db.Column(db.String(255), nullable=False, default='')
+    client_request_id = db.Column(db.String(64), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+
+
+# =============================================================================
+# Lending / Borrowing (IOU Ledger)
+# =============================================================================
+
+class IOUTransaction(db.Model):
+    __tablename__ = 'iou_transactions'
+    __table_args__ = (
+        db.Index('ix_iou_user_status', 'user_id', 'status'),
+        db.Index('ix_iou_user_dir', 'user_id', 'direction'),
+    )
+    id = db.Column(db.Integer, primary_key=True)
+    iou_uid = db.Column(db.String(32), unique=True, nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    direction = db.Column(db.String(16), nullable=False, index=True)  # lent | borrowed
+    counterparty_name = db.Column(db.String(120), nullable=False)
+    counterparty_email = db.Column(db.String(255), nullable=False, index=True)
+    principal_amount = db.Column(db.Numeric(14, 2), nullable=False)
+    outstanding_principal = db.Column(db.Numeric(14, 2), nullable=False)
+    total_principal_repaid = db.Column(db.Numeric(14, 2), nullable=False, default=0)
+    accrued_interest = db.Column(db.Numeric(14, 2), nullable=False, default=0)
+    interest_paid = db.Column(db.Numeric(14, 2), nullable=False, default=0)
+    last_interest_calc_date = db.Column(db.String(10), nullable=False)
+    transaction_date = db.Column(db.String(10), nullable=False, index=True)
+    expected_repayment_date = db.Column(db.String(10), nullable=True, index=True)
+    description = db.Column(db.String(500), nullable=False, default='')
+    reference_no = db.Column(db.String(80), nullable=False, default='')
+    notes = db.Column(db.String(500), nullable=False, default='')
+
+    # Interest settings
+    interest_enabled = db.Column(db.Boolean, nullable=False, default=False)
+    interest_type = db.Column(db.String(16), nullable=False, default='none')  # none|daily|monthly|yearly
+    interest_method = db.Column(db.String(16), nullable=False, default='simple')  # simple|compound
+    interest_rate = db.Column(db.Numeric(10, 4), nullable=False, default=0)
+    compounding_frequency = db.Column(db.String(16), nullable=False, default='monthly')  # daily|monthly|quarterly|yearly
+    allocation_policy = db.Column(db.String(24), nullable=False, default='interest_first')  # principal_first|interest_first
+
+    # Lifecycle & verification
+    status = db.Column(db.String(32), nullable=False, default='pending_verification', index=True)
+    verified_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    verification_response = db.Column(db.String(32), nullable=True)
+    settled_at = db.Column(db.DateTime(timezone=True), nullable=True)
+
+    # Reminder schedule
+    reminder_enabled = db.Column(db.Boolean, nullable=False, default=False)
+    reminder_paused = db.Column(db.Boolean, nullable=False, default=False)
+    reminder_frequency = db.Column(db.String(32), nullable=False, default='none')
+    reminder_custom_days = db.Column(db.Integer, nullable=True)
+    reminder_calendar_day = db.Column(db.Integer, nullable=True)
+    reminder_start_date = db.Column(db.String(10), nullable=True)
+    reminder_end_date = db.Column(db.String(10), nullable=True)
+    reminder_time = db.Column(db.String(5), nullable=False, default='09:00')
+    reminder_timezone = db.Column(db.String(64), nullable=False, default='Asia/Kolkata')
+    reminder_message = db.Column(db.String(500), nullable=False, default='')
+    send_lender_updates = db.Column(db.Boolean, nullable=False, default=False)
+    next_reminder_at = db.Column(db.DateTime(timezone=True), nullable=True, index=True)
+    last_reminder_sent_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    reminders_sent_count = db.Column(db.Integer, nullable=False, default=0)
+
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+    updated_at = db.Column(db.DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class IOURepayment(db.Model):
+    __tablename__ = 'iou_repayments'
+    id = db.Column(db.Integer, primary_key=True)
+    repayment_uid = db.Column(db.String(32), unique=True, nullable=False, index=True)
+    iou_id = db.Column(db.Integer, db.ForeignKey('iou_transactions.id', ondelete='CASCADE'), nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    amount = db.Column(db.Numeric(14, 2), nullable=False)
+    principal_applied = db.Column(db.Numeric(14, 2), nullable=False, default=0)
+    interest_applied = db.Column(db.Numeric(14, 2), nullable=False, default=0)
+    accrued_interest_before = db.Column(db.Numeric(14, 2), nullable=False, default=0)
+    repayment_date = db.Column(db.String(10), nullable=False, index=True)
+    payment_method = db.Column(db.String(64), nullable=False, default='UPI')
+    reference_no = db.Column(db.String(80), nullable=False, default='')
+    notes = db.Column(db.String(255), nullable=False, default='')
+    acknowledgement_status = db.Column(db.String(32), nullable=False, default='user_reported')  # user_reported|pending_confirmation|confirmed|disputed
+    acknowledged_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    client_request_id = db.Column(db.String(64), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+
+
+class IOUVerificationToken(db.Model):
+    __tablename__ = 'iou_verification_tokens'
+    id = db.Column(db.Integer, primary_key=True)
+    iou_id = db.Column(db.Integer, db.ForeignKey('iou_transactions.id', ondelete='CASCADE'), nullable=False, index=True)
+    repayment_id = db.Column(db.Integer, nullable=True)
+    purpose = db.Column(db.String(24), nullable=False, index=True)  # initial | repayment | settlement
+    recipient_email = db.Column(db.String(255), nullable=False)
+    token_hash = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    expires_at = db.Column(db.DateTime(timezone=True), nullable=False, index=True)
+    consumed_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    response_choice = db.Column(db.String(16), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class IOUReminderLog(db.Model):
+    __tablename__ = 'iou_reminder_logs'
+    id = db.Column(db.Integer, primary_key=True)
+    log_uid = db.Column(db.String(32), unique=True, nullable=False, index=True)
+    iou_id = db.Column(db.Integer, db.ForeignKey('iou_transactions.id', ondelete='CASCADE'), nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    recipient_email = db.Column(db.String(255), nullable=False)
+    scheduled_for = db.Column(db.DateTime(timezone=True), nullable=True)
+    sent_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    status = db.Column(db.String(24), nullable=False, default='sent')  # sent|failed|skipped_opt_out|retrying
+    retry_count = db.Column(db.Integer, nullable=False, default=0)
+    error_message = db.Column(db.String(255), nullable=False, default='')
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+
+
+class IOURecipientOptOut(db.Model):
+    __tablename__ = 'iou_recipient_opt_outs'
+    id = db.Column(db.Integer, primary_key=True)
+    email_hash = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    opted_out_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class IOUSettlementRecord(db.Model):
+    __tablename__ = 'iou_settlement_records'
+    id = db.Column(db.Integer, primary_key=True)
+    settlement_uid = db.Column(db.String(32), unique=True, nullable=False, index=True)
+    iou_id = db.Column(db.Integer, db.ForeignKey('iou_transactions.id', ondelete='CASCADE'), nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    original_principal = db.Column(db.Numeric(14, 2), nullable=False)
+    total_repaid = db.Column(db.Numeric(14, 2), nullable=False)
+    final_balance = db.Column(db.Numeric(14, 2), nullable=False, default=0)
+    status = db.Column(db.String(24), nullable=False, default='pending')  # pending | confirmed | disputed
+    initiated_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    confirmed_at = db.Column(db.DateTime(timezone=True), nullable=True)

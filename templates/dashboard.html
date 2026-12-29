@@ -222,6 +222,8 @@
             {% include "features/loan.html" %}
             {% include "features/currency.html" %}
             {% include "features/automation.html" %}
+            {% include "features/savings_goals.html" %}
+            {% include "features/iou_ledger.html" %}
             {% include "features/subscription.html" %}
         </main>
     </div>
@@ -300,6 +302,12 @@
             <i data-lucide="refresh-cw" class="icon-sm"></i><span>Automation</span>
         </a>
         {% endif %}
+        <a href="/savings-goals" class="mobile-nav-item {% if initial_view == 'savings-goals' %}active{% endif %}" data-view="savings-goals" onclick="return navigateView(event, 'savings-goals', '/savings-goals')">
+            <i data-lucide="target" class="icon-sm"></i><span>Savings Goals</span>
+        </a>
+        <a href="/iou-ledger" class="mobile-nav-item {% if initial_view == 'iou-ledger' %}active{% endif %}" data-view="iou-ledger" onclick="return navigateView(event, 'iou-ledger', '/iou-ledger')">
+            <i data-lucide="handshake" class="icon-sm"></i><span>Lending &amp; IOU</span>
+        </a>
         <a href="/reports" class="mobile-nav-item {% if initial_view == 'reports' %}active{% endif %}" data-view="reports" onclick="return navigateView(event, 'reports', '/reports')">
             <i data-lucide="file-text" class="icon-sm"></i><span>Reports</span>
         </a>
@@ -385,6 +393,7 @@
 <script src="{{ url_for('static', filename='js/budget.js') }}"></script>
 <script src="{{ url_for('static', filename='js/loan.js') }}"></script>
 <script src="{{ url_for('static', filename='js/saas.js') }}"></script>
+<script src="{{ url_for('static', filename='js/savings_iou.js') }}"></script>
 <script>
     window.addEventListener('DOMContentLoaded', init);
 </script>

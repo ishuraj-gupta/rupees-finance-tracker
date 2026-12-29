@@ -24,6 +24,8 @@ PAGE_TITLES = {
     'calculators': 'Loan Calculators',
     'currency': 'Currency Converter',
     'automation': 'Automation',
+    'savings-goals': 'Savings Goals',
+    'iou-ledger': 'Lending & Borrowing',
     'subscription': 'Subscription & Billing',
     'settings': 'Settings',
     'admin': 'Admin Console',
@@ -240,6 +242,35 @@ def automation_page():
     return _render_protected_dashboard('automation', required_feature='automatic_transaction_tracking', required_plan='premium')
 
 
+@main_bp.route('/savings-goals')
+def savings_goals_page():
+    return _render_protected_dashboard('savings-goals')
+
+
+@main_bp.route('/iou-ledger')
+def iou_ledger_page():
+    return _render_protected_dashboard('iou-ledger')
+
+
+@main_bp.route('/iou/verify/<token>', methods=['GET', 'POST'])
+def iou_public_verify_page(token):
+    from flask import request
+    from services.iou_service import IOUService
+    if request.method == 'POST':
+        choice = (request.form.get('choice') or '').strip().lower()
+        res, status = IOUService.submit_verification_response(token, choice)
+        return render_template('iou_verify.html', token=token, result=res, ctx={'valid': False}), (200 if status < 400 else status)
+    ctx, status = IOUService.get_verification_context(token)
+    return render_template('iou_verify.html', token=token, ctx=ctx, result=None), (200 if status == 200 else status)
+
+
+@main_bp.route('/iou/opt-out/<token>', methods=['GET'])
+def iou_opt_out_page(token):
+    from services.iou_service import IOUService
+    res, status = IOUService.opt_out_recipient(token)
+    return render_template('iou_verify.html', token=token, ctx={'valid': False}, result=res, opted_out=True), (200 if status == 200 else status)
+
+
 @main_bp.route('/subscription')
 def subscription_page():
     return _render_protected_dashboard('subscription')
@@ -390,6 +421,13 @@ def health():
     from db.database import db
     try:
         db.session.execute(text('SELECT 1'))
+        try:
+            from core.security import cache_set_nx
+            from services.iou_service import IOUService
+            if not current_app.config.get('TESTING') and cache_set_nx('iou_rem_tick', '1', 300):
+                IOUService.process_due_reminders()
+        except Exception:
+            pass
         return jsonify({'status': 'ok'}), 200
     except Exception:
         return jsonify({'status': 'degraded'}), 503

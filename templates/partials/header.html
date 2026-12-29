@@ -44,13 +44,28 @@
 
             <!-- Secondary Tools Dropdown -->
             <div class="fnav-dropdown" id="toolsDropdown">
-                <button type="button" class="fnav-link fnav-dropdown-trigger {% if initial_view in ('reports', 'calculators', 'currency', 'admin') %}active{% endif %}"
+                <button type="button" class="fnav-link fnav-dropdown-trigger {% if initial_view in ('reports', 'calculators', 'currency', 'savings-goals', 'iou-ledger', 'admin') %}active{% endif %}"
                         id="toolsDropdownBtn" aria-expanded="false" aria-haspopup="true" onclick="toggleNavDropdown('toolsDropdownMenu', this)">
                     <i data-lucide="layers" class="icon-xs"></i>
                     <span>Tools</span>
                     <i data-lucide="chevron-down" class="icon-xs fnav-caret"></i>
                 </button>
                 <div class="glass-dropdown-menu" id="toolsDropdownMenu" role="menu" aria-label="Financial tools">
+                    <a href="/savings-goals" class="glass-menu-item {% if initial_view == 'savings-goals' %}active{% endif %}" data-view="savings-goals" role="menuitem" onclick="return navigateView(event, 'savings-goals', '/savings-goals')">
+                        <i data-lucide="target" class="icon-sm"></i>
+                        <div>
+                            <span class="menu-item-title">Savings Goals</span>
+                            <span class="menu-item-sub">Target buckets &amp; pace</span>
+                        </div>
+                    </a>
+                    <a href="/iou-ledger" class="glass-menu-item {% if initial_view == 'iou-ledger' %}active{% endif %}" data-view="iou-ledger" role="menuitem" onclick="return navigateView(event, 'iou-ledger', '/iou-ledger')">
+                        <i data-lucide="handshake" class="icon-sm"></i>
+                        <div>
+                            <span class="menu-item-title">Lending &amp; Borrowing</span>
+                            <span class="menu-item-sub">IOU ledger &amp; reminders</span>
+                        </div>
+                    </a>
+                    <div class="glass-menu-divider"></div>
                     <a href="/reports" class="glass-menu-item {% if initial_view == 'reports' %}active{% endif %}" data-view="reports" role="menuitem" onclick="return navigateView(event, 'reports', '/reports')">
                         <i data-lucide="file-spreadsheet" class="icon-sm"></i>
                         <div>
@@ -193,6 +208,12 @@
                     {% if not entitlements.features.ai_monthly_planner %}
                     <i data-lucide="lock" class="icon-xs fnav-lock" aria-label="Pro plan required"></i>
                     {% endif %}
+                </a>
+                <a href="/savings-goals" class="mobile-nav-item {% if initial_view == 'savings-goals' %}active{% endif %}" data-view="savings-goals" onclick="return navigateView(event, 'savings-goals', '/savings-goals')">
+                    <i data-lucide="target" class="icon-sm"></i><span>Savings Goals</span>
+                </a>
+                <a href="/iou-ledger" class="mobile-nav-item {% if initial_view == 'iou-ledger' %}active{% endif %}" data-view="iou-ledger" onclick="return navigateView(event, 'iou-ledger', '/iou-ledger')">
+                    <i data-lucide="handshake" class="icon-sm"></i><span>Lending &amp; IOU</span>
                 </a>
                 <a href="/calculators" class="mobile-nav-item {% if initial_view == 'calculators' %}active{% endif %}" data-view="calculators" onclick="return navigateView(event, 'calculators', '/calculators')">
                     <i data-lucide="calculator" class="icon-sm"></i><span>Loan Calculators</span>
