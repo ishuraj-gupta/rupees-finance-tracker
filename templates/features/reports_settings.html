@@ -4,7 +4,10 @@
         <div>
             <h1 class="page-title">Reports</h1>
         </div>
-        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+            <select id="reportsFySelect" class="filter-select" aria-label="Filter by Financial Year" onchange="loadReportsView()" style="min-width:130px;">
+                <option value="all">All Time</option>
+            </select>
             <button type="button" class="btn btn-secondary btn-sm" id="shareReportBtn" style="display: none;" onclick="shareSummaryNative()">
                 <i data-lucide="share-2" class="icon-xs"></i> Share Summary
             </button>

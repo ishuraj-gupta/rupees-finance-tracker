@@ -68,7 +68,7 @@ async function loadSavingsGoalsView() {
     const goals = data.goals || [];
     lastGoalsList = goals;
     if (!goals.length) {
-        list.innerHTML = `<section class="card" style="grid-column: 1 / -1;"><div class="empty-state"><p>No savings goals yet. Click <strong>+ New Goal</strong> to create your first target bucket.</p></div></section>`;
+        list.innerHTML = `<section class="card" style="grid-column: 1 / -1;"><div class="empty-state"><p>No savings goals yet. Start your first target bucket in seconds.</p><button type="button" class="btn btn-primary btn-sm" style="margin-top:10px;" onclick="toggleSavingsGoalForm(true)">+ Create Savings Goal</button></div></section>`;
         return;
     }
 
@@ -285,7 +285,7 @@ function renderIouCards() {
             (it.description || '').toLowerCase().includes(q))
         : lastIouItems;
     if (!items.length) {
-        list.innerHTML = `<section class="card"><div class="empty-state"><p>${q ? 'No matching IOU entries.' : 'No IOU entries in this filter. Use <strong>Lend Money</strong> or <strong>Borrow Money</strong> above.'}</p></div></section>`;
+        list.innerHTML = `<section class="card"><div class="empty-state"><p>${q ? 'No matching IOU entries.' : 'No IOU entries in this filter yet.'}</p>${q ? '' : '<div style="display:flex; gap:8px; justify-content:center; margin-top:10px;"><button type="button" class="btn btn-primary btn-sm" onclick="openIouCreateForm(\'lent\')">+ Lend Money</button><button type="button" class="btn btn-secondary btn-sm" onclick="openIouCreateForm(\'borrowed\')">+ Borrow Money</button></div>'}</div></section>`;
         return;
     }
 

@@ -78,7 +78,46 @@ class BudgetService:
             'success': True,
             'month': month_year,
             'total_budget': total,
+            'categories': cleaned,
         }
+
+    def update_category_limit(self, month_year: str, category: str, limit_val, user: User | None = None) -> dict:
+        user = user or self._current_user()
+        if not user:
+            return {'success': False, 'error': 'Not authenticated'}
+        month_year = str(month_year or '').strip()
+        if not re.match(r'^\d{4}-(0[1-9]|1[0-2])$', month_year):
+            return {'success': False, 'error': 'Invalid month format (expected YYYY-MM)'}
+        category = str(category or '').strip()
+        if not category:
+            return {'success': False, 'error': 'Category is required'}
+        try:
+            new_limit = round_decimal(to_decimal(limit_val), 2)
+        except (ValueError, TypeError):
+            return {'success': False, 'error': 'Invalid budget amount'}
+        if new_limit < 0:
+            return {'success': False, 'error': 'Budget limit cannot be negative'}
+
+        existing = Budget.query.filter_by(user_id=user.id, month_year=month_year).first()
+        categories = json.loads(existing.categories_json) if existing else {}
+        categories[category] = float(new_limit)
+        total = float(round_decimal(sum((to_decimal(v) for v in categories.values()), Decimal('0')), 2))
+        if existing:
+            existing.categories_json = json.dumps(categories)
+            existing.total_budget = total
+        else:
+            db.session.add(Budget(
+                user_id=user.id,
+                month_year=month_year,
+                categories_json=json.dumps(categories),
+                total_budget=total,
+            ))
+        try:
+            db.session.commit()
+        except SQLAlchemyError:
+            db.session.rollback()
+            return {'success': False, 'error': 'Unable to update category budget.'}
+        return {'success': True, 'month': month_year, 'category': category, 'limit': float(new_limit), 'total_budget': total}
 
     def get_budget_progress(self, month_year: str, user: User | None = None) -> dict:
         user = user or self._current_user()

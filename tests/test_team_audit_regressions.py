@@ -355,3 +355,71 @@ def test_budget_85_percent_and_frontend_audit_regressions(app, auth_client):
     assert 'function repeatTransaction(txId)' in dashboard_js
     assert "document.getElementById('txFromDate')" in dashboard_js
     assert "document.getElementById('txToDate')" in dashboard_js
+
+
+def test_recurring_rules_inline_budget_analytics_cashflow_and_fy_reports(app, client, auth_client):
+    today_s = datetime.now(timezone.utc).date().strftime('%Y-%m-%d')
+    # 1. Create recurring rule due today -> auto-posts once on /api/transactions
+    r_res = auth_client.post('/api/transactions/recurring', json={
+        'type': 'expense',
+        'amount': 12500,
+        'category': 'Housing',
+        'description': 'Monthly Flat Rent',
+        'frequency': 'monthly',
+        'next_run_date': today_s,
+    })
+    assert r_res.status_code == 201
+    rule_uid = r_res.get_json()['rule']['rule_uid']
+
+    tx_1 = auth_client.get('/api/transactions').get_json()['transactions']
+    rent_rows = [t for t in tx_1 if t.get('description') == 'Monthly Flat Rent']
+    assert len(rent_rows) == 1
+    # Calling /api/transactions again must not duplicate the recurring transaction
+    tx_2 = auth_client.get('/api/transactions').get_json()['transactions']
+    assert len([t for t in tx_2 if t.get('description') == 'Monthly Flat Rent']) == 1
+
+    # Toggle & cross-user IDOR isolation
+    assert auth_client.post(f'/api/transactions/recurring/{rule_uid}/toggle', json={}).status_code == 200
+    other = _make_second_user(app, 'rec_idor')
+    assert other.post(f'/api/transactions/recurring/{rule_uid}/toggle', json={}).status_code == 404
+    assert other.delete(f'/api/transactions/recurring/{rule_uid}').status_code == 404
+    assert auth_client.delete(f'/api/transactions/recurring/{rule_uid}').status_code == 200
+
+    # 2. Inline single-category budget edit
+    b_res = auth_client.post('/api/budget/category', json={
+        'month_year': '2026-06',
+        'category': 'Housing',
+        'limit': 18000,
+    })
+    assert b_res.status_code == 200
+    assert b_res.get_json()['total_budget'] == 18000.0
+
+    # 3. Analytics daily_income / daily_expense / avg_daily_spend & MoM deltas
+    d_res = auth_client.get('/api/daily?period=weekly')
+    assert d_res.status_code == 200
+    d_json = d_res.get_json()
+    assert len(d_json['daily_income']) == len(d_json['dates'])
+    assert len(d_json['daily_expense']) == len(d_json['dates'])
+    assert 'avg_daily_spend' in d_json['summary']
+
+    s_json = auth_client.get('/api/stats').get_json()
+    assert 'mom_deltas' in s_json
+
+    # 4. Reports FY filter
+    rep_fy = auth_client.get('/api/reports/summary?fy=2025-26')
+    assert rep_fy.status_code == 200
+    assert rep_fy.get_json()['selected_fy'] == '2025-26'
+    assert isinstance(rep_fy.get_json()['available_fys'], list)
+
+    # 5. Frontend wiring checks
+    root = Path(__file__).resolve().parents[1]
+    dash_js = (root / 'static/js/dashboard.js').read_text(encoding='utf-8')
+    assert 'tx-mobile-list' in dash_js
+    assert 'exportFilteredCsv' in dash_js
+    assert 'loadOverviewGoalIouStrip' in dash_js
+    assert 'loadRecurringRules' in dash_js
+    budget_js = (root / 'static/js/budget.js').read_text(encoding='utf-8')
+    assert 'editSingleBudgetCategory' in budget_js
+    saas_js = (root / 'static/js/saas.js').read_text(encoding='utf-8')
+    assert 'analyticsChartMode' in saas_js
+    assert 'reportsFySelect' in saas_js

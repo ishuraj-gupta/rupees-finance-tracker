@@ -771,3 +771,20 @@ class IOUSettlementRecord(db.Model):
     status = db.Column(db.String(24), nullable=False, default='pending')  # pending | confirmed | disputed
     initiated_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
     confirmed_at = db.Column(db.DateTime(timezone=True), nullable=True)
+
+
+class RecurringTransaction(db.Model):
+    __tablename__ = 'recurring_transactions'
+    id = db.Column(db.Integer, primary_key=True)
+    rule_uid = db.Column(db.String(32), unique=True, nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    type = db.Column(db.String(16), nullable=False)  # income | expense
+    amount = db.Column(db.Numeric(14, 2), nullable=False)
+    category = db.Column(db.String(80), nullable=False)
+    description = db.Column(db.String(255), nullable=False, default='')
+    frequency = db.Column(db.String(16), nullable=False, default='monthly')  # weekly | monthly
+    day_of_month = db.Column(db.Integer, nullable=False, default=1)
+    next_run_date = db.Column(db.String(10), nullable=False, index=True)
+    last_run_date = db.Column(db.String(10), nullable=True)
+    is_active = db.Column(db.Boolean, nullable=False, default=True, index=True)
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False, index=True)

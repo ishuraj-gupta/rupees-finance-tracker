@@ -522,6 +522,7 @@ MIGRATIONS = [
     ('012_tx_idempotency_and_integrity', 'Add unique (user_id, client_request_id) index for atomic transaction deduplication', _migration_012_tx_idempotency),
     ('013_otp_challenges_and_phone', 'Add phone verification columns and otp_challenges table', _migration_013_otp_challenges_and_phone),
     ('014_savings_goals_and_iou_ledger', 'Add Savings Goals and IOU Ledger tables and idempotency indexes', _migration_014_savings_goals_and_iou_ledger),
+    ('015_recurring_transactions', 'Add recurring_transactions table for scheduled auto-posting', lambda app: db.create_all()),
 ]
 
 

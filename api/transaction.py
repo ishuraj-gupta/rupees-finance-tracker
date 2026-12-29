@@ -42,11 +42,18 @@ def api_delete_transaction(transaction_id):
 @transactions_bp.route('/transactions', methods=['GET'])
 @require_feature('transaction_management', 'free')
 def api_get_transactions():
+    try:
+        from services.recurring_service import RecurringService
+        RecurringService.process_due_rules()
+    except Exception:
+        pass
     filters = {
         'type': request.args.get('type'),
         'month': request.args.get('month'),
         'year': request.args.get('year'),
         'category': request.args.get('category'),
+        'start_date': request.args.get('start_date'),
+        'end_date': request.args.get('end_date'),
         'search': request.args.get('search'),
     }
     raw_limit = request.args.get('limit')
@@ -98,6 +105,8 @@ def api_export_excel():
         'month': request.args.get('month'),
         'year': request.args.get('year'),
         'category': request.args.get('category'),
+        'start_date': request.args.get('start_date'),
+        'end_date': request.args.get('end_date'),
         'search': request.args.get('search'),
     }
     transactions = transaction_service.get_transactions(filters=filters if any(filters.values()) else None)
@@ -243,3 +252,41 @@ def api_export_excel():
 @csrf_protect
 def api_clear():
     return jsonify(transaction_service.clear_data())
+
+
+@transactions_bp.route('/transactions/recurring', methods=['GET'])
+@require_feature('transaction_management', 'free')
+def api_list_recurring():
+    from services.recurring_service import RecurringService
+    RecurringService.process_due_rules()
+    return jsonify({'success': True, 'rules': RecurringService.list_rules()})
+
+
+@transactions_bp.route('/transactions/recurring', methods=['POST'])
+@require_feature('transaction_management', 'free')
+@csrf_protect
+@rate_limit(60, 60, 'recurring_write')
+def api_create_recurring():
+    from services.recurring_service import RecurringService
+    res = RecurringService.create_rule(get_json_dict())
+    return jsonify(res), (201 if res.get('success') else 400)
+
+
+@transactions_bp.route('/transactions/recurring/<rule_uid>/toggle', methods=['POST'])
+@require_feature('transaction_management', 'free')
+@csrf_protect
+@rate_limit(60, 60, 'recurring_write')
+def api_toggle_recurring(rule_uid):
+    from services.recurring_service import RecurringService
+    res = RecurringService.toggle_rule(rule_uid)
+    return jsonify(res), (200 if res.get('success') else 404)
+
+
+@transactions_bp.route('/transactions/recurring/<rule_uid>', methods=['DELETE'])
+@require_feature('transaction_management', 'free')
+@csrf_protect
+@rate_limit(60, 60, 'recurring_write')
+def api_delete_recurring(rule_uid):
+    from services.recurring_service import RecurringService
+    res = RecurringService.delete_rule(rule_uid)
+    return jsonify(res), (200 if res.get('success') else 404)

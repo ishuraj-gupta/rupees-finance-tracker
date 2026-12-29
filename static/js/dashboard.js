@@ -759,6 +759,8 @@ async function loadAllData() {
         updateCharts(statsRes.data, monthlyRes.data);
         filterTransactions(currentFilter);
         if (activeView === 'transactions') renderFullTransactions();
+        loadOverviewGoalIouStrip();
+        loadRecurringRules();
     } catch (error) {
         if (error.message !== 'unauthorized') {
             try {
@@ -849,6 +851,25 @@ function updateStats(stats) {
     const headerFy = document.getElementById('headerFyBadge');
     if (headerFy && stats.financial_year.year) headerFy.textContent = `${fyText} · INR`;
 
+    const deltas = stats.mom_deltas || {};
+    const setDelta = (id, pct, invertGood) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        if (pct == null || Number.isNaN(Number(pct))) {
+            el.style.display = 'none';
+            return;
+        }
+        const n = Number(pct);
+        const arrow = n >= 0 ? '↑' : '↓';
+        const isGood = invertGood ? n <= 0 : n >= 0;
+        el.className = `mom-delta ${isGood ? 'is-good' : 'is-bad'}`;
+        el.textContent = `${arrow} ${Math.abs(n).toFixed(1)}% MoM`;
+        el.style.display = 'inline-block';
+    };
+    setDelta('mom-income', deltas.income_pct, false);
+    setDelta('mom-expense', deltas.expense_pct, true);
+    setDelta('mom-savings', deltas.savings_pct, false);
+
     document.getElementById('emergency-fund').textContent = Number(stats.metrics.emergency_fund_months).toFixed(1);
     document.getElementById('savings-ratio').textContent = Math.max(0, stats.metrics.savings_ratio * 100).toFixed(0) + '%';
     document.getElementById('gst-paid').textContent = formatRupees(stats.totals.gst_paid);
@@ -914,6 +935,56 @@ function updateCharts(stats, monthlyData) {
     }
 }
 
+function focusAddTransaction() {
+    if (typeof showView === 'function') showView('overview');
+    const amtEl = document.getElementById('amount');
+    if (amtEl) {
+        amtEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        amtEl.focus();
+    }
+}
+
+async function loadOverviewGoalIouStrip() {
+    const strip = document.getElementById('overviewGoalIouStrip');
+    if (!strip) return;
+    try {
+        const [gRes, iRes] = await Promise.all([
+            apiFetch('/api/savings/goals'),
+            apiFetch('/api/iou/transactions?filter=all'),
+        ]);
+        const goals = (gRes.ok && gRes.data?.goals) ? gRes.data.goals.filter(g => g.status === 'active') : [];
+        const iSummary = (iRes.ok && iRes.data?.summary) ? iRes.data.summary : null;
+        const cards = [];
+        if (goals.length) {
+            const top = goals[0];
+            cards.push(`
+                <div class="highlight-pill-card">
+                    <div>
+                        <div class="kpi-label">Top Goal · ${escapeHtml(top.name)}</div>
+                        <div style="font-size:0.88rem; font-weight:600; margin-top:2px;">${formatRupees(top.current_amount)} / ${formatRupees(top.target_amount)} (${top.progress_pct}%)</div>
+                    </div>
+                    <button type="button" class="btn btn-secondary btn-xs" onclick="showView('savings-goals')">Goals →</button>
+                </div>`);
+        }
+        if (iSummary && ((iSummary.pending_verifications || 0) > 0 || (iSummary.overdue_count || 0) > 0 || (iSummary.outstanding_receivables || 0) > 0)) {
+            cards.push(`
+                <div class="highlight-pill-card">
+                    <div>
+                        <div class="kpi-label">IOU Ledger</div>
+                        <div style="font-size:0.88rem; font-weight:600; margin-top:2px;">${iSummary.pending_verifications || 0} pending · ${iSummary.overdue_count || 0} overdue · ${formatRupees(iSummary.outstanding_receivables || 0)} due</div>
+                    </div>
+                    <button type="button" class="btn btn-secondary btn-xs" onclick="showView('iou-ledger')">IOUs →</button>
+                </div>`);
+        }
+        if (cards.length) {
+            strip.innerHTML = cards.join('');
+            strip.style.display = 'grid';
+        } else {
+            strip.style.display = 'none';
+        }
+    } catch {}
+}
+
 function buildTransactionTableHtml(transactions) {
     if (!transactions || transactions.length === 0) {
         return `
@@ -921,16 +992,28 @@ function buildTransactionTableHtml(transactions) {
                 <i data-lucide="receipt" class="icon-lg"></i>
                 <h3>No transactions recorded</h3>
                 <p>Add an income or expense entry to populate your ledger.</p>
+                <button type="button" class="btn btn-primary btn-sm" style="margin-top:10px;" onclick="focusAddTransaction()">+ Add your first transaction</button>
             </div>`;
     }
 
     let rowsHtml = '';
+    let mobileCardsHtml = '';
     transactions.forEach(t => {
         const formattedDate = formatLocalDateLabel(t.date);
         const safeDesc = escapeHtml(t.description || '—');
         const safeCategory = escapeHtml(t.category);
         const isIncome = t.type === 'income';
         const formattedAmt = Number(t.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const actionsHtml = `
+            <button type="button" class="icon-edit-btn" onclick="repeatTransaction(${Number(t.id)})" title="Repeat" aria-label="Repeat transaction">
+                <i data-lucide="repeat" class="icon-xs"></i>
+            </button>
+            <button type="button" class="icon-edit-btn" onclick="openEditModal(${Number(t.id)})" title="Edit" aria-label="Edit transaction">
+                <i data-lucide="pencil" class="icon-xs"></i>
+            </button>
+            <button type="button" class="icon-delete-btn" onclick="deleteTransaction(${Number(t.id)})" title="Delete" aria-label="Delete transaction">
+                <i data-lucide="trash-2" class="icon-xs"></i>
+            </button>`;
 
         rowsHtml += `
             <tr>
@@ -939,35 +1022,40 @@ function buildTransactionTableHtml(transactions) {
                 <td><span class="category-chip">${safeCategory}</span></td>
                 <td><span class="type-badge ${isIncome ? 'income' : 'expense'}">${isIncome ? 'Income' : 'Expense'}</span></td>
                 <td class="col-right amount-cell ${isIncome ? 'income' : 'expense'}">${isIncome ? '+' : '−'}₹${formattedAmt}</td>
-                <td class="col-actions">
-                    <button type="button" class="icon-edit-btn" onclick="repeatTransaction(${Number(t.id)})" title="Repeat" aria-label="Repeat transaction">
-                        <i data-lucide="repeat" class="icon-xs"></i>
-                    </button>
-                    <button type="button" class="icon-edit-btn" onclick="openEditModal(${Number(t.id)})" title="Edit" aria-label="Edit transaction">
-                        <i data-lucide="pencil" class="icon-xs"></i>
-                    </button>
-                    <button type="button" class="icon-delete-btn" onclick="deleteTransaction(${Number(t.id)})" title="Delete" aria-label="Delete transaction">
-                        <i data-lucide="trash-2" class="icon-xs"></i>
-                    </button>
-                </td>
+                <td class="col-actions">${actionsHtml}</td>
             </tr>`;
+
+        mobileCardsHtml += `
+            <div class="tx-mobile-card">
+                <div class="tx-mobile-left">
+                    <div class="tx-mobile-title">${safeDesc}</div>
+                    <div class="tx-mobile-meta"><span class="category-chip">${safeCategory}</span><span class="tabular-nums">${formattedDate}</span></div>
+                </div>
+                <div class="tx-mobile-right">
+                    <div class="tx-mobile-amt tabular-nums ${isIncome ? 'income' : 'expense'}">${isIncome ? '+' : '−'}₹${formattedAmt}</div>
+                    <div class="tx-mobile-actions">${actionsHtml}</div>
+                </div>
+            </div>`;
     });
 
     return `
-        <div class="table-scroll">
-            <table class="data-table">
-                <thead>
-                    <tr>
-                        <th>Date</th>
-                        <th>Description</th>
-                        <th>Category</th>
-                        <th>Type</th>
-                        <th class="col-right">Amount (₹)</th>
-                        <th class="col-actions"><span class="sr-only">Actions</span></th>
-                    </tr>
-                </thead>
-                <tbody>${rowsHtml}</tbody>
-            </table>
+        <div class="tx-responsive-wrap">
+            <div class="table-scroll">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Description</th>
+                            <th>Category</th>
+                            <th>Type</th>
+                            <th class="col-right">Amount (₹)</th>
+                            <th class="col-actions"><span class="sr-only">Actions</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>${rowsHtml}</tbody>
+                </table>
+            </div>
+            <div class="tx-mobile-list">${mobileCardsHtml}</div>
         </div>`;
 }
 
@@ -1057,6 +1145,116 @@ function renderFullTransactions() {
     container.innerHTML = buildTransactionTableHtml(rows);
     window.RupeesMotion?.revealContent(container);
     refreshIcons();
+}
+
+function _getFilteredTransactionsRows() {
+    const search = (document.getElementById('txSearchInput')?.value || '').trim().toLowerCase();
+    const typeFilter = document.getElementById('txTypeFilter')?.value || 'all';
+    const catFilter = document.getElementById('txCategoryFilter')?.value || 'all';
+    const fromDate = document.getElementById('txFromDate')?.value || '';
+    const toDate = document.getElementById('txToDate')?.value || '';
+    let rows = [...allTransactions];
+    if (typeFilter !== 'all') rows = rows.filter(t => t.type === typeFilter);
+    if (catFilter !== 'all') rows = rows.filter(t => t.category === catFilter);
+    if (fromDate) rows = rows.filter(t => (t.date || '') >= fromDate);
+    if (toDate) rows = rows.filter(t => (t.date || '') <= toDate);
+    if (search) {
+        rows = rows.filter(t =>
+            (t.description || '').toLowerCase().includes(search) ||
+            (t.category || '').toLowerCase().includes(search));
+    }
+    return rows;
+}
+
+function exportFilteredCsv() {
+    const rows = _getFilteredTransactionsRows();
+    if (!rows.length) {
+        showNotification('No matching transactions to export.', 'warning');
+        return;
+    }
+    const safeCell = v => {
+        const s = String(v ?? '');
+        const clean = /^[=+\-@\t\r]/.test(s) ? "'" + s : s;
+        return `"${clean.replace(/"/g, '""')}"`;
+    };
+    const lines = ['Date,Description,Category,Type,Amount (INR)'];
+    rows.forEach(t => {
+        lines.push([
+            safeCell(t.date || ''),
+            safeCell(t.description || ''),
+            safeCell(t.category || ''),
+            safeCell(t.type || ''),
+            safeCell(Number(t.amount || 0).toFixed(2)),
+        ].join(','));
+    });
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `rupees-transactions-${getLocalTodayISO()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+}
+
+async function loadRecurringRules() {
+    const box = document.getElementById('recurringRulesList');
+    if (!box) return;
+    const startEl = document.getElementById('recStart');
+    if (startEl && !startEl.value) startEl.value = getLocalTodayISO();
+    const { ok, data } = await apiFetch('/api/transactions/recurring');
+    if (!ok || !data?.rules) return;
+    const rules = data.rules;
+    if (!rules.length) {
+        box.textContent = 'No recurring schedules yet. Add monthly salary, rent, or SIPs above to auto-log on due dates.';
+        return;
+    }
+    box.innerHTML = rules.map(r => `
+        <div class="tx-mobile-card">
+            <div class="tx-mobile-left">
+                <div class="tx-mobile-title">${escapeHtml(r.description || r.category)} (${escapeHtml(r.frequency)})</div>
+                <div class="tx-mobile-meta"><span class="category-chip">${escapeHtml(r.category)}</span><span>Next: ${escapeHtml(r.next_run_date)}</span><span>${r.is_active ? 'Active' : 'Paused'}</span></div>
+            </div>
+            <div class="tx-mobile-right">
+                <div class="tx-mobile-amt tabular-nums ${r.type === 'income' ? 'income' : 'expense'}">${r.type === 'income' ? '+' : '−'}${formatRupees(r.amount)}</div>
+                <div class="tx-mobile-actions">
+                    <button type="button" class="btn btn-secondary btn-xs" onclick="toggleRecurringRule('${r.rule_uid}')">${r.is_active ? 'Pause' : 'Resume'}</button>
+                    <button type="button" class="btn btn-secondary btn-xs" onclick="deleteRecurringRule('${r.rule_uid}')">Delete</button>
+                </div>
+            </div>
+        </div>`).join('');
+}
+
+async function submitRecurringRule(event) {
+    event.preventDefault();
+    const payload = {
+        type: document.getElementById('recType').value,
+        amount: document.getElementById('recAmount').value,
+        category: document.getElementById('recCategory').value.trim(),
+        description: document.getElementById('recDesc').value.trim(),
+        frequency: document.getElementById('recFreq').value,
+        next_run_date: document.getElementById('recStart').value,
+    };
+    const { ok, data } = await apiFetch('/api/transactions/recurring', { method: 'POST', body: JSON.stringify(payload) });
+    if (!ok) {
+        showNotification(data?.error || 'Could not add recurring schedule.', 'error');
+        return;
+    }
+    event.target.reset();
+    showNotification('Recurring schedule added.');
+    await loadAllData();
+}
+
+async function toggleRecurringRule(uid) {
+    const { ok } = await apiFetch(`/api/transactions/recurring/${uid}/toggle`, { method: 'POST', body: '{}' });
+    if (ok) loadRecurringRules();
+}
+
+async function deleteRecurringRule(uid) {
+    const { ok } = await apiFetch(`/api/transactions/recurring/${uid}`, { method: 'DELETE' });
+    if (ok) {
+        showNotification('Recurring schedule removed.');
+        loadRecurringRules();
+    }
 }
 
 let _exportExcelInFlight = false;

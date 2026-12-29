@@ -179,6 +179,10 @@ class TransactionService:
                 q = q.filter(Transaction.year == filters['year'])
             if filters.get('category'):
                 q = q.filter(Transaction.category == filters['category'])
+            if filters.get('start_date'):
+                q = q.filter(Transaction.date >= str(filters['start_date'])[:10])
+            if filters.get('end_date'):
+                q = q.filter(Transaction.date <= str(filters['end_date'])[:10])
             if filters.get('search'):
                 term = f"%{filters['search'].strip()}%"
                 q = q.filter((Transaction.description.ilike(term)) | (Transaction.category.ilike(term)))
@@ -304,6 +308,29 @@ class TransactionService:
                         monthly_recent[month_val]['expense'] += amt
 
         total_savings = total_income - total_expense
+        now_d = datetime.now().date()
+        cur_ym = now_d.strftime('%Y-%m')
+        prev_y = now_d.year - (1 if now_d.month == 1 else 0)
+        prev_m = 12 if now_d.month == 1 else now_d.month - 1
+        prev_ym = f"{prev_y:04d}-{prev_m:02d}"
+        cur_inc = monthly_recent.get(cur_ym, {}).get('income', Decimal('0'))
+        cur_exp = monthly_recent.get(cur_ym, {}).get('expense', Decimal('0'))
+        prev_inc = monthly_recent.get(prev_ym, {}).get('income', Decimal('0'))
+        prev_exp = monthly_recent.get(prev_ym, {}).get('expense', Decimal('0'))
+
+        def _pct_delta(cur_v: Decimal, prev_v: Decimal):
+            if prev_v <= 0:
+                return None
+            return float(round_decimal(((cur_v - prev_v) / prev_v) * Decimal('100'), 1))
+
+        cur_sav = cur_inc - cur_exp
+        prev_sav = prev_inc - prev_exp
+        mom_deltas = {
+            'income_pct': _pct_delta(cur_inc, prev_inc),
+            'expense_pct': _pct_delta(cur_exp, prev_exp),
+            'savings_pct': _pct_delta(cur_sav, prev_sav) if prev_sav > 0 else None,
+        }
+
         months_count = Decimal(max(1, len(monthly_recent)))
         avg_monthly_income = sum((d['income'] for d in monthly_recent.values()), Decimal('0')) / months_count
         avg_monthly_expense = sum((d['expense'] for d in monthly_recent.values()), Decimal('0')) / months_count
@@ -346,6 +373,7 @@ class TransactionService:
                 'income': income_count,
                 'expense': expense_count,
             },
+            'mom_deltas': mom_deltas,
         }
 
     def get_monthly_data(self, months: int = 6, user: User | None = None, _rows: list | None = None) -> dict:
@@ -476,6 +504,8 @@ class TransactionService:
 
         labels = []
         balances = []
+        daily_income = []
+        daily_expense = []
         projected_balances = []
         running = opening_balance
         projected_running = None
@@ -490,11 +520,20 @@ class TransactionService:
             cur = start_d
             while cur <= end_d:
                 d_str = cur.strftime('%Y-%m-%d')
+                d_inc = Decimal('0')
+                d_exp = Decimal('0')
                 for tx_type, amt in by_day.get(d_str, ()):
-                    running += amt if tx_type == 'income' else -amt
+                    if tx_type == 'income':
+                        running += amt
+                        d_inc += amt
+                    else:
+                        running -= amt
+                        d_exp += amt
                 val = float(round_decimal(running, 2))
                 labels.append(cur.strftime('%d %b %y') if start_d.year != end_d.year else cur.strftime('%d %b'))
                 balances.append(val)
+                daily_income.append(float(round_decimal(d_inc, 2)))
+                daily_expense.append(float(round_decimal(d_exp, 2)))
                 if cur <= today:
                     projected_balances.append(None)
                     last_actual_idx = len(balances) - 1
@@ -515,11 +554,20 @@ class TransactionService:
             while cur_idx <= end_idx:
                 cy, cm = cur_idx // 12, (cur_idx % 12) + 1
                 m_str = f"{cy:04d}-{cm:02d}"
+                m_inc = Decimal('0')
+                m_exp = Decimal('0')
                 for tx_type, amt in by_month.get(m_str, ()):
-                    running += amt if tx_type == 'income' else -amt
+                    if tx_type == 'income':
+                        running += amt
+                        m_inc += amt
+                    else:
+                        running -= amt
+                        m_exp += amt
                 val = float(round_decimal(running, 2))
                 labels.append(datetime(cy, cm, 1).strftime('%b %y'))
                 balances.append(val)
+                daily_income.append(float(round_decimal(m_inc, 2)))
+                daily_expense.append(float(round_decimal(m_exp, 2)))
                 if cur_idx <= today_idx:
                     projected_balances.append(None)
                     last_actual_idx = len(balances) - 1
@@ -551,9 +599,14 @@ class TransactionService:
                     'pct': pct,
                 })
 
+        actual_days = max(1, (min(end_d, today) - start_d).days + 1)
+        avg_daily_spend = float(round_decimal(period_expense / Decimal(actual_days), 2))
+
         return {
             'dates': labels,
             'balances': balances,
+            'daily_income': daily_income,
+            'daily_expense': daily_expense,
             'projected_balances': projected_balances,
             'has_future': any_future,
             'has_transactions': len(rows) > 0,
@@ -572,19 +625,42 @@ class TransactionService:
                 'ending_balance': balances[-1] if balances else 0.0,
                 'projected_end_balance': projected_end,
                 'avg_daily_net': float(round_decimal(hist_daily_net, 2)),
+                'avg_daily_spend': avg_daily_spend,
             },
         }
 
-    def get_reports_summary(self, user: User | None = None) -> dict:
+    def get_reports_summary(self, user: User | None = None, fy: str | None = None) -> dict:
         user = user or self._current_user()
         if not user:
             return {}
         rows = self._load_tx_tuples(user.id)
-        stats = self.get_stats(user, _rows=rows)
-        monthly = self.get_monthly_data(12, user, _rows=rows)
+        fys = set()
+        for _t, _a, _c, d_val, _m, _g in rows:
+            ds = str(d_val or '')[:10]
+            if len(ds) == 10 and ds[4] == '-' and ds[7] == '-':
+                y_n, m_n = int(ds[:4]), int(ds[5:7])
+                fy_start_y = y_n if m_n >= 4 else y_n - 1
+                fys.add(f"{fy_start_y}-{str(fy_start_y + 1)[-2:]}")
+        now_d = datetime.now().date()
+        cur_fy_y = now_d.year if now_d.month >= 4 else now_d.year - 1
+        fys.add(f"{cur_fy_y}-{str(cur_fy_y + 1)[-2:]}")
+        available_fys = sorted(fys, reverse=True)
+
+        filtered_rows = rows
+        selected_fy = (fy or '').strip()
+        if selected_fy and re.match(r'^\d{4}-\d{2}$', selected_fy):
+            sy = int(selected_fy[:4])
+            fy_s = f"{sy:04d}-04-01"
+            fy_e = f"{sy + 1:04d}-03-31"
+            filtered_rows = [r for r in rows if fy_s <= str(r[3] or '')[:10] <= fy_e]
+        else:
+            selected_fy = 'all'
+
+        stats = self.get_stats(user, _rows=filtered_rows)
+        monthly = self.get_monthly_data(12, user, _rows=filtered_rows)
 
         gst_by_category = defaultdict(lambda: Decimal('0'))
-        for tx_type, _amount, category, _date_val, _month_val, gst_amount in rows:
+        for tx_type, _amount, category, _date_val, _month_val, gst_amount in filtered_rows:
             if tx_type == 'expense' and (gst_amount or 0) > 0:
                 gst_by_category[category] += to_decimal(gst_amount)
 
@@ -596,6 +672,8 @@ class TransactionService:
                 for k, v in sorted(gst_by_category.items(), key=lambda x: x[1], reverse=True)
             ],
             'categories_reference': INDIAN_CATEGORIES,
+            'selected_fy': selected_fy,
+            'available_fys': available_fys,
         }
 
     def export_data(self, user: User | None = None) -> dict:

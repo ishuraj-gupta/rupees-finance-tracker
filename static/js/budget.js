@@ -130,7 +130,13 @@ function displayBudgetProgress(progress) {
             : '';
         html += `
             <div class="progress-item">
-                <div class="progress-item-top"><span>${escapeHtml(category)}</span><span class="tabular-nums" style="color: ${color}; font-weight: 600;">${Number(data.percentage).toFixed(1)}%</span></div>
+                <div class="progress-item-top">
+                    <span>${escapeHtml(category)}</span>
+                    <span style="display:inline-flex; align-items:center; gap:6px;">
+                        <span class="tabular-nums" style="color: ${color}; font-weight: 600;">${Number(data.percentage).toFixed(1)}%</span>
+                        <button type="button" class="btn btn-secondary btn-xs" onclick="editSingleBudgetCategory('${escapeHtml(progress.month)}', '${escapeHtml(category)}', ${Number(data.budget || 0)})" title="Edit limit">Edit</button>
+                    </span>
+                </div>
                 <div class="progress-track" style="margin-top: 4px;"><div class="progress-fill" style="background: ${color}; width: ${barWidth}%;"></div></div>
                 <div class="progress-item-meta"><span>Spent: ₹${Number(data.actual).toLocaleString('en-IN')}</span><span>Budget: ₹${Number(data.budget).toLocaleString('en-IN')}</span><span>Remaining: ₹${remAmt.toLocaleString('en-IN')}${paceTxt}</span></div>
             </div>`;
@@ -138,4 +144,24 @@ function displayBudgetProgress(progress) {
 
     html += '</section>';
     container.innerHTML = html;
+}
+
+async function editSingleBudgetCategory(monthYear, category, currentLimit) {
+    const raw = prompt(`New monthly budget limit (₹) for ${category}:`, String(currentLimit));
+    if (raw === null) return;
+    const val = parseFloat(raw);
+    if (Number.isNaN(val) || val < 0) {
+        showNotification('Enter a valid non-negative amount.', 'error');
+        return;
+    }
+    const { ok, data } = await apiFetch('/api/budget/category', {
+        method: 'POST',
+        body: JSON.stringify({ month_year: monthYear, category, limit: val }),
+    });
+    if (!ok) {
+        showNotification(data?.error || 'Could not update category limit.', 'error');
+        return;
+    }
+    showNotification(`${category} limit updated to ₹${val.toLocaleString('en-IN')}.`);
+    loadBudgetProgress();
 }

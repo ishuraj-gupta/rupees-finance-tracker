@@ -45,3 +45,18 @@ def api_get_budget_suggestions():
 
     result = budget_service.get_budget_suggestions(income, savings_target)
     return jsonify(result), (200 if result.get('success') else 400)
+
+
+@budget_bp.route('/budget/category', methods=['POST'])
+@require_feature('basic_budget_planning', 'free')
+@csrf_protect
+@rate_limit(60, 60, 'budget_write')
+def api_update_single_budget_category():
+    data = get_json_dict()
+    month_year = data.get('month_year')
+    category = str(data.get('category') or '').strip()
+    limit_val = data.get('limit')
+    if not month_year or not category or limit_val is None:
+        return jsonify({'success': False, 'error': 'Month, category, and limit are required'}), 400
+    result = budget_service.update_category_limit(month_year, category, limit_val)
+    return jsonify(result), (200 if result.get('success') else 400)

@@ -39,6 +39,7 @@
 
                 <div id="activeAnnouncementsBanner" style="margin-bottom: 16px; display: none;"></div>
                 {% include "partials/stats_cards.html" %}
+                <div id="overviewGoalIouStrip" class="overview-highlight-strip" style="display: none; margin-bottom: 16px;"></div>
 
                 <!-- Quick Record Transaction -->
                 <section class="card" aria-label="Add transaction">
@@ -136,6 +137,9 @@
                         <h1 class="page-title">Transactions</h1>
                     </div>
                     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="exportFilteredCsv()">
+                            <i data-lucide="file-spreadsheet" class="icon-xs"></i> Export Filtered CSV
+                        </button>
                         <button type="button" class="btn btn-secondary btn-sm" onclick="exportData()">
                             <i data-lucide="download" class="icon-xs"></i> Export JSON
                         </button>
@@ -197,6 +201,49 @@
                         </div>
                     </div>
                 </section>
+
+                <!-- Scheduled Recurring Transactions -->
+                <section class="card" style="margin-top: 16px;">
+                    <div class="card-header">
+                        <h2 class="card-title">Recurring Schedule (Auto-Log)</h2>
+                    </div>
+                    <form onsubmit="submitRecurringRule(event)" class="form-grid" style="margin-bottom: 14px;">
+                        <div class="field-group">
+                            <label for="recType">Type</label>
+                            <select id="recType">
+                                <option value="expense">Expense</option>
+                                <option value="income">Income</option>
+                            </select>
+                        </div>
+                        <div class="field-group">
+                            <label for="recAmount">Amount (₹)</label>
+                            <input type="number" id="recAmount" min="0.01" step="0.01" placeholder="15000" required>
+                        </div>
+                        <div class="field-group">
+                            <label for="recCategory">Category</label>
+                            <input type="text" id="recCategory" placeholder="e.g. Housing or Salary" required>
+                        </div>
+                        <div class="field-group">
+                            <label for="recDesc">Description</label>
+                            <input type="text" id="recDesc" placeholder="Monthly Rent">
+                        </div>
+                        <div class="field-group">
+                            <label for="recFreq">Frequency</label>
+                            <select id="recFreq">
+                                <option value="monthly">Monthly</option>
+                                <option value="weekly">Weekly</option>
+                            </select>
+                        </div>
+                        <div class="field-group">
+                            <label for="recStart">Next Run Date</label>
+                            <input type="date" id="recStart" required>
+                        </div>
+                        <div class="field-group btn-action-group">
+                            <button type="submit" class="btn btn-primary btn-sm">Add Schedule</button>
+                        </div>
+                    </form>
+                    <div id="recurringRulesList" class="muted-note" style="font-size:0.84rem;"></div>
+                </section>
             </div>
 
             <!-- 3. ANALYTICS VIEW -->
@@ -215,6 +262,10 @@
                                 <button type="button" class="tab-btn active" role="tab" aria-selected="true" tabindex="0" data-period="monthly" onclick="setAnalyticsPeriod('monthly', this)" onkeydown="handleAnalyticsTabKeydown(event)">Monthly</button>
                                 <button type="button" class="tab-btn" role="tab" aria-selected="false" tabindex="-1" data-period="custom" onclick="setAnalyticsPeriod('custom', this)" onkeydown="handleAnalyticsTabKeydown(event)">Custom</button>
                             </div>
+                            <select id="analyticsChartMode" class="filter-select" aria-label="Chart mode" onchange="loadAnalyticsView()" style="min-width:140px;">
+                                <option value="balance">Running Balance</option>
+                                <option value="cashflow">Income vs Expense</option>
+                            </select>
                             <label class="analytics-future-toggle" for="analyticsFutureToggle">
                                 <input type="checkbox" id="analyticsFutureToggle" onchange="loadAnalyticsView()">
                                 <span>Future Projection</span>

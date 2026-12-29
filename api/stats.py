@@ -66,4 +66,5 @@ def api_get_daily():
 @require_feature('financial_reports', 'free')
 @rate_limit(60, 60, 'reports_read')
 def api_get_reports_summary():
-    return jsonify(transaction_service.get_reports_summary())
+    fy = (request.args.get('fy') or '').strip() or None
+    return jsonify(transaction_service.get_reports_summary(fy=fy))

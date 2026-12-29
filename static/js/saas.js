@@ -155,38 +155,52 @@ async function loadAnalyticsView() {
         }
     }
 
+    const chartMode = document.getElementById('analyticsChartMode')?.value || 'balance';
     const balances = data.balances || [];
     const projected = Array.isArray(data.projected_balances) ? data.projected_balances : [];
-    const hasComputedProjection = futureChecked && data.has_future && data.projection_status === 'computed' && projected.length > 0;
+    const hasComputedProjection = chartMode === 'balance' && futureChecked && data.has_future && data.projection_status === 'computed' && projected.length > 0;
 
-    const datasets = [{
-        label: 'Running Balance (₹)',
-        data: balances,
-        borderColor: '#000078',
-        backgroundColor: 'rgba(29, 78, 216, 0.08)',
-        borderWidth: 2.2,
-        pointRadius: balances.length > 45 ? 0 : 2,
-        pointHoverRadius: 5,
-        fill: true,
-        tension: 0.25,
-    }];
-    if (hasComputedProjection) {
-        datasets.push({
-            label: 'Projected Future Balance (₹)',
-            data: projected,
-            borderColor: '#0F766E',
-            backgroundColor: 'rgba(15, 118, 110, 0.06)',
+    let chartType = 'line';
+    let datasets = [];
+    let allNums = [];
+    if (chartMode === 'cashflow') {
+        chartType = 'bar';
+        const dInc = data.daily_income || [];
+        const dExp = data.daily_expense || [];
+        datasets = [
+            { label: 'Income (₹)', data: dInc, backgroundColor: '#10B981', borderRadius: 4 },
+            { label: 'Expenses (₹)', data: dExp, backgroundColor: '#EF4444', borderRadius: 4 },
+        ];
+        allNums = dInc.concat(dExp).filter(v => typeof v === 'number' && Number.isFinite(v));
+    } else {
+        datasets = [{
+            label: 'Running Balance (₹)',
+            data: balances,
+            borderColor: '#000078',
+            backgroundColor: 'rgba(29, 78, 216, 0.08)',
             borderWidth: 2.2,
-            borderDash: [6, 4],
-            pointRadius: 0,
+            pointRadius: balances.length > 45 ? 0 : 2,
             pointHoverRadius: 5,
-            fill: false,
+            fill: true,
             tension: 0.25,
-            spanGaps: false,
-        });
+        }];
+        if (hasComputedProjection) {
+            datasets.push({
+                label: 'Projected Future Balance (₹)',
+                data: projected,
+                borderColor: '#0F766E',
+                backgroundColor: 'rgba(15, 118, 110, 0.06)',
+                borderWidth: 2.2,
+                borderDash: [6, 4],
+                pointRadius: 0,
+                pointHoverRadius: 5,
+                fill: false,
+                tension: 0.25,
+                spanGaps: false,
+            });
+        }
+        allNums = balances.concat(hasComputedProjection ? projected : []).filter(v => typeof v === 'number' && Number.isFinite(v));
     }
-
-    const allNums = balances.concat(hasComputedProjection ? projected : []).filter(v => typeof v === 'number' && Number.isFinite(v));
     const minVal = allNums.length ? Math.min(...allNums) : 0;
     const maxVal = allNums.length ? Math.max(...allNums) : 0;
     const isFlatZero = allNums.length > 0 && minVal === 0 && maxVal === 0;
@@ -214,7 +228,7 @@ async function loadAnalyticsView() {
     if (canvas && typeof Chart !== 'undefined') {
         if (charts.daily) charts.daily.destroy();
         charts.daily = new Chart(canvas.getContext('2d'), {
-            type: 'line',
+            type: chartType,
             data: {
                 labels: data.dates || [],
                 datasets,
@@ -274,6 +288,10 @@ async function loadAnalyticsView() {
             <div class="kpi-card">
                 <div class="kpi-label">Net Change</div>
                 <div class="kpi-value tabular-nums ${s.net_change >= 0 ? 'text-success' : 'text-danger'}">${formatRupees(s.net_change)}</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Avg Daily Spend</div>
+                <div class="kpi-value tabular-nums">${formatRupees(s.avg_daily_spend || 0)}</div>
             </div>
             <div class="kpi-card">
                 <div class="kpi-label">${endLabel}</div>
@@ -354,10 +372,18 @@ async function loadReportsView() {
     if (!container.innerHTML.trim()) {
         container.innerHTML = `<section class="card"><div class="skeleton-table"><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div></div></section>`;
     }
-    const { ok, data } = await apiFetch('/api/reports/summary');
+    const fyEl = document.getElementById('reportsFySelect');
+    const selectedFy = fyEl?.value || 'all';
+    const qs = selectedFy && selectedFy !== 'all' ? `?fy=${encodeURIComponent(selectedFy)}` : '';
+    const { ok, data } = await apiFetch('/api/reports/summary' + qs);
     if (!ok) {
         container.innerHTML = `<section class="card"><div class="inline-alert warning">Unable to load financial reports.</div></section>`;
         return;
+    }
+    if (fyEl && Array.isArray(data.available_fys)) {
+        fyEl.innerHTML = '<option value="all">All Time</option>' +
+            data.available_fys.map(f => `<option value="${escapeHtml(f)}">FY ${escapeHtml(f)}</option>`).join('');
+        fyEl.value = data.selected_fy || 'all';
     }
     lastReportsSummary = data;
 
