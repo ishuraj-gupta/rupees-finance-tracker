@@ -115,7 +115,14 @@ async function loadAnalyticsView() {
         }
     }
 
-    const { ok, data } = await apiFetch('/api/daily?' + params.toString());
+    const chartWrap = document.getElementById('dailyChart')?.closest('.chart-container');
+    chartWrap?.classList.add('is-loading');
+    let ok = false, data = {};
+    try {
+        ({ ok, data } = await apiFetch('/api/daily?' + params.toString()));
+    } finally {
+        chartWrap?.classList.remove('is-loading');
+    }
     if (!ok) {
         if (errBox) {
             errBox.textContent = data?.error || 'Unable to load analytics for this range.';
@@ -203,6 +210,7 @@ async function loadAnalyticsView() {
     }
 
     const canvas = document.getElementById('dailyChart');
+    const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (canvas && typeof Chart !== 'undefined') {
         if (charts.daily) charts.daily.destroy();
         charts.daily = new Chart(canvas.getContext('2d'), {
@@ -214,6 +222,7 @@ async function loadAnalyticsView() {
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
+                animation: { duration: reducedMotion ? 0 : 240, easing: 'easeOutQuart' },
                 interaction: { mode: 'index', intersect: false },
                 layout: { padding: { top: 8, right: 16, bottom: 4, left: 4 } },
                 plugins: {
@@ -270,12 +279,16 @@ async function loadAnalyticsView() {
                 <div class="kpi-label">${endLabel}</div>
                 <div class="kpi-value tabular-nums">${formatRupees(endVal)}</div>
             </div>`;
+        window.RupeesMotion?.revealContent(summaryEl);
     }
 }
 
 async function loadReportsView() {
     const container = document.getElementById('reportsContent');
     if (!container) return;
+    if (!container.innerHTML.trim()) {
+        container.innerHTML = `<section class="card"><div class="skeleton-table"><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line"></div></div></section>`;
+    }
     const { ok, data } = await apiFetch('/api/reports/summary');
     if (!ok) {
         container.innerHTML = `<section class="card"><div class="inline-alert warning">Unable to load financial reports.</div></section>`;

@@ -180,7 +180,7 @@
                     <span>Keep me signed in for 30 days</span>
                 </label>
 
-                <button type="submit" id="loginSubmitBtn" class="btn btn-primary btn-full" data-magnetic>
+                <button type="submit" id="loginSubmitBtn" class="btn btn-primary btn-full rf-btn-progress" data-magnetic>
                     Sign in
                 </button>
             </form>
@@ -262,7 +262,7 @@
                 </div>
                 {% endif %}
 
-                <button type="submit" id="registerSubmitBtn" class="btn btn-primary btn-full" data-magnetic>
+                <button type="submit" id="registerSubmitBtn" class="btn btn-primary btn-full rf-btn-progress" data-magnetic>
                     Get Started — Free
                 </button>
             </form>
@@ -528,6 +528,7 @@ async function handleLogin(event) {
     }
 
     btn.disabled = true;
+    btn.classList.add('is-loading');
     btn.textContent = 'Signing in...';
     try {
         const endpoint = otpOnlyLoginMode ? '/api/auth/otp/login' : '/api/login';
@@ -565,6 +566,7 @@ async function handleLogin(event) {
         showAuthError('Network error. Please try again.');
     } finally {
         btn.disabled = false;
+        btn.classList.remove('is-loading');
         btn.textContent = 'Sign in';
     }
 }
@@ -600,6 +602,7 @@ async function handleRegister(event) {
     }
 
     btn.disabled = true;
+    btn.classList.add('is-loading');
     btn.textContent = 'Creating account...';
     try {
         const response = await fetch('/api/register', {
@@ -628,6 +631,7 @@ async function handleRegister(event) {
         showAuthError('Network error. Please try again.');
     } finally {
         btn.disabled = false;
+        btn.classList.remove('is-loading');
         btn.textContent = 'Get Started — Free';
     }
 }
