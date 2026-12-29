@@ -87,6 +87,7 @@ def _send_email(recipient_email: str, subject: str, text_body: str, html_body: s
         resend_key = _cfg('RESEND_API_KEY')
         if not resend_key:
             return False, 'Resend API key is missing.'
+        resend_from = _cfg('EMAIL_FROM_ADDRESS') or 'Rupees Finance <onboarding@resend.dev>'
         try:
             breaker = get_breaker('email_provider', failure_threshold=5, recovery_timeout=30.0)
             resp = resilient_call(
@@ -95,7 +96,7 @@ def _send_email(recipient_email: str, subject: str, text_body: str, html_body: s
                     'https://api.resend.com/emails',
                     headers={'Authorization': f'Bearer {resend_key}'},
                     json={
-                        'from': from_addr,
+                        'from': resend_from,
                         'to': [recipient_email],
                         'subject': subject,
                         'text': text_body,
@@ -107,6 +108,8 @@ def _send_email(recipient_email: str, subject: str, text_body: str, html_body: s
             )
             if resp.status_code < 400:
                 return True, ''
+            if has_app_context():
+                current_app.logger.warning('Resend email rejected (%s): %s', resp.status_code, (resp.text or '')[:240])
             return False, 'Email provider rejected message delivery.'
         except CircuitOpenError:
             return False, 'Email service temporarily unavailable. Please retry shortly.'
