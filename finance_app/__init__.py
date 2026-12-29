@@ -128,6 +128,9 @@ def create_app(test_config=None):
             response.headers['Vary'] = 'Cookie, Authorization'
         response.headers.setdefault('X-Content-Type-Options', 'nosniff')
         response.headers.setdefault('X-Frame-Options', 'DENY')
+        response.headers.setdefault('X-Permitted-Cross-Domain-Policies', 'none')
+        if path.startswith('/api/'):
+            response.headers.setdefault('Cross-Origin-Resource-Policy', 'same-origin')
         response.headers.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
         response.headers.setdefault('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
         response.headers.setdefault('Cross-Origin-Opener-Policy', 'same-origin-allow-popups')

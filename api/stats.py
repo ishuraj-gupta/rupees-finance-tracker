@@ -1,6 +1,7 @@
 """Statistics and financial reports API endpoints"""
 from flask import Blueprint, jsonify, request
 
+from core.security import rate_limit
 from services.entitlement_service import require_feature
 from services.transaction_service import TransactionService
 
@@ -26,6 +27,7 @@ def api_get_monthly():
 
 @stats_bp.route('/daily', methods=['GET'])
 @require_feature('financial_analytics', 'free')
+@rate_limit(120, 60, 'analytics_read')
 def api_get_daily():
     from datetime import datetime
     try:
@@ -62,5 +64,6 @@ def api_get_daily():
 
 @stats_bp.route('/reports/summary', methods=['GET'])
 @require_feature('financial_reports', 'free')
+@rate_limit(60, 60, 'reports_read')
 def api_get_reports_summary():
     return jsonify(transaction_service.get_reports_summary())

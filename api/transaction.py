@@ -12,6 +12,7 @@ transaction_service = TransactionService()
 @transactions_bp.route('/transaction', methods=['POST'])
 @require_feature('transaction_management', 'free')
 @csrf_protect
+@rate_limit(120, 60, 'tx_write')
 def api_add_transaction():
     data = get_json_dict()
     result = transaction_service.add_transaction(data)
@@ -21,6 +22,7 @@ def api_add_transaction():
 @transactions_bp.route('/transaction/<int:transaction_id>', methods=['PUT'])
 @require_feature('transaction_management', 'free')
 @csrf_protect
+@rate_limit(120, 60, 'tx_write')
 def api_update_transaction(transaction_id):
     data = get_json_dict()
     result = transaction_service.update_transaction(transaction_id, data)
@@ -31,6 +33,7 @@ def api_update_transaction(transaction_id):
 @transactions_bp.route('/transaction/<int:transaction_id>', methods=['DELETE'])
 @require_feature('transaction_management', 'free')
 @csrf_protect
+@rate_limit(120, 60, 'tx_write')
 def api_delete_transaction(transaction_id):
     result = transaction_service.delete_transaction(transaction_id)
     return jsonify(result), (200 if result.get('success') else 404)
@@ -62,6 +65,7 @@ def api_get_transactions():
 
 @transactions_bp.route('/export', methods=['GET'])
 @require_feature('transaction_management', 'free')
+@rate_limit(20, 60, 'json_export')
 def api_export():
     return jsonify(transaction_service.export_data())
 

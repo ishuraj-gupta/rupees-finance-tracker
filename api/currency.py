@@ -1,7 +1,7 @@
 """Currency API endpoints"""
 from flask import Blueprint, jsonify, request
 
-from core.security import csrf_protect, get_json_dict
+from core.security import csrf_protect, get_json_dict, rate_limit
 from services.currency_service import CurrencyService
 from services.entitlement_service import require_feature
 
@@ -12,6 +12,7 @@ currency_service = CurrencyService()
 @currency_bp.route('/currency/convert', methods=['POST'])
 @require_feature('currency_converter', 'free')
 @csrf_protect
+@rate_limit(120, 60, 'currency_convert')
 def api_convert_currency():
     data = get_json_dict()
     amount = data.get('amount', 0)
