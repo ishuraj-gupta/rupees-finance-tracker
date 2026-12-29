@@ -111,15 +111,27 @@ function displayBudgetProgress(progress) {
         </div>
         <div class="budget-group-header" style="margin-bottom: 12px;"><span>Category Breakdown</span></div>`;
 
+    const now = new Date();
+    const currentYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    let remDays = 0;
+    if (progress.month === currentYm) {
+        const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+        remDays = Math.max(1, lastDay - now.getDate() + 1);
+    }
+
     const entries = Object.entries(progress.category_progress || {}).sort((a, b) => b[1].actual - a[1].actual);
     entries.slice(0, 8).forEach(([category, data]) => {
         const barWidth = Math.max(0, Math.min(100, data.percentage));
         const color = data.overspent ? 'var(--color-danger)' : 'var(--brand-primary)';
+        const remAmt = Number(data.remaining || 0);
+        const paceTxt = (remDays > 0 && remAmt > 0)
+            ? ` · ₹${Math.round(remAmt / remDays).toLocaleString('en-IN')}/day (${remDays}d left)`
+            : '';
         html += `
             <div class="progress-item">
                 <div class="progress-item-top"><span>${escapeHtml(category)}</span><span class="tabular-nums" style="color: ${color}; font-weight: 600;">${Number(data.percentage).toFixed(1)}%</span></div>
                 <div class="progress-track" style="margin-top: 4px;"><div class="progress-fill" style="background: ${color}; width: ${barWidth}%;"></div></div>
-                <div class="progress-item-meta"><span>Spent: ₹${Number(data.actual).toLocaleString('en-IN')}</span><span>Budget: ₹${Number(data.budget).toLocaleString('en-IN')}</span><span>Remaining: ₹${Number(data.remaining).toLocaleString('en-IN')}</span></div>
+                <div class="progress-item-meta"><span>Spent: ₹${Number(data.actual).toLocaleString('en-IN')}</span><span>Budget: ₹${Number(data.budget).toLocaleString('en-IN')}</span><span>Remaining: ₹${remAmt.toLocaleString('en-IN')}${paceTxt}</span></div>
             </div>`;
     });
 

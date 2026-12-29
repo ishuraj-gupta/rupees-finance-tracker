@@ -422,13 +422,14 @@ class TransactionService:
             end_d = today + timedelta(days=30) if include_future else today
 
         rows = (
-            db.session.query(Transaction.date, Transaction.type, Transaction.amount)
+            db.session.query(Transaction.date, Transaction.type, Transaction.amount, Transaction.category)
             .filter(Transaction.user_id == user.id)
             .order_by(Transaction.date.asc())
             .all()
         )
 
         by_day = defaultdict(list)
+        cat_totals = defaultdict(lambda: Decimal('0'))
         opening_balance = Decimal('0')
         earliest_past_date = None
         total_past_net = Decimal('0')
@@ -436,7 +437,7 @@ class TransactionService:
         period_income = Decimal('0')
         period_expense = Decimal('0')
 
-        for date_val, tx_type, amount in rows:
+        for date_val, tx_type, amount, category in rows:
             try:
                 tx_d = datetime.strptime(date_val, '%Y-%m-%d').date()
             except (TypeError, ValueError):
@@ -457,6 +458,7 @@ class TransactionService:
                     period_income += amt
                 else:
                     period_expense += amt
+                    cat_totals[category or 'Other'] += amt
                 by_day[date_val].append((tx_type, amt))
 
         has_sufficient_history = past_tx_count >= 2
@@ -533,6 +535,16 @@ class TransactionService:
             balances[-1] if balances else float(round_decimal(opening_balance, 2)),
         )
 
+        cat_breakdown = []
+        if period_expense > 0:
+            for cname, camt in sorted(cat_totals.items(), key=lambda x: x[1], reverse=True)[:6]:
+                pct = float(round_decimal((camt / period_expense) * Decimal('100'), 1))
+                cat_breakdown.append({
+                    'category': cname,
+                    'amount': float(round_decimal(camt, 2)),
+                    'pct': pct,
+                })
+
         return {
             'dates': labels,
             'balances': balances,
@@ -545,6 +557,7 @@ class TransactionService:
             'granularity': granularity,
             'start_date': start_d.strftime('%Y-%m-%d'),
             'end_date': end_d.strftime('%Y-%m-%d'),
+            'category_breakdown': cat_breakdown,
             'summary': {
                 'opening_balance': float(round_decimal(opening_balance, 2)),
                 'period_income': float(round_decimal(period_income, 2)),

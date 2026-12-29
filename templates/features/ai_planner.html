@@ -21,8 +21,11 @@
     </section>
     {% else %}
     <section class="card">
-        <div class="card-header">
+        <div class="card-header" style="flex-wrap:wrap; gap:8px;">
             <h2 class="card-title">Plan Inputs</h2>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="autoFillAiFromStats()">
+                <i data-lucide="wand-2" class="icon-xs"></i> Auto-Fill from My Transactions
+            </button>
         </div>
 
         <form onsubmit="generateAIBudget(event)" class="form-grid ai-grid">

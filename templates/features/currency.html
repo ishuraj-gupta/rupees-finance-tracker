@@ -58,6 +58,14 @@
                 <button type="button" class="btn btn-primary" onclick="convertCurrency()">Convert</button>
             </div>
         </div>
+        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:12px;">
+            <span class="muted-note" style="font-size:0.78rem; margin-right:4px;">Quick Target:</span>
+            <button type="button" class="btn btn-secondary btn-xs" onclick="setQuickTargetCurrency('USD')">USD</button>
+            <button type="button" class="btn btn-secondary btn-xs" onclick="setQuickTargetCurrency('AED')">AED</button>
+            <button type="button" class="btn btn-secondary btn-xs" onclick="setQuickTargetCurrency('GBP')">GBP</button>
+            <button type="button" class="btn btn-secondary btn-xs" onclick="setQuickTargetCurrency('EUR')">EUR</button>
+            <button type="button" class="btn btn-secondary btn-xs" onclick="setQuickTargetCurrency('SGD')">SGD</button>
+        </div>
 
         <div id="conversionResult" class="conversion-result-box">
             <div>

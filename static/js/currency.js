@@ -32,6 +32,17 @@ function displayExchangeRates(rates) {
         }).join('');
 }
 
+function setQuickTargetCurrency(code) {
+    const fromEl = document.getElementById('fromCurrency');
+    const toEl = document.getElementById('toCurrency');
+    if (!toEl) return;
+    if (fromEl && fromEl.value === code) {
+        fromEl.value = code === 'INR' ? 'USD' : 'INR';
+    }
+    toEl.value = code;
+    convertCurrency();
+}
+
 function swapCurrencies() {
     const fromEl = document.getElementById('fromCurrency');
     const toEl = document.getElementById('toCurrency');

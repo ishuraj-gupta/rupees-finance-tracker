@@ -281,6 +281,38 @@ async function loadAnalyticsView() {
             </div>`;
         window.RupeesMotion?.revealContent(summaryEl);
     }
+
+    const catBox = document.getElementById('analyticsCategoryBreakdown');
+    if (catBox) {
+        const cats = data.category_breakdown || [];
+        if (!cats.length) {
+            catBox.innerHTML = '';
+        } else {
+            catBox.innerHTML = `<section class="card"><div class="card-header"><h2 class="card-title">Top Spending Categories (Selected Period)</h2></div>` +
+                cats.map(c => `
+                    <div class="progress-item">
+                        <div class="progress-item-top"><span>${escapeHtml(c.category)}</span><span class="tabular-nums">${formatRupees(c.amount)} (${c.pct}%)</span></div>
+                        <div class="progress-track" style="margin-top:4px;"><div class="progress-fill" style="width:${Math.min(100, c.pct)}%;"></div></div>
+                    </div>`).join('') + `</section>`;
+            window.RupeesMotion?.revealContent(catBox);
+        }
+    }
+}
+
+async function autoFillAiFromStats() {
+    const { ok, data } = await apiFetch('/api/stats');
+    if (!ok || !data?.averages) {
+        showNotification('Could not load transaction averages.', 'error');
+        return;
+    }
+    const inc = Math.round(Number(data.averages.monthly_income || 0));
+    const exp = Math.round(Number(data.averages.monthly_expense || 0));
+    if (inc > 0) document.getElementById('aiIncome').value = inc;
+    if (exp > 0) {
+        document.getElementById('aiFixed').value = Math.round(exp * 0.6);
+        document.getElementById('aiVariable').value = Math.round(exp * 0.4);
+    }
+    showNotification(inc > 0 || exp > 0 ? 'Filled from your recorded monthly averages.' : 'No transaction history yet; enter amounts manually.');
 }
 
 async function loadReportsView() {

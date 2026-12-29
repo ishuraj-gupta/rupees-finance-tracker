@@ -990,19 +990,48 @@ function filterTransactions(filter) {
     }
 }
 
+function setQuickTxAmount(val) {
+    const amtEl = document.getElementById('amount');
+    if (amtEl) {
+        amtEl.value = val;
+        amtEl.focus();
+    }
+}
+
 function renderFullTransactions() {
     const container = document.getElementById('fullTransactionsContainer');
     if (!container) return;
+    const catEl = document.getElementById('txCategoryFilter');
+    if (catEl) {
+        const prev = catEl.value || 'all';
+        const cats = Array.from(new Set(allTransactions.map(t => t.category).filter(Boolean))).sort();
+        catEl.innerHTML = '<option value="all">All categories</option>' +
+            cats.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+        if (cats.includes(prev)) catEl.value = prev;
+    }
     const search = (document.getElementById('txSearchInput')?.value || '').trim().toLowerCase();
     const typeFilter = document.getElementById('txTypeFilter')?.value || 'all';
+    const catFilter = catEl?.value || 'all';
+    const sortOrder = document.getElementById('txSortOrder')?.value || 'newest';
+
     let rows = [...allTransactions];
     if (typeFilter !== 'all') rows = rows.filter(t => t.type === typeFilter);
+    if (catFilter !== 'all') rows = rows.filter(t => t.category === catFilter);
     if (search) {
         rows = rows.filter(t =>
             (t.description || '').toLowerCase().includes(search) ||
             (t.category || '').toLowerCase().includes(search)
         );
     }
+    if (sortOrder === 'amount_desc') rows.sort((a, b) => Number(b.amount) - Number(a.amount));
+    else if (sortOrder === 'amount_asc') rows.sort((a, b) => Number(a.amount) - Number(b.amount));
+
+    const summaryEl = document.getElementById('txFilterSummary');
+    if (summaryEl) {
+        const totalAmt = rows.reduce((acc, t) => acc + Number(t.amount || 0), 0);
+        summaryEl.textContent = `${rows.length} transaction${rows.length === 1 ? '' : 's'} · ${formatRupees(totalAmt)} total`;
+    }
+
     container.innerHTML = buildTransactionTableHtml(rows);
     window.RupeesMotion?.revealContent(container);
     refreshIcons();
