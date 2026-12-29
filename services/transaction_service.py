@@ -374,10 +374,52 @@ class TransactionService:
             'savings': [float(round_decimal(monthly_totals[m]['savings'], 2)) for m in sorted_months],
         }
 
-    def get_daily_data(self, days: int = 30, user: User | None = None) -> dict:
+    def get_daily_data(
+        self,
+        days: int = 30,
+        user: User | None = None,
+        period: str | None = None,
+        start_date_str: str | None = None,
+        end_date_str: str | None = None,
+        include_future: bool = False,
+    ) -> dict:
         user = user or self._current_user()
         if not user:
-            return {'dates': [], 'balances': []}
+            return {'dates': [], 'balances': [], 'projected_balances': [], 'has_future': False}
+
+        today = datetime.now().date()
+        period_norm = (period or '').strip().lower()
+        granularity = 'day'
+
+        if period_norm == 'custom' and start_date_str and end_date_str:
+            start_d = datetime.strptime(start_date_str, '%Y-%m-%d').date()
+            end_d = datetime.strptime(end_date_str, '%Y-%m-%d').date()
+            if end_d < start_d:
+                start_d, end_d = end_d, start_d
+            if (end_d - start_d).days > 1826:
+                end_d = start_d + timedelta(days=1826)
+            if (end_d - start_d).days > 90:
+                granularity = 'month'
+        elif period_norm == 'weekly':
+            start_d = today - timedelta(days=6)
+            end_d = today + timedelta(days=7) if include_future else today
+        elif period_norm == 'yearly':
+            # 12 months back through current month (plus +6 months if future enabled)
+            m_idx = (today.year * 12 + (today.month - 1)) - 11
+            start_d = datetime(m_idx // 12, (m_idx % 12) + 1, 1).date()
+            if include_future:
+                f_idx = (today.year * 12 + (today.month - 1)) + 6
+                fy, fm = f_idx // 12, (f_idx % 12) + 1
+                next_m = fm + 1 if fm < 12 else 1
+                next_y = fy if fm < 12 else fy + 1
+                end_d = datetime(next_y, next_m, 1).date() - timedelta(days=1)
+            else:
+                end_d = today
+            granularity = 'month'
+        else:
+            period_norm = period_norm or 'monthly'
+            start_d = today - timedelta(days=days - 1)
+            end_d = today + timedelta(days=30) if include_future else today
 
         rows = (
             db.session.query(Transaction.date, Transaction.type, Transaction.amount)
@@ -385,28 +427,121 @@ class TransactionService:
             .order_by(Transaction.date.asc())
             .all()
         )
-        daily_balance = OrderedDict()
-        end_date = datetime.now()
-        start_date = end_date - timedelta(days=days - 1)
-        cur = start_date
-        while cur <= end_date:
-            daily_balance[cur.strftime('%Y-%m-%d')] = 0.0
-            cur += timedelta(days=1)
 
         by_day = defaultdict(list)
-        for date_val, tx_type, amount in rows:
-            by_day[date_val].append((tx_type, amount))
+        opening_balance = Decimal('0')
+        earliest_past_date = None
+        total_past_net = Decimal('0')
+        period_income = Decimal('0')
+        period_expense = Decimal('0')
 
-        running = Decimal('0')
-        for d in daily_balance:
-            for tx_type, amount in by_day.get(d, ()):
-                amt = to_decimal(amount)
-                running += amt if tx_type == 'income' else -amt
-            daily_balance[d] = float(round_decimal(running, 2))
+        for date_val, tx_type, amount in rows:
+            try:
+                tx_d = datetime.strptime(date_val, '%Y-%m-%d').date()
+            except (TypeError, ValueError):
+                continue
+            amt = to_decimal(amount)
+            signed_amt = amt if tx_type == 'income' else -amt
+
+            if tx_d <= today:
+                total_past_net += signed_amt
+                if earliest_past_date is None or tx_d < earliest_past_date:
+                    earliest_past_date = tx_d
+
+            if tx_d < start_d:
+                opening_balance += signed_amt
+            elif start_d <= tx_d <= end_d:
+                if tx_type == 'income':
+                    period_income += amt
+                else:
+                    period_expense += amt
+                by_day[date_val].append((tx_type, amt))
+
+        if earliest_past_date is not None:
+            hist_span = max(1, (today - earliest_past_date).days + 1)
+            hist_daily_net = total_past_net / Decimal(hist_span)
+        else:
+            hist_daily_net = Decimal('0')
+
+        labels = []
+        balances = []
+        projected_balances = []
+        running = opening_balance
+        projected_running = None
+        last_actual_idx = -1
+        any_future = end_d > today
+
+        if granularity == 'day':
+            cur = start_d
+            while cur <= end_d:
+                d_str = cur.strftime('%Y-%m-%d')
+                for tx_type, amt in by_day.get(d_str, ()):
+                    running += amt if tx_type == 'income' else -amt
+                val = float(round_decimal(running, 2))
+                labels.append(cur.strftime('%d %b %y') if start_d.year != end_d.year else cur.strftime('%d %b'))
+                balances.append(val)
+                if cur <= today:
+                    projected_balances.append(None)
+                    last_actual_idx = len(balances) - 1
+                    projected_running = running
+                else:
+                    if projected_running is None:
+                        projected_running = running
+                    projected_running += hist_daily_net
+                    projected_balances.append(float(round_decimal(projected_running, 2)))
+                cur += timedelta(days=1)
+        else:
+            by_month = defaultdict(list)
+            for d_str, items in by_day.items():
+                by_month[d_str[:7]].extend(items)
+            cur_idx = start_d.year * 12 + (start_d.month - 1)
+            end_idx = end_d.year * 12 + (end_d.month - 1)
+            today_idx = today.year * 12 + (today.month - 1)
+            while cur_idx <= end_idx:
+                cy, cm = cur_idx // 12, (cur_idx % 12) + 1
+                m_str = f"{cy:04d}-{cm:02d}"
+                for tx_type, amt in by_month.get(m_str, ()):
+                    running += amt if tx_type == 'income' else -amt
+                val = float(round_decimal(running, 2))
+                labels.append(datetime(cy, cm, 1).strftime('%b %y'))
+                balances.append(val)
+                if cur_idx <= today_idx:
+                    projected_balances.append(None)
+                    last_actual_idx = len(balances) - 1
+                    projected_running = running
+                else:
+                    if projected_running is None:
+                        projected_running = running
+                    projected_running += hist_daily_net * Decimal('30')
+                    projected_balances.append(float(round_decimal(projected_running, 2)))
+                cur_idx += 1
+
+        if any_future and 0 <= last_actual_idx < len(projected_balances):
+            projected_balances[last_actual_idx] = balances[last_actual_idx]
+
+        projected_end = next(
+            (x for x in reversed(projected_balances) if x is not None),
+            balances[-1] if balances else float(round_decimal(opening_balance, 2)),
+        )
 
         return {
-            'dates': [datetime.strptime(d, '%Y-%m-%d').strftime('%d %b') for d in daily_balance],
-            'balances': list(daily_balance.values()),
+            'dates': labels,
+            'balances': balances,
+            'projected_balances': projected_balances,
+            'has_future': any_future,
+            'period': period_norm,
+            'granularity': granularity,
+            'start_date': start_d.strftime('%Y-%m-%d'),
+            'end_date': end_d.strftime('%Y-%m-%d'),
+            'summary': {
+                'opening_balance': float(round_decimal(opening_balance, 2)),
+                'period_income': float(round_decimal(period_income, 2)),
+                'period_expense': float(round_decimal(period_expense, 2)),
+                'net_change': float(round_decimal(period_income - period_expense, 2)),
+                'ending_balance': balances[-1] if balances else 0.0,
+                'projected_end_balance': projected_end,
+                'avg_daily_net': float(round_decimal(hist_daily_net, 2)),
+            },
         }
 
     def get_reports_summary(self, user: User | None = None) -> dict:

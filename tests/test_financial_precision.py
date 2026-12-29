@@ -265,3 +265,47 @@ def test_ai_budget_context_uses_decimal_totals(app, auth_client):
         assert ctx['recorded_month_expenses'] == 300.3
         assert ctx['recorded_category_spend']['Groceries'] == 300.3
         assert ctx['spendable_monthly_budget'] == 40000.0
+
+
+def test_analytics_periods_custom_and_future_projection(auth_client):
+    """Verify weekly, monthly, yearly, custom ranges, and future projections on /api/daily."""
+    from datetime import datetime, timedelta
+    today = datetime.now().date()
+    d_past = (today - timedelta(days=3)).strftime('%Y-%m-%d')
+    d_today = today.strftime('%Y-%m-%d')
+    d_future_end = (today + timedelta(days=10)).strftime('%Y-%m-%d')
+
+    auth_client.post('/api/transaction', json={
+        'type': 'income', 'amount': '10000', 'category': 'Salary', 'date': d_past
+    })
+    auth_client.post('/api/transaction', json={
+        'type': 'expense', 'amount': '2000', 'category': 'Food', 'date': d_today
+    })
+
+    w = auth_client.get('/api/daily?period=weekly').get_json()
+    assert len(w['dates']) == 7
+    assert w['has_future'] is False
+    assert w['summary']['ending_balance'] == 8000.0
+
+    wf = auth_client.get('/api/daily?period=weekly&include_future=1').get_json()
+    assert len(wf['dates']) == 14
+    assert wf['has_future'] is True
+    assert wf['projected_balances'][-1] is not None
+    assert wf['projected_balances'][-1] > 8000.0
+
+    y = auth_client.get('/api/daily?period=yearly').get_json()
+    assert len(y['dates']) == 12
+    assert y['granularity'] == 'month'
+
+    yf = auth_client.get('/api/daily?period=yearly&include_future=1').get_json()
+    assert len(yf['dates']) == 18
+    assert yf['has_future'] is True
+
+    cust = auth_client.get(f'/api/daily?period=custom&start_date={d_past}&end_date={d_future_end}').get_json()
+    assert cust['has_future'] is True
+    assert len(cust['dates']) == 14
+    assert cust['summary']['period_income'] == 10000.0
+    assert cust['summary']['period_expense'] == 2000.0
+
+    bad = auth_client.get(f'/api/daily?period=custom&start_date={d_future_end}&end_date={d_past}')
+    assert bad.status_code == 400

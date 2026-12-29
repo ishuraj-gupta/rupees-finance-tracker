@@ -1,22 +1,114 @@
 // SaaS Modules: Analytics, Reports, AI Budget Planner, Automation (AA), Subscription, Settings
 
+let currentAnalyticsPeriod = 'monthly';
+
+function setAnalyticsPeriod(period, btnEl) {
+    currentAnalyticsPeriod = period || 'monthly';
+    document.querySelectorAll('#analyticsPeriodTabs .tab-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.period === currentAnalyticsPeriod);
+    });
+    const customBar = document.getElementById('analyticsCustomRangeBar');
+    if (customBar) {
+        customBar.style.display = currentAnalyticsPeriod === 'custom' ? 'flex' : 'none';
+    }
+    if (currentAnalyticsPeriod === 'custom') {
+        const startInput = document.getElementById('analyticsStartDate');
+        const endInput = document.getElementById('analyticsEndDate');
+        if (startInput && !startInput.value) {
+            const d = new Date();
+            d.setDate(d.getDate() - 15);
+            startInput.value = d.toISOString().slice(0, 10);
+        }
+        if (endInput && !endInput.value) {
+            const d = new Date();
+            d.setDate(d.getDate() + 30);
+            endInput.value = d.toISOString().slice(0, 10);
+        }
+    }
+    loadAnalyticsView();
+}
+
+function applyCustomAnalyticsRange() {
+    currentAnalyticsPeriod = 'custom';
+    loadAnalyticsView();
+}
+
 async function loadAnalyticsView() {
-    const { ok, data } = await apiFetch('/api/daily?days=30');
+    const errBox = document.getElementById('analyticsErrorBox');
+    if (errBox) {
+        errBox.style.display = 'none';
+        errBox.textContent = '';
+    }
+
+    const futureChecked = !!document.getElementById('analyticsFutureToggle')?.checked;
+    const params = new URLSearchParams({
+        period: currentAnalyticsPeriod,
+        include_future: futureChecked ? '1' : '0',
+    });
+
+    if (currentAnalyticsPeriod === 'custom') {
+        const sVal = document.getElementById('analyticsStartDate')?.value || '';
+        const eVal = document.getElementById('analyticsEndDate')?.value || '';
+        if (!sVal || !eVal) {
+            if (errBox) {
+                errBox.textContent = 'Select both From and To dates to view your custom range.';
+                errBox.style.display = 'block';
+            }
+            return;
+        }
+        params.set('start_date', sVal);
+        params.set('end_date', eVal);
+    }
+
+    const { ok, data } = await apiFetch('/api/daily?' + params.toString());
+    if (!ok) {
+        if (errBox) {
+            errBox.textContent = data?.error || 'Unable to load analytics for this range.';
+            errBox.style.display = 'block';
+        }
+        return;
+    }
+
+    const titleEl = document.getElementById('analyticsChartTitle');
+    if (titleEl) {
+        const labelsMap = {
+            weekly: 'Weekly Balance (₹)',
+            monthly: 'Monthly Balance (₹)',
+            yearly: 'Yearly Balance (₹)',
+            custom: `Custom Balance (${data.start_date || ''} → ${data.end_date || ''})`,
+        };
+        titleEl.textContent = (labelsMap[currentAnalyticsPeriod] || 'Balance (₹)') + (data.has_future ? ' + Future' : '');
+    }
+
+    const datasets = [{
+        label: 'Running Balance (₹)',
+        data: data.balances || [],
+        borderColor: '#000078',
+        backgroundColor: 'rgba(29, 78, 216, 0.08)',
+        fill: true,
+        tension: 0.25,
+    }];
+    if (data.has_future && Array.isArray(data.projected_balances)) {
+        datasets.push({
+            label: 'Projected Future Balance (₹)',
+            data: data.projected_balances,
+            borderColor: '#0F766E',
+            backgroundColor: 'rgba(15, 118, 110, 0.06)',
+            borderDash: [6, 4],
+            fill: false,
+            tension: 0.25,
+            spanGaps: false,
+        });
+    }
+
     const canvas = document.getElementById('dailyChart');
-    if (ok && canvas && typeof Chart !== 'undefined') {
+    if (canvas && typeof Chart !== 'undefined') {
         if (charts.daily) charts.daily.destroy();
         charts.daily = new Chart(canvas.getContext('2d'), {
             type: 'line',
             data: {
                 labels: data.dates || [],
-                datasets: [{
-                    label: 'Running Balance (₹)',
-                    data: data.balances || [],
-                    borderColor: '#000078',
-                    backgroundColor: 'rgba(29, 78, 216, 0.08)',
-                    fill: true,
-                    tension: 0.25,
-                }],
+                datasets,
             },
             options: {
                 responsive: true,
@@ -27,6 +119,30 @@ async function loadAnalyticsView() {
                 },
             },
         });
+    }
+
+    const summaryEl = document.getElementById('analyticsSummaryCards');
+    if (summaryEl && data.summary) {
+        const s = data.summary;
+        const endLabel = data.has_future ? 'Projected End Balance' : 'Ending Balance';
+        const endVal = data.has_future ? s.projected_end_balance : s.ending_balance;
+        summaryEl.innerHTML = `
+            <div class="kpi-card">
+                <div class="kpi-label">Period Income</div>
+                <div class="kpi-value tabular-nums text-success">${formatRupees(s.period_income)}</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Period Expenses</div>
+                <div class="kpi-value tabular-nums text-danger">${formatRupees(s.period_expense)}</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Net Change</div>
+                <div class="kpi-value tabular-nums ${s.net_change >= 0 ? 'text-success' : 'text-danger'}">${formatRupees(s.net_change)}</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">${endLabel}</div>
+                <div class="kpi-value tabular-nums">${formatRupees(endVal)}</div>
+            </div>`;
     }
 }
 

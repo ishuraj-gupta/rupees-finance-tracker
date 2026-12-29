@@ -27,11 +27,37 @@ def api_get_monthly():
 @stats_bp.route('/daily', methods=['GET'])
 @require_feature('financial_analytics', 'free')
 def api_get_daily():
+    from datetime import datetime
     try:
         days = max(1, min(365, int(request.args.get('days', 30))))
     except (TypeError, ValueError):
         days = 30
-    return jsonify(transaction_service.get_daily_data(days))
+
+    period = (request.args.get('period') or '').strip().lower() or None
+    if period and period not in ('weekly', 'monthly', 'yearly', 'custom'):
+        return jsonify({'success': False, 'error': 'Invalid period option.'}), 400
+
+    start_date_str = (request.args.get('start_date') or '').strip() or None
+    end_date_str = (request.args.get('end_date') or '').strip() or None
+    if period == 'custom':
+        if not start_date_str or not end_date_str:
+            return jsonify({'success': False, 'error': 'Start date and end date are required for custom range.'}), 400
+        try:
+            s_d = datetime.strptime(start_date_str, '%Y-%m-%d').date()
+            e_d = datetime.strptime(end_date_str, '%Y-%m-%d').date()
+        except ValueError:
+            return jsonify({'success': False, 'error': 'Invalid date format. Use YYYY-MM-DD.'}), 400
+        if e_d < s_d:
+            return jsonify({'success': False, 'error': 'End date must be on or after start date.'}), 400
+
+    include_future = (request.args.get('include_future') or '').strip().lower() in ('1', 'true', 'yes')
+    return jsonify(transaction_service.get_daily_data(
+        days=days,
+        period=period,
+        start_date_str=start_date_str,
+        end_date_str=end_date_str,
+        include_future=include_future,
+    ))
 
 
 @stats_bp.route('/reports/summary', methods=['GET'])
