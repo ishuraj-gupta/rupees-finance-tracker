@@ -370,11 +370,17 @@
         {% if not (entitlements.is_admin or entitlements.plan_id in ['pro', 'premium']) %}
         <a href="/ai-budget-planner" class="mobile-nav-item {% if initial_view == 'ai-planner' %}active{% endif %}" data-view="ai-planner" onclick="return navigateView(event, 'ai-planner', '/ai-budget-planner')">
             <i data-lucide="sparkles" class="icon-sm"></i><span>AI Planner</span>
+            {% if not entitlements.features.ai_monthly_planner %}
+            <i data-lucide="lock" class="icon-xs fnav-lock" style="margin-left:auto;" title="Pro plan required" aria-label="Pro plan required"></i>
+            {% endif %}
         </a>
         {% endif %}
         {% if not (entitlements.is_admin or entitlements.plan_id == 'premium') %}
         <a href="/automation" class="mobile-nav-item {% if initial_view == 'automation' %}active{% endif %}" data-view="automation" onclick="return navigateView(event, 'automation', '/automation')">
             <i data-lucide="refresh-cw" class="icon-sm"></i><span>Automation</span>
+            {% if not entitlements.features.automatic_transaction_tracking %}
+            <i data-lucide="lock" class="icon-xs fnav-lock" style="margin-left:auto;" title="Premium plan required" aria-label="Premium plan required"></i>
+            {% endif %}
         </a>
         {% endif %}
         <a href="/savings-goals" class="mobile-nav-item {% if initial_view == 'savings-goals' %}active{% endif %}" data-view="savings-goals" onclick="return navigateView(event, 'savings-goals', '/savings-goals')">
