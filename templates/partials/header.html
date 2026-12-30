@@ -27,14 +27,14 @@
                 <i data-lucide="sliders" class="icon-xs"></i>
                 <span>Budgets</span>
             </a>
-            <a href="/ai-budget-planner" class="fnav-link {% if initial_view == 'ai-planner' %}active{% endif %}" data-view="ai-planner" onclick="return navigateView(event, 'ai-planner', '/ai-budget-planner')">
+            <a href="/ai-budget-planner" class="fnav-link is-paid-tab {% if initial_view == 'ai-planner' %}active{% endif %}" data-view="ai-planner" onclick="return navigateView(event, 'ai-planner', '/ai-budget-planner')">
                 <i data-lucide="sparkles" class="icon-xs"></i>
                 <span>AI Planner</span>
                 {% if not entitlements.features.ai_monthly_planner %}
                 <i data-lucide="lock" class="icon-xs fnav-lock" title="Pro plan required" aria-label="Pro plan required"></i>
                 {% endif %}
             </a>
-            <a href="/automation" class="fnav-link {% if initial_view == 'automation' %}active{% endif %}" data-view="automation" onclick="return navigateView(event, 'automation', '/automation')">
+            <a href="/automation" class="fnav-link is-paid-tab {% if initial_view == 'automation' %}active{% endif %}" data-view="automation" onclick="return navigateView(event, 'automation', '/automation')">
                 <i data-lucide="refresh-cw" class="icon-xs"></i>
                 <span>Automation</span>
                 {% if not entitlements.features.automatic_transaction_tracking %}
@@ -203,7 +203,7 @@
         <div class="mobile-drawer-section">
             <div class="mobile-drawer-label">Planning &amp; Tools</div>
             <div class="mobile-drawer-grid">
-                <a href="/ai-budget-planner" class="mobile-nav-item {% if initial_view == 'ai-planner' %}active{% endif %}" data-view="ai-planner" onclick="return navigateView(event, 'ai-planner', '/ai-budget-planner')">
+                <a href="/ai-budget-planner" class="mobile-nav-item is-paid-tab {% if initial_view == 'ai-planner' %}active{% endif %}" data-view="ai-planner" onclick="return navigateView(event, 'ai-planner', '/ai-budget-planner')">
                     <i data-lucide="sparkles" class="icon-sm"></i><span>AI Budget Planner</span>
                     {% if not entitlements.features.ai_monthly_planner %}
                     <i data-lucide="lock" class="icon-xs fnav-lock" aria-label="Pro plan required"></i>
@@ -221,7 +221,7 @@
                 <a href="/currency-converter" class="mobile-nav-item {% if initial_view == 'currency' %}active{% endif %}" data-view="currency" onclick="return navigateView(event, 'currency', '/currency-converter')">
                     <i data-lucide="arrow-left-right" class="icon-sm"></i><span>Currency Converter</span>
                 </a>
-                <a href="/automation" class="mobile-nav-item {% if initial_view == 'automation' %}active{% endif %}" data-view="automation" onclick="return navigateView(event, 'automation', '/automation')">
+                <a href="/automation" class="mobile-nav-item is-paid-tab {% if initial_view == 'automation' %}active{% endif %}" data-view="automation" onclick="return navigateView(event, 'automation', '/automation')">
                     <i data-lucide="refresh-cw" class="icon-sm"></i><span>Automation</span>
                     {% if not entitlements.features.automatic_transaction_tracking %}
                     <i data-lucide="lock" class="icon-xs fnav-lock" aria-label="Premium plan required"></i>

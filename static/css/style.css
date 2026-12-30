@@ -187,6 +187,45 @@ code, pre { font-variant-numeric: slashed-zero; }
     box-shadow: inset 0 0 0 1px rgba(0, 0, 120, 0.12);
 }
 
+.fnav-link.is-paid-tab {
+    background: rgba(245, 158, 11, 0.065);
+    border: 1px solid rgba(217, 119, 6, 0.18);
+}
+.fnav-link.is-paid-tab > i:first-child { color: #B45309; }
+.fnav-link.is-paid-tab:hover,
+.fnav-link.is-paid-tab:focus-visible {
+    background: rgba(245, 158, 11, 0.12);
+    border-color: rgba(217, 119, 6, 0.34);
+    color: #78350F;
+}
+.fnav-link.is-paid-tab.active {
+    background: rgba(245, 158, 11, 0.16);
+    border-color: rgba(217, 119, 6, 0.42);
+    color: #78350F;
+    box-shadow: none;
+}
+
+.mobile-nav-item.is-paid-tab {
+    background: rgba(245, 158, 11, 0.065);
+    border-color: rgba(217, 119, 6, 0.22);
+}
+.mobile-nav-item.is-paid-tab > i:first-child { color: #B45309; }
+.mobile-nav-item.is-paid-tab.active {
+    background: rgba(245, 158, 11, 0.15);
+    border-color: rgba(217, 119, 6, 0.42);
+    color: #78350F;
+}
+
+.dock-item.is-paid-tab {
+    background: rgba(245, 158, 11, 0.06);
+    border-radius: 10px;
+}
+.dock-item.is-paid-tab > i:first-child { color: #B45309; }
+.dock-item.is-paid-tab.active {
+    background: rgba(245, 158, 11, 0.16);
+    color: #78350F;
+}
+
 .fnav-lock {
     color: var(--brand-saffron);
     margin-left: 1px;
@@ -492,7 +531,46 @@ code, pre { font-variant-numeric: slashed-zero; }
     font-weight: 600;
 }
 
-.mobile-nav-item .fnav-lock {
+.mobile-nav-item .fnav-link.is-paid-tab {
+    background: rgba(245, 158, 11, 0.065);
+    border: 1px solid rgba(217, 119, 6, 0.18);
+}
+.fnav-link.is-paid-tab > i:first-child { color: #B45309; }
+.fnav-link.is-paid-tab:hover,
+.fnav-link.is-paid-tab:focus-visible {
+    background: rgba(245, 158, 11, 0.12);
+    border-color: rgba(217, 119, 6, 0.34);
+    color: #78350F;
+}
+.fnav-link.is-paid-tab.active {
+    background: rgba(245, 158, 11, 0.16);
+    border-color: rgba(217, 119, 6, 0.42);
+    color: #78350F;
+    box-shadow: none;
+}
+
+.mobile-nav-item.is-paid-tab {
+    background: rgba(245, 158, 11, 0.065);
+    border-color: rgba(217, 119, 6, 0.22);
+}
+.mobile-nav-item.is-paid-tab > i:first-child { color: #B45309; }
+.mobile-nav-item.is-paid-tab.active {
+    background: rgba(245, 158, 11, 0.15);
+    border-color: rgba(217, 119, 6, 0.42);
+    color: #78350F;
+}
+
+.dock-item.is-paid-tab {
+    background: rgba(245, 158, 11, 0.06);
+    border-radius: 10px;
+}
+.dock-item.is-paid-tab > i:first-child { color: #B45309; }
+.dock-item.is-paid-tab.active {
+    background: rgba(245, 158, 11, 0.16);
+    color: #78350F;
+}
+
+.fnav-lock {
     margin-left: auto;
 }
 
@@ -755,8 +833,10 @@ code, pre { font-variant-numeric: slashed-zero; }
 
 /* Upgrade Gate */
 .upgrade-gate-card {
-    text-align: left;
-    padding: 28px 24px;
+    text-align: center;
+    padding: 34px 24px;
+    max-width: 620px;
+    margin: 0 auto;
 }
 
 .upgrade-gate-icon {
@@ -1181,6 +1261,8 @@ button[type="submit"],
 }
 
 @media (max-width: 640px) {
+    .currency-grid, .loan-grid, .affordability-grid, .budget-grid, .ai-grid { grid-template-columns: 1fr; }
+    .ai-goals-field { grid-column: span 1; }
     .floating-nav-wrap { padding: 0 12px; top: 0; }
     .floating-glass-nav { padding: 6px 0; border-radius: 0; gap: 6px; }
     .fnav-brand { font-size: 0.85rem; gap: 7px; }

@@ -368,7 +368,7 @@
         </a>
         {% endif %}
         {% if not (entitlements.is_admin or entitlements.plan_id in ['pro', 'premium']) %}
-        <a href="/ai-budget-planner" class="mobile-nav-item {% if initial_view == 'ai-planner' %}active{% endif %}" data-view="ai-planner" onclick="return navigateView(event, 'ai-planner', '/ai-budget-planner')">
+        <a href="/ai-budget-planner" class="mobile-nav-item is-paid-tab {% if initial_view == 'ai-planner' %}active{% endif %}" data-view="ai-planner" onclick="return navigateView(event, 'ai-planner', '/ai-budget-planner')">
             <i data-lucide="sparkles" class="icon-sm"></i><span>AI Planner</span>
             {% if not entitlements.features.ai_monthly_planner %}
             <i data-lucide="lock" class="icon-xs fnav-lock" style="margin-left:auto;" title="Pro plan required" aria-label="Pro plan required"></i>
@@ -376,7 +376,7 @@
         </a>
         {% endif %}
         {% if not (entitlements.is_admin or entitlements.plan_id == 'premium') %}
-        <a href="/automation" class="mobile-nav-item {% if initial_view == 'automation' %}active{% endif %}" data-view="automation" onclick="return navigateView(event, 'automation', '/automation')">
+        <a href="/automation" class="mobile-nav-item is-paid-tab {% if initial_view == 'automation' %}active{% endif %}" data-view="automation" onclick="return navigateView(event, 'automation', '/automation')">
             <i data-lucide="refresh-cw" class="icon-sm"></i><span>Automation</span>
             {% if not entitlements.features.automatic_transaction_tracking %}
             <i data-lucide="lock" class="icon-xs fnav-lock" style="margin-left:auto;" title="Premium plan required" aria-label="Premium plan required"></i>
@@ -424,17 +424,17 @@
         <i data-lucide="receipt" class="icon-sm"></i><span>Transactions</span>
     </a>
     {% if entitlements.is_admin or entitlements.plan_id == 'premium' %}
-    <a href="/ai-budget-planner" class="dock-item {% if initial_view == 'ai-planner' %}active{% endif %}" data-view="ai-planner" onclick="return navigateView(event, 'ai-planner', '/ai-budget-planner')">
+    <a href="/ai-budget-planner" class="dock-item is-paid-tab {% if initial_view == 'ai-planner' %}active{% endif %}" data-view="ai-planner" onclick="return navigateView(event, 'ai-planner', '/ai-budget-planner')">
         <i data-lucide="sparkles" class="icon-sm"></i><span>AI Planner</span>
     </a>
-    <a href="/automation" class="dock-item {% if initial_view == 'automation' %}active{% endif %}" data-view="automation" onclick="return navigateView(event, 'automation', '/automation')">
+    <a href="/automation" class="dock-item is-paid-tab {% if initial_view == 'automation' %}active{% endif %}" data-view="automation" onclick="return navigateView(event, 'automation', '/automation')">
         <i data-lucide="refresh-cw" class="icon-sm"></i><span>Automation</span>
     </a>
     {% elif entitlements.plan_id == 'pro' %}
     <a href="/budgets" class="dock-item {% if initial_view == 'budgets' %}active{% endif %}" data-view="budgets" onclick="return navigateView(event, 'budgets', '/budgets')">
         <i data-lucide="sliders" class="icon-sm"></i><span>Budgets</span>
     </a>
-    <a href="/ai-budget-planner" class="dock-item {% if initial_view == 'ai-planner' %}active{% endif %}" data-view="ai-planner" onclick="return navigateView(event, 'ai-planner', '/ai-budget-planner')">
+    <a href="/ai-budget-planner" class="dock-item is-paid-tab {% if initial_view == 'ai-planner' %}active{% endif %}" data-view="ai-planner" onclick="return navigateView(event, 'ai-planner', '/ai-budget-planner')">
         <i data-lucide="sparkles" class="icon-sm"></i><span>AI Planner</span>
     </a>
     {% else %}
