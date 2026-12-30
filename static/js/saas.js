@@ -778,14 +778,21 @@ async function loadBillingHistory() {
             <table class="data-table">
                 <thead><tr><th>Invoice</th><th>Plan</th><th>Provider</th><th>Status</th><th class="col-right">Amount</th></tr></thead>
                 <tbody>
-                    ${invoices.map(i => `
+                    ${invoices.map(i => {
+                        const st = String(i.status || '').toLowerCase();
+                        const badgeClass = st === 'verified' || st === 'paid' ? 'success'
+                            : st === 'failed' || st === 'cancelled' ? 'danger'
+                            : (st === 'refunded' || st === 'partially_refunded') ? 'brand'
+                            : 'neutral';
+                        return `
                         <tr>
                             <td class="tabular-nums">${escapeHtml(i.invoice_number)}</td>
                             <td>${escapeHtml(i.plan_id)}</td>
                             <td>${escapeHtml(i.provider)}</td>
-                            <td><span class="status-badge neutral">${escapeHtml(i.status)}</span></td>
+                            <td><span class="status-badge ${badgeClass}">${escapeHtml(i.status)}</span></td>
                             <td class="col-right tabular-nums">${escapeHtml(i.currency)} ${Number(i.amount).toFixed(2)}</td>
-                        </tr>`).join('')}
+                        </tr>`;
+                    }).join('')}
                 </tbody>
             </table>
         </div>`;

@@ -136,9 +136,12 @@
     </section>
 
     <!-- Payment Provider Selector -->
-    <section class="card" style="margin-top: 24px;" id="pricingGatewayCard">
-        <div class="card-header">
-            <h2 class="card-title">Payment Method for Paid Plans</h2>
+    <section class="card" style="margin-top: 20px;" id="pricingGatewayCard" aria-label="Payment method selection">
+        <div class="card-header" style="margin-bottom: 14px;">
+            <div>
+                <h2 class="card-title">Payment Method for Paid Plans</h2>
+                <p class="muted-note" style="margin-top: 3px;">Choose your preferred checkout gateway before selecting Pro or Premium.</p>
+            </div>
         </div>
         <div class="gateway-row" id="webGatewaysRow">
             <label class="gateway-option">
@@ -150,6 +153,7 @@
                 <span><strong>Stripe (International)</strong> — Cards (USD)</span>
             </label>
         </div>
+        <p class="pricing-trust-note">Secure Razorpay / Stripe checkout · Cancel anytime</p>
         <div id="androidPlayBillingBox" style="display: none;">
             <p class="muted-note" style="margin-bottom: 10px;">Android subscriptions are billed securely through <strong>Google Play</strong>.</p>
             <button type="button" class="btn btn-secondary btn-sm" onclick="restorePlayPurchases()">Restore Google Play Purchases</button>
@@ -167,8 +171,8 @@
                     <tr>
                         <th>Feature</th>
                         <th>Free ($0/mo)</th>
-                        <th>Pro AI Planner ($6/mo)</th>
-                        <th>Premium Automation ($19/mo)</th>
+                        <th>Pro AI Planner (${{ pro_price }}/mo)</th>
+                        <th>Premium Automation (${{ prem_price }}/mo)</th>
                     </tr>
                 </thead>
                 <tbody>

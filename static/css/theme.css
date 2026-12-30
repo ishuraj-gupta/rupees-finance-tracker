@@ -321,11 +321,17 @@ body.auth-page {
 .alert-banner.success { background: var(--color-success-tint); border-color: var(--color-success-border); color: var(--color-success); }
 
 /* Pricing Page */
-.pricing-page-main { padding-top: 40px; }
-.pricing-header { text-align: center; max-width: 640px; margin: 0 auto 36px; }
-.pricing-header h1 { font-size: 1.85rem; font-weight: 700; letter-spacing: -0.02em; margin-bottom: 10px; }
+.pricing-page-main { padding-top: 36px; padding-bottom: 56px; }
+.pricing-header { text-align: center; max-width: 640px; margin: 0 auto 28px; }
+.pricing-header h1 { font-size: 1.85rem; font-weight: 700; letter-spacing: -0.02em; margin-bottom: 8px; }
 .pricing-header p { color: var(--text-secondary); font-size: 0.94rem; }
-.comparison-card { margin-top: 28px; }
+.comparison-card { margin-top: 24px; }
+
+@media (max-width: 640px) {
+    .pricing-page-main { padding-top: 24px; padding-bottom: 40px; }
+    .pricing-header { margin-bottom: 20px; }
+    .pricing-header h1 { font-size: 1.45rem; }
+}
 
 /* Onboarding */
 .onboarding-container {

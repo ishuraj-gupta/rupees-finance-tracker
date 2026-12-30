@@ -14,10 +14,13 @@
 
     <section class="pricing-grid" id="dashboardPlansGrid" style="margin-bottom: 20px;">
         {% for plan in plans %}
-        <article class="card pricing-card {% if plan.id == 'pro' %}featured{% endif %}">
+        <article class="card pricing-card {% if plan.id == 'pro' %}featured{% endif %}" data-plan-id="{{ plan.id }}">
             <div class="pricing-card-top">
                 <div class="plan-label-row">
                     <h2>{{ plan.name | upper }}</h2>
+                    {% if plan.id == 'pro' %}
+                    <span class="status-badge brand">Recommended</span>
+                    {% endif %}
                 </div>
                 <div class="plan-price tabular-nums">${{ plan.price_usd }}<span>/month</span></div>
                 <p class="plan-tagline">{{ plan.description }}</p>
@@ -36,8 +39,11 @@
     </section>
 
     <section class="card">
-        <div class="card-header">
-            <h2 class="card-title">Payment Gateway Selection</h2>
+        <div class="card-header" style="margin-bottom: 14px;">
+            <div>
+                <h2 class="card-title">Payment Gateway Selection</h2>
+                <p class="muted-note" style="margin-top: 3px;">Select your preferred payment gateway before upgrading.</p>
+            </div>
         </div>
         <div class="gateway-row">
             <label class="gateway-option">
@@ -49,6 +55,7 @@
                 <span><strong>Stripe (International)</strong> — Cards (USD)</span>
             </label>
         </div>
+        <p class="pricing-trust-note">Secure Razorpay / Stripe checkout · Cancel anytime</p>
         <div id="gatewayFeedback" style="margin-top: 12px;"></div>
     </section>
 
