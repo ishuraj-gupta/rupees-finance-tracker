@@ -114,6 +114,15 @@
         window.location.href = '/login';
     };
 
+    window.toggleAdmSidebar = (force) => {
+        const sb = document.getElementById('admSidebar');
+        const bd = document.getElementById('admBackdrop');
+        if (!sb) return;
+        const open = typeof force === 'boolean' ? force : !sb.classList.contains('open');
+        sb.classList.toggle('open', open);
+        if (bd) bd.classList.toggle('open', open);
+    };
+
     window.onAdmRangeChange = () => {
         const r = document.getElementById('admDateRange').value;
         document.getElementById('admStartDate').style.display = r === 'custom' ? 'inline-block' : 'none';
@@ -217,13 +226,13 @@
                             <td><span class="adm-badge ${u.is_active ? 'ok' : 'bad'}">${u.is_active ? 'Active' : 'Suspended'}</span></td>
                             <td>${u.email_verified ? 'Yes' : 'No'}</td>
                             <td>${u.last_login ? esc(u.last_login.slice(0, 16).replace('T', ' ')) : 'Never'}</td>
-                            <td>
+                            <td><div class="adm-actions">
                                 ${u.is_active
                                     ? `<button class="btn btn-danger-outline btn-xs" onclick="window._admUserAction('${esc(u.public_id)}','suspend')">Suspend</button>`
                                     : `<button class="btn btn-secondary btn-xs" onclick="window._admUserAction('${esc(u.public_id)}','reactivate')">Reactivate</button>`}
                                 <button class="btn btn-secondary btn-xs" onclick="window._admUserAction('${esc(u.public_id)}','revoke-sessions')">Revoke</button>
                                 <button class="btn btn-secondary btn-xs" onclick="window._admSupportModal('${esc(u.public_id)}')">Support Access</button>
-                            </td>
+                            </div></td>
                         </tr>`).join('') || '<tr><td colspan="8">No users found.</td></tr>'}
                     </tbody>
                 </table></div>
@@ -392,11 +401,11 @@
         box.innerHTML = `
             <div class="adm-card"><h2>Create Promo Code</h2>
                 <div class="adm-form-grid">
-                    <input id="prCode" placeholder="CODE (e.g. SAVE20)">
-                    <select id="prType"><option value="percent">Percent (%)</option><option value="fixed">Fixed (minor units)</option></select>
-                    <input id="prVal" type="number" placeholder="Value (e.g. 20)">
-                    <input id="prMax" type="number" placeholder="Max uses (optional)">
-                    <input id="prExp" type="date" aria-label="Expiry date">
+                    <div class="adm-field"><label for="prCode">Code</label><input id="prCode" placeholder="e.g. SAVE20"></div>
+                    <div class="adm-field"><label for="prType">Type</label><select id="prType"><option value="percent">Percent (%)</option><option value="fixed">Fixed (minor units)</option></select></div>
+                    <div class="adm-field"><label for="prVal">Value</label><input id="prVal" type="number" placeholder="20"></div>
+                    <div class="adm-field"><label for="prMax">Max Uses</label><input id="prMax" type="number" placeholder="Optional"></div>
+                    <div class="adm-field"><label for="prExp">Expires</label><input id="prExp" type="date"></div>
                     <button class="btn btn-primary btn-sm" onclick="window._admCreatePromo()">Create Promo</button>
                 </div>
             </div>
@@ -461,11 +470,11 @@
         box.innerHTML = `
             <div class="adm-card"><h2>Create Announcement / Banner</h2>
                 <div class="adm-form-grid">
-                    <input id="cmTitle" placeholder="Title">
-                    <input id="cmBody" placeholder="Message body">
-                    <select id="cmTarget"><option value="all">All Users</option><option value="free">Free Users</option><option value="pro">Pro Users</option><option value="premium">Premium Users</option><option value="new_users">New Users</option></select>
-                    <input id="cmCtaLabel" placeholder="CTA Label (optional)">
-                    <input id="cmCtaUrl" placeholder="CTA URL (https:// or /)">
+                    <div class="adm-field"><label for="cmTitle">Title</label><input id="cmTitle" placeholder="Banner title"></div>
+                    <div class="adm-field"><label for="cmBody">Message</label><input id="cmBody" placeholder="Message body"></div>
+                    <div class="adm-field"><label for="cmTarget">Target Segment</label><select id="cmTarget"><option value="all">All Users</option><option value="free">Free Users</option><option value="pro">Pro Users</option><option value="premium">Premium Users</option><option value="new_users">New Users</option></select></div>
+                    <div class="adm-field"><label for="cmCtaLabel">CTA Label</label><input id="cmCtaLabel" placeholder="Optional"></div>
+                    <div class="adm-field"><label for="cmCtaUrl">CTA URL</label><input id="cmCtaUrl" placeholder="https:// or /"></div>
                     <button class="btn btn-primary btn-sm" onclick="window._admCreateCampaign()">Save Draft</button>
                 </div>
             </div>
@@ -559,8 +568,8 @@
         box.innerHTML = `
             <div class="adm-card"><h2>Generate Private Export (24h Auto-Expiry)</h2>
                 <div class="adm-form-grid">
-                    <select id="expType"><option value="users">Users Summary</option><option value="subscriptions">Subscriptions</option><option value="revenue">Revenue</option><option value="payments">Payments</option><option value="promos">Promo Codes</option><option value="campaigns">Campaigns</option><option value="analytics">Analytics</option><option value="audit">Audit Logs</option></select>
-                    <select id="expFmt"><option value="csv">CSV</option><option value="pdf">PDF</option></select>
+                    <div class="adm-field"><label for="expType">Report</label><select id="expType"><option value="users">Users Summary</option><option value="subscriptions">Subscriptions</option><option value="revenue">Revenue</option><option value="payments">Payments</option><option value="promos">Promo Codes</option><option value="campaigns">Campaigns</option><option value="analytics">Analytics</option><option value="audit">Audit Logs</option></select></div>
+                    <div class="adm-field"><label for="expFmt">Format</label><select id="expFmt"><option value="csv">CSV</option><option value="pdf">PDF</option></select></div>
                     <button class="btn btn-primary btn-sm" onclick="window._admCreateExport()">Generate Export</button>
                 </div>
             </div>
@@ -615,9 +624,9 @@
                 </table></div>
             </div>
             <div class="adm-card"><h2>Legal Holds</h2>
-                <div class="adm-form-grid" style="margin-bottom:10px;">
-                    <input id="lhCat" placeholder="Category (e.g. raw_analytics_events)">
-                    <input id="lhReason" placeholder="Documented legal/dispute reason">
+                <div class="adm-form-grid" style="margin-bottom:12px;">
+                    <div class="adm-field"><label for="lhCat">Category</label><input id="lhCat" placeholder="e.g. raw_analytics_events"></div>
+                    <div class="adm-field"><label for="lhReason">Reason</label><input id="lhReason" placeholder="Documented legal/dispute reason"></div>
                     <button class="btn btn-secondary btn-sm" onclick="window._admAddHold()">Create Legal Hold</button>
                 </div>
                 <div class="adm-table-wrap"><table class="adm-table">
@@ -698,8 +707,8 @@
             </div>
             <div class="adm-card"><h2>Control Center Preferences</h2>
                 <div class="adm-form-grid">
-                    <select id="stRange"><option value="today" ${data.preferences.default_date_range === 'today' ? 'selected' : ''}>Today</option><option value="7d" ${data.preferences.default_date_range === '7d' ? 'selected' : ''}>7d</option><option value="30d" ${data.preferences.default_date_range === '30d' ? 'selected' : ''}>30d</option><option value="90d" ${data.preferences.default_date_range === '90d' ? 'selected' : ''}>90d</option><option value="year" ${data.preferences.default_date_range === 'year' ? 'selected' : ''}>This Year</option></select>
-                    <select id="stFmt"><option value="csv" ${data.preferences.export_format === 'csv' ? 'selected' : ''}>CSV</option><option value="pdf" ${data.preferences.export_format === 'pdf' ? 'selected' : ''}>PDF</option></select>
+                    <div class="adm-field"><label for="stRange">Default Date Range</label><select id="stRange"><option value="today" ${data.preferences.default_date_range === 'today' ? 'selected' : ''}>Today</option><option value="7d" ${data.preferences.default_date_range === '7d' ? 'selected' : ''}>7d</option><option value="30d" ${data.preferences.default_date_range === '30d' ? 'selected' : ''}>30d</option><option value="90d" ${data.preferences.default_date_range === '90d' ? 'selected' : ''}>90d</option><option value="year" ${data.preferences.default_date_range === 'year' ? 'selected' : ''}>This Year</option></select></div>
+                    <div class="adm-field"><label for="stFmt">Default Export Format</label><select id="stFmt"><option value="csv" ${data.preferences.export_format === 'csv' ? 'selected' : ''}>CSV</option><option value="pdf" ${data.preferences.export_format === 'pdf' ? 'selected' : ''}>PDF</option></select></div>
                     <button class="btn btn-primary btn-sm" onclick="window._admSaveSettings()">Save Preferences</button>
                 </div>
             </div>`;
@@ -731,7 +740,7 @@
             activeSec = btn.dataset.sec;
             document.querySelectorAll('.adm-nav-btn').forEach(b => b.classList.toggle('active', b === btn));
             document.getElementById('admPageTitle').textContent = TITLES[activeSec] || 'Overview';
-            document.getElementById('admSidebar').classList.remove('open');
+            window.toggleAdmSidebar(false);
             refreshAdminSection();
         });
     });

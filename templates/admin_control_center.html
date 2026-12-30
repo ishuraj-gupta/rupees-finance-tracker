@@ -10,6 +10,7 @@
 
 {% block content %}
 <div class="adm-shell">
+    <div class="adm-backdrop" id="admBackdrop" onclick="toggleAdmSidebar(false)"></div>
     <aside class="adm-sidebar" id="admSidebar" aria-label="Control center navigation">
         <div class="adm-brand">
             <img src="{{ url_for('static', filename='img/logo-mark.svg') }}" alt="" width="30" height="30">
@@ -20,18 +21,25 @@
         </div>
 
         <nav class="adm-nav" id="admNav">
+            <div class="adm-nav-group">Core</div>
             <button type="button" class="adm-nav-btn active" data-sec="overview">Overview</button>
-            <button type="button" class="adm-nav-btn" data-sec="users">Users</button>
+            <button type="button" class="adm-nav-btn" data-sec="users">Users &amp; Access</button>
+            <button type="button" class="adm-nav-btn" data-sec="analytics">Platform Analytics</button>
+
+            <div class="adm-nav-group">Revenue</div>
             <button type="button" class="adm-nav-btn" data-sec="subscriptions">Subscriptions</button>
             <button type="button" class="adm-nav-btn" data-sec="plans">Pricing &amp; Plans</button>
             <button type="button" class="adm-nav-btn" data-sec="promos">Promo Codes</button>
             <button type="button" class="adm-nav-btn" data-sec="payments">Payments</button>
-            <button type="button" class="adm-nav-btn" data-sec="campaigns">Advertisements</button>
-            <button type="button" class="adm-nav-btn" data-sec="analytics">Analytics</button>
+            <button type="button" class="adm-nav-btn" data-sec="campaigns">Announcements</button>
+
+            <div class="adm-nav-group">Trust &amp; Data</div>
             <button type="button" class="adm-nav-btn" data-sec="security">Security &amp; Monitoring</button>
             <button type="button" class="adm-nav-btn" data-sec="audit">Audit Logs</button>
-            <button type="button" class="adm-nav-btn" data-sec="reports">Reports</button>
-            <button type="button" class="adm-nav-btn" data-sec="retention">Data Retention &amp; Privacy</button>
+            <button type="button" class="adm-nav-btn" data-sec="reports">Reports &amp; Exports</button>
+            <button type="button" class="adm-nav-btn" data-sec="retention">Data Retention</button>
+
+            <div class="adm-nav-group">System</div>
             <button type="button" class="adm-nav-btn" data-sec="settings">Settings</button>
         </nav>
 
@@ -44,7 +52,7 @@
     <div class="adm-main">
         <header class="adm-topbar">
             <div class="adm-topbar-left">
-                <button type="button" class="adm-menu-toggle" aria-label="Toggle menu" onclick="document.getElementById('admSidebar').classList.toggle('open')">&#9776;</button>
+                <button type="button" class="adm-menu-toggle" aria-label="Toggle menu" onclick="toggleAdmSidebar()">&#9776;</button>
                 <div>
                     <h1 id="admPageTitle">Overview</h1>
                     <span class="adm-subtitle">Private Owner Session · {{ owner.email }}</span>
