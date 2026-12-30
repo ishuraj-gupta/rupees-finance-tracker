@@ -670,7 +670,10 @@ code, pre { font-variant-numeric: slashed-zero; }
     min-height: 1.82rem;
     overflow-wrap: anywhere;
 }
-.kpi-meta { font-size: 0.78rem; color: var(--text-muted); margin-top: 4px; font-variant-numeric: tabular-nums; min-height: 1.15rem; }
+.kpi-meta {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px;
+    font-size: 0.78rem; color: var(--text-muted); margin-top: 4px; font-variant-numeric: tabular-nums; min-height: 1.25rem;
+}
 
 .metrics-grid {
     display: grid;
@@ -787,7 +790,23 @@ button[type="submit"],
     align-items: end;
 }
 
-.transaction-grid { grid-template-columns: 120px 140px 1fr 150px 1.2fr auto; }
+.transaction-grid { grid-template-columns: 110px 135px 1fr 145px 1.2fr auto; }
+.tx-filter-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: end; }
+.recurring-grid { display: grid; grid-template-columns: 115px 135px 1fr 1.2fr 125px 145px auto; gap: 12px; align-items: end; }
+@media (max-width: 1100px) {
+    .transaction-grid,
+    .recurring-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 768px) {
+    .tx-filter-grid,
+    .transaction-grid,
+    .recurring-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 540px) {
+    .tx-filter-grid,
+    .transaction-grid,
+    .recurring-grid { grid-template-columns: 1fr; }
+}
 .currency-grid { grid-template-columns: 140px 1fr 40px 1fr auto; }
 .loan-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; }
 .affordability-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; }
@@ -929,7 +948,7 @@ button[type="submit"],
 .data-table tbody tr:last-child td { border-bottom: none; }
 .data-table tbody tr:hover { background-color: #F8FAFC; }
 .col-right { text-align: right; }
-.col-actions { width: 84px; text-align: right; white-space: nowrap; }
+.col-actions { width: 114px; text-align: right; white-space: nowrap; }
 
 .category-chip {
     display: inline-block; padding: 2px 9px; border-radius: 999px;
