@@ -10,7 +10,7 @@ from sqlalchemy.orm import joinedload
 from core.security import decode_access_token
 from db.database import db
 from db.migrations import FEATURE_MATRIX
-from db.models import FeatureEntitlement, User, UserSession, UserSubscription
+from db.models import AdminEmailGrant, FeatureEntitlement, User, UserSession, UserSubscription
 
 ALL_FEATURES = list(FEATURE_MATRIX['free'].keys())
 
@@ -70,8 +70,8 @@ class EntitlementService:
     """Authoritative backend entitlement resolution."""
 
     @staticmethod
-    def is_admin_user(user: User | None) -> bool:
-        """Strict single-owner check: active account matching configured OWNER_EMAIL (and OWNER_USER_ID if pinned)."""
+    def is_primary_owner(user: User | None) -> bool:
+        """Strict single-owner check matching configured OWNER_EMAIL (and OWNER_USER_ID if pinned)."""
         if not user or not bool(getattr(user, 'is_active', False)):
             return False
         owner_email, owner_uid = get_owner_identity()
@@ -85,6 +85,23 @@ class EntitlementService:
         return True
 
     @staticmethod
+    def is_admin_user(user: User | None) -> bool:
+        """True for the primary owner OR an active account explicitly granted admin via AdminEmailGrant."""
+        if not user or not bool(getattr(user, 'is_active', False)):
+            return False
+        if EntitlementService.is_primary_owner(user):
+            return True
+        user_email = (user.email or '').strip().lower()
+        if not user_email:
+            return False
+        grant = AdminEmailGrant.query.filter_by(
+            email=user_email,
+            grant_type='admin',
+            is_active=True,
+        ).first()
+        return grant is not None
+
+    @staticmethod
     def get_active_subscription(user: User, create_fallback_if_missing: bool = True) -> tuple[UserSubscription | None, str | None]:
         """Return (active subscription, optional expiry notice), applying Free fallback when paid plans lapse."""
         sub = (
@@ -94,6 +111,30 @@ class EntitlementService:
             .first()
         )
         now = datetime.now(timezone.utc)
+        user_email = (user.email or '').strip().lower()
+        free_grant = (
+            AdminEmailGrant.query.filter_by(email=user_email, grant_type='free_premium', is_active=True).first()
+            if user_email else None
+        )
+        if free_grant and (not sub or sub.plan_id != 'premium' or sub.status != 'active'):
+            if sub and sub.status == 'active' and sub.plan_id != 'premium':
+                sub.status = 'expired'
+                db.session.flush()
+            granted_sub = UserSubscription(
+                subscription_id=f"sub_adm_free_{user.id}_{int(now.timestamp())}",
+                user_id=user.id,
+                plan_id='premium',
+                status='active',
+                billing_cycle='monthly',
+                payment_status='admin_grant',
+                payment_provider='admin_grant',
+            )
+            db.session.add(granted_sub)
+            try:
+                db.session.commit()
+            except IntegrityError:
+                db.session.rollback()
+            return granted_sub, None
 
         if not sub:
             if not create_fallback_if_missing:

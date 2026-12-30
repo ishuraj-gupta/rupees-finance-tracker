@@ -157,13 +157,48 @@
     }
 
     async function loadUsers(box, search = '') {
-        const [{ ok, data }, supRes] = await Promise.all([
+        const [{ ok, data }, supRes, grantRes] = await Promise.all([
             api(`/api/admin/users?q=${encodeURIComponent(search)}&limit=100`),
             api('/api/admin/support-access'),
+            api('/api/admin/access-grants'),
         ]);
         if (!ok) { box.innerHTML = `<div class="adm-card"><p>${esc(data.error)}</p></div>`; return; }
         const grants = (supRes.ok && supRes.data.grants) || [];
+        const adminEmails = (grantRes.ok && grantRes.data.admin_emails) || [];
+        const freeEmails = (grantRes.ok && grantRes.data.free_premium_emails) || [];
+        const isPrimaryOwner = !!(grantRes.ok && grantRes.data.is_primary_owner);
         box.innerHTML = `
+            <div class="adm-grid-2" style="margin-bottom:16px;">
+                ${isPrimaryOwner ? `
+                <div class="adm-card">
+                    <h2>Make Admin by Email</h2>
+                    <p class="adm-note" style="margin-bottom:10px;">Enter any email address to grant Admin Panel access (takes effect immediately or upon signup).</p>
+                    <div class="adm-filters" style="margin-bottom:10px;">
+                        <input type="email" id="admGrantAdminEmail" placeholder="colleague@gmail.com">
+                        <button type="button" class="btn btn-primary btn-sm" onclick="window._admGrantEmailAccess('admin')">Make Admin</button>
+                    </div>
+                    <div class="adm-table-wrap"><table class="adm-table">
+                        <thead><tr><th>Admin Email</th><th>Action</th></tr></thead>
+                        <tbody>
+                            ${adminEmails.map(g => `<tr><td>${esc(g.email)}</td><td><button class="btn btn-danger-outline btn-xs" onclick="window._admRevokeEmailAccess('admin','${esc(g.email)}')">Revoke</button></td></tr>`).join('') || '<tr><td colspan="2">No delegated admins.</td></tr>'}
+                        </tbody>
+                    </table></div>
+                </div>` : ''}
+                <div class="adm-card">
+                    <h2>Free All-Subscriptions by Email</h2>
+                    <p class="adm-note" style="margin-bottom:10px;">Enter any email address so that user gets all Pro &amp; Premium subscriptions completely free.</p>
+                    <div class="adm-filters" style="margin-bottom:10px;">
+                        <input type="email" id="admGrantFreeEmail" placeholder="user@gmail.com">
+                        <button type="button" class="btn btn-primary btn-sm" onclick="window._admGrantEmailAccess('free_premium')">Grant Free All-Access</button>
+                    </div>
+                    <div class="adm-table-wrap"><table class="adm-table">
+                        <thead><tr><th>Email (Free Premium)</th><th>Action</th></tr></thead>
+                        <tbody>
+                            ${freeEmails.map(g => `<tr><td>${esc(g.email)}</td><td><button class="btn btn-danger-outline btn-xs" onclick="window._admRevokeEmailAccess('free_premium','${esc(g.email)}')">Revoke</button></td></tr>`).join('') || '<tr><td colspan="2">No free all-access grants.</td></tr>'}
+                        </tbody>
+                    </table></div>
+                </div>
+            </div>
             <div class="adm-card">
                 <h2>User Management (${data.total})</h2>
                 <p class="adm-note" style="margin-bottom:10px;">Private customer transactions, budgets, and goals are hidden by default. Use controlled Exceptional Support Access only for documented investigations.</p>
@@ -230,6 +265,33 @@
         else toast(data.error || 'Failed to close grant.', 'error');
     };
     window._admSearchUsers = () => loadUsers(document.getElementById('admContent'), document.getElementById('admUserSearch').value);
+    window._admGrantEmailAccess = async (grantType) => {
+        const inputId = grantType === 'admin' ? 'admGrantAdminEmail' : 'admGrantFreeEmail';
+        const email = (document.getElementById(inputId)?.value || '').trim();
+        if (!email) { toast('Enter an email address first.', 'error'); return; }
+        const { ok, data } = await api('/api/admin/access-grants', {
+            method: 'POST',
+            body: JSON.stringify({ email, grant_type: grantType }),
+        });
+        if (ok) {
+            toast(grantType === 'admin' ? `${email} granted Admin access.` : `${email} granted Free All-Access (Premium).`);
+            refreshAdminSection();
+        } else {
+            toast(data.error || 'Could not grant access.', 'error');
+        }
+    };
+    window._admRevokeEmailAccess = async (grantType, email) => {
+        const { ok, data } = await api('/api/admin/access-grants/revoke', {
+            method: 'POST',
+            body: JSON.stringify({ email, grant_type: grantType }),
+        });
+        if (ok) {
+            toast(`Revoked ${grantType} access for ${email}.`);
+            refreshAdminSection();
+        } else {
+            toast(data.error || 'Could not revoke access.', 'error');
+        }
+    };
     window._admUserAction = async (pid, action) => {
         const reason = prompt(`Document reason to ${action} user ${pid}:`);
         if (!reason) return;

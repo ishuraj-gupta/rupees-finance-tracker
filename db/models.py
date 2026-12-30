@@ -788,3 +788,17 @@ class RecurringTransaction(db.Model):
     last_run_date = db.Column(db.String(10), nullable=True)
     is_active = db.Column(db.Boolean, nullable=False, default=True, index=True)
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+
+
+class AdminEmailGrant(db.Model):
+    __tablename__ = 'admin_email_grants'
+    id = db.Column(db.Integer, primary_key=True)
+    email = db.Column(db.String(255), nullable=False, index=True)
+    grant_type = db.Column(db.String(32), nullable=False, index=True)  # admin | free_premium
+    granted_by_user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    is_active = db.Column(db.Boolean, nullable=False, default=True, index=True)
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at = db.Column(db.DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+    __table_args__ = (
+        db.UniqueConstraint('email', 'grant_type', name='uq_admin_email_grant_type'),
+    )

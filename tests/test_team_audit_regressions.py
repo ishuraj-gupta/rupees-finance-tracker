@@ -423,3 +423,78 @@ def test_recurring_rules_inline_budget_analytics_cashflow_and_fy_reports(app, cl
     saas_js = (root / 'static/js/saas.js').read_text(encoding='utf-8')
     assert 'analyticsChartMode' in saas_js
     assert 'reportsFySelect' in saas_js
+
+
+def test_admin_email_grants_for_admin_and_free_premium(app):
+    from core.security import hash_password
+    from services.entitlement_service import EntitlementService
+
+    with app.app_context():
+        app.config['OWNER_EMAIL'] = 'owner_grant@example.in'
+        app.config['OWNER_USER_ID'] = ''
+        role_user = Role.query.filter_by(name='user').first()
+        role_user_id = role_user.id
+        owner = User(
+            public_id='own_g1', username='own_g1', email='owner_grant@example.in',
+            password_hash=hash_password('OwnerPass!2026'), email_verified=True,
+            is_active=True, plan_selection_completed=True, role_id=role_user_id,
+        )
+        friend = User(
+            public_id='fr_g1', username='fr_g1', email='friend@example.in',
+            password_hash=hash_password('FriendPass!2026'), email_verified=True,
+            is_active=True, plan_selection_completed=True, role_id=role_user_id,
+        )
+        db.session.add_all([owner, friend])
+        db.session.commit()
+
+    def _login(email, pw):
+        c = app.test_client()
+        assert c.post('/api/login', json={'username': email, 'password': pw}).status_code == 200
+        assert c.post('/api/auth/reauthenticate', json={'password': pw}).status_code == 200
+        return c
+
+    owner_c = _login('owner_grant@example.in', 'OwnerPass!2026')
+    friend_c = _login('friend@example.in', 'FriendPass!2026')
+
+    # Initially friend cannot access /admin and is on free plan
+    assert friend_c.get('/api/admin/overview').status_code == 403
+
+    # 1. Owner grants admin by email -> friend can access /admin & /api/admin/overview
+    g_adm = owner_c.post('/api/admin/access-grants', json={'email': 'friend@example.in', 'grant_type': 'admin'})
+    assert g_adm.status_code == 200
+    assert friend_c.get('/api/admin/overview').status_code == 200
+
+    # Delegated admin cannot promote another admin (primary owner only)
+    assert friend_c.post('/api/admin/access-grants', json={'email': 'x@example.in', 'grant_type': 'admin'}).status_code == 403
+
+    # Revoke admin -> friend blocked again
+    assert owner_c.post('/api/admin/access-grants/revoke', json={'email': 'friend@example.in', 'grant_type': 'admin'}).status_code == 200
+    assert friend_c.get('/api/admin/overview').status_code == 403
+
+    # 2. Owner grants free all-access (premium) by email -> friend gets premium immediately
+    g_free = owner_c.post('/api/admin/access-grants', json={'email': 'friend@example.in', 'grant_type': 'free_premium'})
+    assert g_free.status_code == 200
+    with app.app_context():
+        u_fr = User.query.filter_by(email='friend@example.in').first()
+        ent = EntitlementService.resolve_user_entitlements(u_fr)
+        assert ent['plan_id'] == 'premium'
+        assert len(ent['features']) > 0 and all(ent['features'].values())
+
+    # Pre-granting for a future signup email also gives premium upon account creation
+    assert owner_c.post('/api/admin/access-grants', json={'email': 'future_vip@example.in', 'grant_type': 'free_premium'}).status_code == 200
+    with app.app_context():
+        vip = User(
+            public_id='vip_g1', username='vip_g1', email='future_vip@example.in',
+            password_hash=hash_password('VipPass!2026'), email_verified=True,
+            is_active=True, plan_selection_completed=True, role_id=role_user_id,
+        )
+        db.session.add(vip)
+        db.session.commit()
+        ent_vip = EntitlementService.resolve_user_entitlements(vip)
+        assert ent_vip['plan_id'] == 'premium'
+
+    # Revoke free_premium reverts friend back to free
+    assert owner_c.post('/api/admin/access-grants/revoke', json={'email': 'friend@example.in', 'grant_type': 'free_premium'}).status_code == 200
+    with app.app_context():
+        u_fr = User.query.filter_by(email='friend@example.in').first()
+        assert EntitlementService.resolve_user_entitlements(u_fr)['plan_id'] == 'free'

@@ -12,6 +12,7 @@ from core.finance_tracker import round_money, to_decimal
 from core.security import csrf_protect, get_json_dict, rate_limit
 from db.database import db
 from db.models import (
+    AdminEmailGrant,
     AdminExportArtifact,
     AdminPreference,
     AnnouncementCampaign,
@@ -24,6 +25,7 @@ from db.models import (
     PlanPriceHistory,
     PromoCode,
     PromoRedemption,
+    Role,
     SubscriptionPlan,
     SupportAccessGrant,
     User,
@@ -1295,4 +1297,123 @@ def api_admin_update_settings():
     db.session.commit()
     log_audit('ADMIN_SETTINGS_UPDATED', user_id=owner.id, actor_email=owner.email,
               resource_type='admin_preference', resource_id=str(pref.id))
+    return jsonify({'success': True})
+
+
+@admin_bp.route('/admin/access-grants', methods=['GET'])
+@require_admin
+def api_admin_list_access_grants():
+    actor = get_authenticated_user()
+    rows = (
+        AdminEmailGrant.query
+        .filter_by(is_active=True)
+        .order_by(AdminEmailGrant.created_at.desc())
+        .all()
+    )
+    return jsonify({
+        'success': True,
+        'is_primary_owner': EntitlementService.is_primary_owner(actor),
+        'admin_emails': [
+            {'email': r.email, 'created_at': r.created_at.isoformat() if r.created_at else ''}
+            for r in rows if r.grant_type == 'admin'
+        ],
+        'free_premium_emails': [
+            {'email': r.email, 'created_at': r.created_at.isoformat() if r.created_at else ''}
+            for r in rows if r.grant_type == 'free_premium'
+        ],
+    })
+
+
+@admin_bp.route('/admin/access-grants', methods=['POST'])
+@require_admin
+@require_recent_auth(15)
+@csrf_protect
+@rate_limit(30, 60, 'admin_mut')
+def api_admin_create_access_grant():
+    actor = get_authenticated_user()
+    data = get_json_dict()
+    email = str(data.get('email') or '').strip().lower()
+    grant_type = str(data.get('grant_type') or '').strip().lower()
+    if '@' not in email or '.' not in email.split('@')[-1]:
+        return jsonify({'success': False, 'error': 'Enter a valid email address.'}), 400
+    if grant_type not in ('admin', 'free_premium'):
+        return jsonify({'success': False, 'error': 'grant_type must be admin or free_premium.'}), 400
+    if grant_type == 'admin' and not EntitlementService.is_primary_owner(actor):
+        return jsonify({'success': False, 'error': 'Only the primary owner can grant admin access.'}), 403
+
+    grant = AdminEmailGrant.query.filter_by(email=email, grant_type=grant_type).first()
+    if grant:
+        grant.is_active = True
+        grant.granted_by_user_id = actor.id
+    else:
+        grant = AdminEmailGrant(
+            email=email,
+            grant_type=grant_type,
+            granted_by_user_id=actor.id,
+            is_active=True,
+        )
+        db.session.add(grant)
+
+    target = User.query.filter(db.func.lower(User.email) == email).first()
+    if target:
+        if grant_type == 'admin':
+            admin_role = Role.query.filter_by(name='admin').first()
+            if admin_role:
+                target.role_id = admin_role.id
+        else:
+            SubscriptionService.activate_paid_plan(
+                target, 'premium', 'admin_grant', f'adm_free_{actor.public_id}'
+            )
+
+    db.session.commit()
+    log_audit(
+        'ADMIN_EMAIL_GRANT_CREATED',
+        user_id=actor.id,
+        actor_email=actor.email,
+        resource_type='admin_email_grant',
+        resource_id=email,
+        details={'email': email, 'grant_type': grant_type, 'existing_user': bool(target)},
+    )
+    return jsonify({'success': True, 'email': email, 'grant_type': grant_type, 'existing_user': bool(target)})
+
+
+@admin_bp.route('/admin/access-grants/revoke', methods=['POST'])
+@require_admin
+@require_recent_auth(15)
+@csrf_protect
+@rate_limit(30, 60, 'admin_mut')
+def api_admin_revoke_access_grant():
+    actor = get_authenticated_user()
+    data = get_json_dict()
+    email = str(data.get('email') or '').strip().lower()
+    grant_type = str(data.get('grant_type') or '').strip().lower()
+    owner_email, _ = get_owner_identity()
+    if grant_type == 'admin' and email == owner_email:
+        return jsonify({'success': False, 'error': 'Cannot revoke primary owner admin access.'}), 400
+    if grant_type == 'admin' and not EntitlementService.is_primary_owner(actor):
+        return jsonify({'success': False, 'error': 'Only the primary owner can revoke admin access.'}), 403
+
+    grant = AdminEmailGrant.query.filter_by(email=email, grant_type=grant_type, is_active=True).first()
+    if not grant:
+        return jsonify({'success': False, 'error': 'Active grant not found.'}), 404
+    grant.is_active = False
+
+    target = User.query.filter(db.func.lower(User.email) == email).first()
+    if target:
+        if grant_type == 'admin':
+            user_role = Role.query.filter_by(name='user').first()
+            if user_role:
+                target.role_id = user_role.id
+        elif grant_type == 'free_premium':
+            SubscriptionService.activate_free_plan(target, reason='admin_grant_revoked')
+
+    db.session.commit()
+    log_audit(
+        'ADMIN_EMAIL_GRANT_REVOKED',
+        user_id=actor.id,
+        actor_email=actor.email,
+        resource_type='admin_email_grant',
+        resource_id=email,
+        details={'email': email, 'grant_type': grant_type},
+    )
     return jsonify({'success': True})

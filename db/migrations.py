@@ -523,6 +523,7 @@ MIGRATIONS = [
     ('013_otp_challenges_and_phone', 'Add phone verification columns and otp_challenges table', _migration_013_otp_challenges_and_phone),
     ('014_savings_goals_and_iou_ledger', 'Add Savings Goals and IOU Ledger tables and idempotency indexes', _migration_014_savings_goals_and_iou_ledger),
     ('015_recurring_transactions', 'Add recurring_transactions table for scheduled auto-posting', lambda app: db.create_all()),
+    ('016_admin_email_grants', 'Add admin_email_grants table for email-based admin and free all-access grants', lambda app: db.create_all()),
 ]
 
 
