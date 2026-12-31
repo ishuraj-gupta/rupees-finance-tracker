@@ -1203,6 +1203,20 @@ button[type="submit"],
     background: var(--bg-surface); border-radius: var(--radius-lg); border: 1px solid var(--border-subtle);
     width: 100%; max-width: 440px; padding: 22px; box-shadow: var(--shadow-md);
 }
+.modal-card-wide {
+    max-width: 860px;
+}
+.import-preview-scroll {
+    max-height: 340px;
+    overflow: auto;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+}
+.import-cat-select {
+    min-width: 145px;
+    padding: 5px 8px;
+    font-size: 0.8rem;
+}
 
 .notification {
     position: fixed; top: 72px; right: 20px; padding: 11px 16px; border-radius: var(--radius-md);

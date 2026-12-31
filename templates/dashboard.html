@@ -137,6 +137,9 @@
                         <h1 class="page-title">Transactions</h1>
                     </div>
                     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                        <button type="button" class="btn btn-primary btn-sm" onclick="openImportStatementModal()">
+                            <i data-lucide="upload" class="icon-xs"></i> Import Statement
+                        </button>
                         <button type="button" class="btn btn-secondary btn-sm" onclick="exportFilteredCsv()">
                             <i data-lucide="file-spreadsheet" class="icon-xs"></i> Export Filtered CSV
                         </button>
@@ -343,6 +346,78 @@
                 <button type="submit" id="saveEditTxBtn" class="btn btn-primary">Save Changes</button>
             </div>
         </form>
+    </div>
+</div>
+
+<!-- Import Bank / UPI Statement Modal -->
+<div class="modal-backdrop" id="importStatementModal" role="dialog" aria-modal="true" aria-labelledby="importStatementTitle">
+    <div class="modal-card modal-card-wide">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title" id="importStatementTitle">Import Bank / UPI Statement</h2>
+                <p class="muted-note" style="margin-top: 2px;">Upload CSV or Excel (.xlsx) exported from HDFC, SBI, ICICI, Axis, Kotak, PhonePe, or Paytm.</p>
+            </div>
+            <button type="button" class="icon-delete-btn" onclick="closeImportStatementModal()" aria-label="Close modal">
+                <i data-lucide="x" class="icon-sm"></i>
+            </button>
+        </div>
+
+        <div class="auth-form-stack" style="gap: 14px;">
+            <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                <input type="file" id="importStatementFile" accept=".csv,.xlsx" class="btn btn-secondary btn-sm" style="flex: 1 1 240px; text-align: left;" onchange="previewStatementImport()">
+                <button type="button" class="btn btn-secondary btn-sm" id="importPreviewBtn" onclick="previewStatementImport()">
+                    Preview Rows
+                </button>
+            </div>
+
+            <div id="importMappingBox" style="display: none; padding: 12px; background: var(--bg-subtle); border: 1px solid var(--border-subtle); border-radius: var(--radius-md);">
+                <p class="muted-note" style="margin-bottom: 10px;">Select which columns match Date, Description, and Amount:</p>
+                <div class="tx-filter-grid">
+                    <div class="field-group">
+                        <label for="mapDateCol">Date Column</label>
+                        <select id="mapDateCol"></select>
+                    </div>
+                    <div class="field-group">
+                        <label for="mapDescCol">Description Column</label>
+                        <select id="mapDescCol"></select>
+                    </div>
+                    <div class="field-group">
+                        <label for="mapDebitCol">Debit / Withdrawal</label>
+                        <select id="mapDebitCol"></select>
+                    </div>
+                    <div class="field-group">
+                        <label for="mapCreditCol">Credit / Deposit</label>
+                        <select id="mapCreditCol"></select>
+                    </div>
+                </div>
+                <div style="margin-top: 10px;">
+                    <button type="button" class="btn btn-primary btn-sm" onclick="previewStatementImport(true)">Apply Column Mapping</button>
+                </div>
+            </div>
+
+            <div id="importSummaryBar" class="inline-alert info" style="display: none;"></div>
+
+            <div id="importPreviewWrap" class="import-preview-scroll" style="display: none;">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th style="width: 34px;"><input type="checkbox" id="importSelectAll" onchange="toggleAllImportRows(this.checked)" aria-label="Select all new rows"></th>
+                            <th>Date</th>
+                            <th>Description</th>
+                            <th>Category</th>
+                            <th class="col-right">Amount</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody id="importPreviewBody"></tbody>
+                </table>
+            </div>
+
+            <div class="onboarding-actions">
+                <button type="button" class="btn btn-secondary" onclick="closeImportStatementModal()">Cancel</button>
+                <button type="button" id="commitImportBtn" class="btn btn-primary" onclick="commitStatementImport()" disabled>Import Selected (0)</button>
+            </div>
+        </div>
     </div>
 </div>
 

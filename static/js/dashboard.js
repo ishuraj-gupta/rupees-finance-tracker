@@ -1404,3 +1404,211 @@ async function clearAllData() {
         showNotification(data.error || 'Could not clear data.', 'error');
     }
 }
+
+/* ==========================================================================
+   Bank / UPI Statement Import (.csv / .xlsx)
+   ========================================================================== */
+let _importPreviewRows = [];
+let _importCategories = { income: [], expense: [] };
+
+function openImportStatementModal() {
+    const modal = document.getElementById('importStatementModal');
+    const fileInput = document.getElementById('importStatementFile');
+    const mappingBox = document.getElementById('importMappingBox');
+    const summaryBar = document.getElementById('importSummaryBar');
+    const previewWrap = document.getElementById('importPreviewWrap');
+    const commitBtn = document.getElementById('commitImportBtn');
+    _importPreviewRows = [];
+    if (fileInput) fileInput.value = '';
+    if (mappingBox) mappingBox.style.display = 'none';
+    if (summaryBar) {
+        summaryBar.style.display = 'none';
+        summaryBar.textContent = '';
+    }
+    if (previewWrap) previewWrap.style.display = 'none';
+    if (commitBtn) {
+        commitBtn.disabled = true;
+        commitBtn.textContent = 'Import Selected (0)';
+    }
+    if (modal) {
+        modal.classList.add('open');
+        if (window.lucide) lucide.createIcons();
+    }
+}
+
+function closeImportStatementModal() {
+    const modal = document.getElementById('importStatementModal');
+    if (modal) modal.classList.remove('open');
+}
+
+function _populateImportMapper(headers, colMap) {
+    const box = document.getElementById('importMappingBox');
+    if (!box || !Array.isArray(headers)) return;
+    const fill = (id, selected) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.innerHTML = `<option value="">-- Ignore --</option>` + headers.map((h, idx) =>
+            `<option value="${idx}" ${selected === idx ? 'selected' : ''}>${escapeHtml(h)}</option>`
+        ).join('');
+    };
+    fill('mapDateCol', colMap?.date);
+    fill('mapDescCol', colMap?.description);
+    fill('mapDebitCol', colMap?.debit);
+    fill('mapCreditCol', colMap?.credit);
+    box.style.display = 'block';
+}
+
+async function previewStatementImport(useManualMapping = false) {
+    const fileInput = document.getElementById('importStatementFile');
+    const file = fileInput?.files?.[0];
+    if (!file) {
+        showNotification('Please choose a .csv or .xlsx statement file.', 'warning');
+        return;
+    }
+    const btn = document.getElementById('importPreviewBtn');
+    const summaryBar = document.getElementById('importSummaryBar');
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Reading...';
+    }
+    try {
+        const fd = new FormData();
+        fd.append('file', file);
+        if (useManualMapping) {
+            const intOrNull = id => {
+                const v = document.getElementById(id)?.value;
+                return (v !== '' && v !== undefined) ? Number(v) : null;
+            };
+            fd.append('column_map', JSON.stringify({
+                date: intOrNull('mapDateCol'),
+                description: intOrNull('mapDescCol'),
+                debit: intOrNull('mapDebitCol'),
+                credit: intOrNull('mapCreditCol'),
+            }));
+        }
+        const { ok, data } = await apiFetch('/api/transactions/import/preview', {
+            method: 'POST',
+            body: fd,
+        });
+        if (!ok || !data?.success) {
+            if (data?.needs_mapping && data?.detected_headers) {
+                _populateImportMapper(data.detected_headers, data.column_map);
+            }
+            if (summaryBar) {
+                summaryBar.style.display = 'flex';
+                summaryBar.className = 'inline-alert error';
+                summaryBar.textContent = data?.error || 'Could not parse this statement file.';
+            }
+            return;
+        }
+        document.getElementById('importMappingBox').style.display = 'none';
+        _importPreviewRows = (data.rows || []).map((r, idx) => ({
+            ...r,
+            _idx: idx,
+            _selected: !r.is_duplicate,
+        }));
+        _importCategories = data.categories || { income: [], expense: [] };
+        const s = data.summary || {};
+        if (summaryBar) {
+            summaryBar.style.display = 'flex';
+            summaryBar.className = 'inline-alert info';
+            summaryBar.textContent = `Found ${s.total || 0} rows: ${s.new || 0} new · ${s.duplicates || 0} already in your ledger (auto-skipped).`;
+        }
+        renderImportPreviewTable();
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = 'Preview Rows';
+        }
+    }
+}
+
+function renderImportPreviewTable() {
+    const wrap = document.getElementById('importPreviewWrap');
+    const tbody = document.getElementById('importPreviewBody');
+    if (!wrap || !tbody) return;
+    tbody.innerHTML = _importPreviewRows.map((r, i) => {
+        const cats = (r.type === 'income' ? _importCategories.income : _importCategories.expense) || [];
+        const optionsHtml = cats.map(c =>
+            `<option value="${escapeHtml(c)}" ${c === r.category ? 'selected' : ''}>${escapeHtml(c)}</option>`
+        ).join('');
+        const sign = r.type === 'income' ? '+' : '-';
+        const amtCls = r.type === 'income' ? 'income' : 'expense';
+        const statusHtml = r.is_duplicate
+            ? '<span class="status-badge neutral">Duplicate</span>'
+            : '<span class="status-badge success">New</span>';
+        return `
+            <tr style="${r.is_duplicate ? 'opacity: 0.6;' : ''}">
+                <td><input type="checkbox" ${r._selected ? 'checked' : ''} onchange="toggleImportRow(${i}, this.checked)"></td>
+                <td class="tabular-nums" style="white-space: nowrap;">${escapeHtml(r.date)}</td>
+                <td title="${escapeHtml(r.description)}">${escapeHtml(r.description)}</td>
+                <td>
+                    <select class="filter-select import-cat-select" onchange="updateImportRowCategory(${i}, this.value)">
+                        ${optionsHtml}
+                    </select>
+                </td>
+                <td class="col-right amount-cell ${amtCls}">${sign}${formatINR(r.amount)}</td>
+                <td>${statusHtml}</td>
+            </tr>
+        `;
+    }).join('');
+    wrap.style.display = 'block';
+    updateImportSelectionCount();
+}
+
+function toggleImportRow(idx, checked) {
+    if (_importPreviewRows[idx]) _importPreviewRows[idx]._selected = Boolean(checked);
+    updateImportSelectionCount();
+}
+
+function toggleAllImportRows(checked) {
+    _importPreviewRows.forEach(r => { r._selected = Boolean(checked); });
+    renderImportPreviewTable();
+}
+
+function updateImportRowCategory(idx, category) {
+    if (_importPreviewRows[idx]) _importPreviewRows[idx].category = category;
+}
+
+function updateImportSelectionCount() {
+    const count = _importPreviewRows.filter(r => r._selected).length;
+    const btn = document.getElementById('commitImportBtn');
+    if (btn) {
+        btn.disabled = count === 0;
+        btn.textContent = `Import Selected (${count})`;
+    }
+}
+
+async function commitStatementImport() {
+    const selected = _importPreviewRows.filter(r => r._selected).map(r => ({
+        date: r.date,
+        description: r.description,
+        type: r.type,
+        amount: r.amount,
+        category: r.category,
+        client_request_id: r.client_request_id,
+    }));
+    if (!selected.length) return;
+    const btn = document.getElementById('commitImportBtn');
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Importing...';
+    }
+    try {
+        const { ok, data } = await apiFetch('/api/transactions/import/commit', {
+            method: 'POST',
+            body: JSON.stringify({ transactions: selected }),
+        });
+        if (ok && data?.success) {
+            closeImportStatementModal();
+            showNotification(`Imported ${data.imported_count} transactions${data.skipped_count ? ` (${data.skipped_count} duplicates skipped)` : ''}.`);
+            await loadAllData();
+        } else {
+            showNotification(data?.error || 'Could not import transactions.', 'error');
+            updateImportSelectionCount();
+        }
+    } catch (_) {
+        showNotification('Network error while importing statement.', 'error');
+        updateImportSelectionCount();
+    }
+}

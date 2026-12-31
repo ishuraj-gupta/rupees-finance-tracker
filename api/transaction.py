@@ -290,3 +290,53 @@ def api_delete_recurring(rule_uid):
     from services.recurring_service import RecurringService
     res = RecurringService.delete_rule(rule_uid)
     return jsonify(res), (200 if res.get('success') else 404)
+
+
+@transactions_bp.route('/transactions/import/preview', methods=['POST'])
+@require_feature('transaction_management', 'free')
+@csrf_protect
+@rate_limit(20, 60, 'tx_import')
+def api_import_statement_preview():
+    import json
+    from services.entitlement_service import get_authenticated_user
+    from services.statement_import_service import MAX_IMPORT_BYTES, preview_statement
+
+    user = get_authenticated_user()
+    if not user:
+        return jsonify({'success': False, 'error': 'Not authenticated'}), 401
+
+    uploaded = request.files.get('file')
+    if not uploaded or not uploaded.filename:
+        return jsonify({'success': False, 'error': 'Please choose a .csv or .xlsx file to upload.'}), 400
+
+    raw_bytes = uploaded.read(MAX_IMPORT_BYTES + 1)
+    if len(raw_bytes) > MAX_IMPORT_BYTES:
+        return jsonify({'success': False, 'error': 'File exceeds the 2 MB upload limit.'}), 400
+
+    column_map = None
+    raw_map = request.form.get('column_map')
+    if raw_map:
+        try:
+            column_map = json.loads(raw_map)
+        except ValueError:
+            return jsonify({'success': False, 'error': 'Invalid column mapping format.'}), 400
+
+    res = preview_statement(uploaded.filename, raw_bytes, user, column_map=column_map)
+    return jsonify(res), (200 if res.get('success') else 400)
+
+
+@transactions_bp.route('/transactions/import/commit', methods=['POST'])
+@require_feature('transaction_management', 'free')
+@csrf_protect
+@rate_limit(20, 60, 'tx_import')
+def api_import_statement_commit():
+    from services.entitlement_service import get_authenticated_user
+    from services.statement_import_service import commit_statement_rows
+
+    user = get_authenticated_user()
+    if not user:
+        return jsonify({'success': False, 'error': 'Not authenticated'}), 401
+
+    data = get_json_dict()
+    res = commit_statement_rows(data.get('transactions', []), user)
+    return jsonify(res), (200 if res.get('success') else 400)
