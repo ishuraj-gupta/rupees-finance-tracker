@@ -48,3 +48,10 @@ android/.gradle/
 android/build/
 android/app/build/
 android/local.properties
+
+# Local promotional media & generated guide artifacts
+*.mp4
+production_ad/
+Rupees_Finance_Tracker_*.pdf
+Rupees_Finance_Tracker_Advertisement_Subtitles.srt
+Rupees_Finance_Tracker_Voiceover_Script.txt
