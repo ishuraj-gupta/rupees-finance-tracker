@@ -11,6 +11,22 @@ from db.models import Transaction, User
 from services.entitlement_service import get_authenticated_user
 
 
+def resolve_workspace(explicit: str | None = None) -> str:
+    val = str(explicit or '').strip().lower()
+    if not val:
+        try:
+            from flask import has_request_context, request
+            if has_request_context():
+                val = (
+                    request.args.get('workspace')
+                    or request.headers.get('X-Workspace')
+                    or ''
+                ).strip().lower()
+        except Exception:
+            val = ''
+    return 'business' if val == 'business' else 'personal'
+
+
 def _tx_to_dict(tx: Transaction) -> dict:
     return {
         'id': tx.id,
@@ -26,6 +42,7 @@ def _tx_to_dict(tx: Transaction) -> dict:
         'gst_amount': round_money(tx.gst_amount, 2) if tx.gst_amount is not None else None,
         'gst_rate': tx.gst_rate,
         'source': tx.source or 'manual',
+        'workspace_type': getattr(tx, 'workspace_type', 'personal') or 'personal',
     }
 
 
@@ -71,6 +88,7 @@ class TransactionService:
                     gst_rate = float(rate)
                     gst_amount = float(round_decimal((amount_dec * rate) / Decimal('100'), 2))
 
+            workspace_type = resolve_workspace(data.get('workspace') or data.get('workspace_type'))
             tx = Transaction(
                 user_id=user.id,
                 type=tx_type,
@@ -84,6 +102,7 @@ class TransactionService:
                 gst_amount=gst_amount,
                 gst_rate=gst_rate,
                 source=source,
+                workspace_type=workspace_type,
                 client_request_id=client_request_id,
             )
             db.session.add(tx)
@@ -169,7 +188,8 @@ class TransactionService:
         return {'success': True}
 
     def _build_filtered_query(self, filters: dict | None, user: User):
-        q = Transaction.query.filter_by(user_id=user.id)
+        ws = resolve_workspace(filters.get('workspace') if filters else None)
+        q = Transaction.query.filter_by(user_id=user.id, workspace_type=ws)
         if filters:
             if filters.get('type') in ('income', 'expense'):
                 q = q.filter(Transaction.type == filters['type'])
@@ -229,8 +249,9 @@ class TransactionService:
         }
 
     @staticmethod
-    def _load_tx_tuples(user_id: int) -> list:
+    def _load_tx_tuples(user_id: int, workspace: str | None = None) -> list:
         """Fetch lightweight scalar column tuples to avoid ORM object hydration overhead."""
+        ws = resolve_workspace(workspace)
         return (
             db.session.query(
                 Transaction.type,
@@ -240,7 +261,7 @@ class TransactionService:
                 Transaction.month,
                 Transaction.gst_amount,
             )
-            .filter(Transaction.user_id == user_id)
+            .filter(Transaction.user_id == user_id, Transaction.workspace_type == ws)
             .all()
         )
 
@@ -692,7 +713,8 @@ class TransactionService:
         user = user or self._current_user()
         if not user:
             return {'success': False, 'error': 'Not authenticated'}
-        deleted = Transaction.query.filter_by(user_id=user.id).delete()
+        ws = resolve_workspace()
+        deleted = Transaction.query.filter_by(user_id=user.id, workspace_type=ws).delete()
         db.session.commit()
         log_audit('TRANSACTIONS_CLEARED', user_id=user.id, actor_email=user.email,
                   resource_type='transaction', details={'deleted_count': int(deleted or 0)})

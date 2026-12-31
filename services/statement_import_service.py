@@ -11,6 +11,7 @@ from openpyxl import load_workbook
 from core.finance_tracker import GST_RATES, INDIAN_CATEGORIES, round_decimal, round_money, to_decimal
 from db.database import db
 from db.models import Transaction, User
+from services.transaction_service import resolve_workspace
 
 MAX_IMPORT_BYTES = 2 * 1024 * 1024  # 2 MB
 MAX_IMPORT_ROWS = 1500
@@ -348,7 +349,8 @@ def preview_statement(filename: str, raw_bytes: bytes, user: User, column_map: d
             'error': 'Could not auto-detect Date and Amount columns. Please select the matching columns.',
         }
 
-    existing_txs = Transaction.query.filter_by(user_id=user.id).all()
+    ws = resolve_workspace()
+    existing_txs = Transaction.query.filter_by(user_id=user.id, workspace_type=ws).all()
     existing_req_ids = {t.client_request_id for t in existing_txs if t.client_request_id}
     existing_tuples = {
         (t.date, t.type, f"{round_decimal(to_decimal(t.amount), 2):.2f}", _desc_key(t.description or ''))
@@ -457,9 +459,10 @@ def commit_statement_rows(rows: list, user: User) -> dict:
     if len(rows) > MAX_IMPORT_ROWS:
         return {'success': False, 'error': f'Cannot import more than {MAX_IMPORT_ROWS} rows at once.'}
 
+    ws = resolve_workspace()
     existing_req_ids = {
         t.client_request_id
-        for t in Transaction.query.filter_by(user_id=user.id).with_entities(Transaction.client_request_id).all()
+        for t in Transaction.query.filter_by(user_id=user.id, workspace_type=ws).with_entities(Transaction.client_request_id).all()
         if t.client_request_id
     }
 
@@ -519,6 +522,7 @@ def commit_statement_rows(rows: list, user: User) -> dict:
                 gst_amount=gst_amount,
                 gst_rate=gst_rate,
                 source='statement_import',
+                workspace_type=ws,
                 client_request_id=client_req_id,
             ))
             imported += 1

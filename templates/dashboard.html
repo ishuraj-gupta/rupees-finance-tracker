@@ -35,6 +35,15 @@
                             {% if entitlements.is_admin %}Admin &amp; Your Finances{% elif entitlements.plan_id == 'premium' %}Your Finances · Premium{% elif entitlements.plan_id == 'pro' %}Your Finances · Pro{% else %}Your Finances{% endif %}
                         </h1>
                     </div>
+                    <div class="workspace-switcher">
+                        <div class="workspace-pill" role="group" aria-label="Workspace mode">
+                            <button type="button" id="wsBtnPersonal" class="workspace-pill-btn active" onclick="setWorkspace('personal')">Personal</button>
+                            <button type="button" id="wsBtnBusiness" class="workspace-pill-btn" onclick="setWorkspace('business')">Business</button>
+                        </div>
+                        <button type="button" id="businessProfileBtn" class="btn btn-secondary btn-sm" style="display: none;" onclick="openBusinessProfileModal()">
+                            <i data-lucide="building-2" class="icon-xs"></i> GST Profile
+                        </button>
+                    </div>
                 </div>
 
                 <div id="activeAnnouncementsBanner" style="margin-bottom: 16px; display: none;"></div>
@@ -418,6 +427,51 @@
                 <button type="button" id="commitImportBtn" class="btn btn-primary" onclick="commitStatementImport()" disabled>Import Selected (0)</button>
             </div>
         </div>
+    </div>
+</div>
+
+<!-- Business GST Profile Modal -->
+<div class="modal-backdrop" id="businessProfileModal" role="dialog" aria-modal="true" aria-labelledby="businessProfileTitle">
+    <div class="modal-card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title" id="businessProfileTitle">Business &amp; GST Profile</h2>
+                <p class="muted-note" style="margin-top: 2px;">Used for Business books, GST invoices, and CA reports.</p>
+            </div>
+            <button type="button" class="icon-delete-btn" onclick="closeBusinessProfileModal()" aria-label="Close modal">
+                <i data-lucide="x" class="icon-sm"></i>
+            </button>
+        </div>
+        <form onsubmit="saveBusinessProfile(event)" class="auth-form-stack">
+            <div class="field-group">
+                <label for="bizName">Startup / Business Name</label>
+                <input type="text" id="bizName" required maxlength="160" placeholder="Acme Tech Pvt Ltd">
+            </div>
+            <div class="field-group">
+                <label for="bizGstin">GSTIN (Optional, 15 chars)</label>
+                <input type="text" id="bizGstin" maxlength="15" placeholder="27ABCDE1234F1Z5" style="text-transform: uppercase;">
+            </div>
+            <div class="field-group">
+                <label for="bizPan">PAN (Optional, 10 chars)</label>
+                <input type="text" id="bizPan" maxlength="10" placeholder="ABCDE1234F" style="text-transform: uppercase;">
+            </div>
+            <div class="field-group">
+                <label for="bizState">State (for CGST/SGST vs IGST)</label>
+                <select id="bizState"></select>
+            </div>
+            <div class="field-group">
+                <label for="bizInvoicePrefix">Invoice Prefix</label>
+                <input type="text" id="bizInvoicePrefix" maxlength="16" value="INV-" placeholder="INV-">
+            </div>
+            <div class="field-group">
+                <label for="bizAddress">Registered Address (Optional)</label>
+                <input type="text" id="bizAddress" maxlength="300" placeholder="Bengaluru, Karnataka">
+            </div>
+            <div class="onboarding-actions">
+                <button type="button" class="btn btn-secondary" onclick="closeBusinessProfileModal()">Cancel</button>
+                <button type="submit" id="saveBizProfileBtn" class="btn btn-primary">Save Business Profile</button>
+            </div>
+        </form>
     </div>
 </div>
 
