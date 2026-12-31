@@ -7,7 +7,6 @@ from api import (
     auth,
     automation,
     budget,
-    business,
     currency,
     iou,
     loan,
@@ -32,4 +31,3 @@ api_bp.register_blueprint(announcements.announcements_bp)
 api_bp.register_blueprint(savings.savings_bp)
 api_bp.register_blueprint(iou.iou_bp)
 api_bp.register_blueprint(admin.admin_bp)
-api_bp.register_blueprint(business.business_bp)

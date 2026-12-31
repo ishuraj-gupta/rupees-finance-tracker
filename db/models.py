@@ -243,7 +243,6 @@ class Transaction(db.Model):
     gst_amount = db.Column(db.Float, nullable=True)
     gst_rate = db.Column(db.Float, nullable=True)
     source = db.Column(db.String(32), nullable=False, default='manual')
-    workspace_type = db.Column(db.String(16), nullable=False, default='personal', index=True)
     client_request_id = db.Column(db.String(64), nullable=True, index=True)
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at = db.Column(db.DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
@@ -803,22 +802,3 @@ class AdminEmailGrant(db.Model):
     __table_args__ = (
         db.UniqueConstraint('email', 'grant_type', name='uq_admin_email_grant_type'),
     )
-
-
-class BusinessProfile(db.Model):
-    __tablename__ = 'business_profiles'
-    id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), unique=True, nullable=False, index=True)
-    business_name = db.Column(db.String(160), nullable=False, default='')
-    legal_name = db.Column(db.String(160), nullable=False, default='')
-    gstin = db.Column(db.String(15), nullable=False, default='')
-    pan = db.Column(db.String(10), nullable=False, default='')
-    state_name = db.Column(db.String(80), nullable=False, default='')
-    state_code = db.Column(db.String(2), nullable=False, default='')
-    address = db.Column(db.String(300), nullable=False, default='')
-    email = db.Column(db.String(255), nullable=False, default='')
-    phone = db.Column(db.String(32), nullable=False, default='')
-    invoice_prefix = db.Column(db.String(16), nullable=False, default='INV-')
-    next_invoice_number = db.Column(db.Integer, nullable=False, default=1)
-    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
-    updated_at = db.Column(db.DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)

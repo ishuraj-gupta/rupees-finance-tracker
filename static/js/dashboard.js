@@ -71,8 +71,6 @@ const VIEW_ROUTES = {
     settings: '/settings',
 };
 
-let currentWorkspace = (typeof localStorage !== 'undefined' && localStorage.getItem('rf_workspace') === 'business') ? 'business' : 'personal';
-
 function getCsrfToken() {
     if (currentUser && currentUser.csrf_token) return currentUser.csrf_token;
     const meta = document.querySelector('meta[name="csrf-token"]')?.content || '';
@@ -84,9 +82,6 @@ function getCsrfToken() {
 async function apiFetch(url, options = {}) {
     const method = (options.method || 'GET').toUpperCase();
     const headers = new Headers(options.headers || {});
-    if (String(url).startsWith('/api/') && !headers.has('X-Workspace')) {
-        headers.set('X-Workspace', currentWorkspace);
-    }
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
         headers.set('X-CSRF-Token', getCsrfToken());
         if (!headers.has('Content-Type') && options.body && typeof options.body === 'string') {
@@ -1617,83 +1612,3 @@ async function commitStatementImport() {
         updateImportSelectionCount();
     }
 }
-
-/* ==========================================================================
-   Personal / Business Workspace Switcher & GST Profile
-   ========================================================================== */
-function syncWorkspaceUI() {
-    const pBtn = document.getElementById('wsBtnPersonal');
-    const bBtn = document.getElementById('wsBtnBusiness');
-    const profBtn = document.getElementById('businessProfileBtn');
-    if (pBtn) pBtn.classList.toggle('active', currentWorkspace === 'personal');
-    if (bBtn) bBtn.classList.toggle('active', currentWorkspace === 'business');
-    if (profBtn) profBtn.style.display = currentWorkspace === 'business' ? 'inline-flex' : 'none';
-}
-
-async function setWorkspace(ws) {
-    const next = ws === 'business' ? 'business' : 'personal';
-    if (next === currentWorkspace) return;
-    currentWorkspace = next;
-    try { localStorage.setItem('rf_workspace', next); } catch (_) {}
-    syncWorkspaceUI();
-    showNotification(`Switched to ${next === 'business' ? 'Business Books' : 'Personal Finances'}.`);
-    await loadAllData();
-}
-
-async function openBusinessProfileModal() {
-    const modal = document.getElementById('businessProfileModal');
-    if (!modal) return;
-    const { ok, data } = await apiFetch('/api/business/profile');
-    if (ok && data?.success) {
-        const stateSel = document.getElementById('bizState');
-        if (stateSel) {
-            stateSel.innerHTML = `<option value="">-- Select State --</option>` +
-                (data.states || []).map(s => `<option value="${escapeHtml(s.code)}">${escapeHtml(s.code)} — ${escapeHtml(s.name)}</option>`).join('');
-        }
-        const p = data.profile || {};
-        const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val || ''; };
-        setVal('bizName', p.business_name);
-        setVal('bizGstin', p.gstin);
-        setVal('bizPan', p.pan);
-        setVal('bizState', p.state_code);
-        setVal('bizInvoicePrefix', p.invoice_prefix || 'INV-');
-        setVal('bizAddress', p.address);
-    }
-    modal.classList.add('open');
-    if (window.lucide) lucide.createIcons();
-}
-
-function closeBusinessProfileModal() {
-    const modal = document.getElementById('businessProfileModal');
-    if (modal) modal.classList.remove('open');
-}
-
-async function saveBusinessProfile(e) {
-    if (e) e.preventDefault();
-    const btn = document.getElementById('saveBizProfileBtn');
-    if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
-    try {
-        const payload = {
-            business_name: document.getElementById('bizName')?.value.trim(),
-            gstin: document.getElementById('bizGstin')?.value.trim().toUpperCase(),
-            pan: document.getElementById('bizPan')?.value.trim().toUpperCase(),
-            state_code: document.getElementById('bizState')?.value.trim(),
-            invoice_prefix: document.getElementById('bizInvoicePrefix')?.value.trim(),
-            address: document.getElementById('bizAddress')?.value.trim(),
-        };
-        const { ok, data } = await apiFetch('/api/business/profile', {
-            method: 'PUT',
-            body: JSON.stringify(payload),
-        });
-        if (ok && data?.success) {
-            closeBusinessProfileModal();
-            showNotification('Business & GST profile saved.');
-        } else {
-            showNotification(data?.error || 'Could not save business profile.', 'error');
-        }
-    } finally {
-        if (btn) { btn.disabled = false; btn.textContent = 'Save Business Profile'; }
-    }
-}
-
-document.addEventListener('DOMContentLoaded', syncWorkspaceUI);

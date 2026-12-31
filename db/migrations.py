@@ -507,15 +507,6 @@ def _migration_014_savings_goals_and_iou_ledger(app):
     db.session.commit()
 
 
-def _migration_017_business_workspace(app):
-    inspector = inspect(db.engine)
-    if 'transactions' in inspector.get_table_names():
-        cols = {c['name'] for c in inspector.get_columns('transactions')}
-        if 'workspace_type' not in cols:
-            db.session.execute(text("ALTER TABLE transactions ADD COLUMN workspace_type VARCHAR(16) NOT NULL DEFAULT 'personal'"))
-    db.create_all()
-
-
 MIGRATIONS = [
     ('001_seed_roles_and_plans', 'Seed roles, Free/Pro/Premium plans, and feature entitlements', _migration_001_seed_roles_and_plans),
     ('002_import_legacy_json', 'Non-destructive import of legacy users.json and user_data JSON files', _migration_002_import_legacy_json),
@@ -533,7 +524,6 @@ MIGRATIONS = [
     ('014_savings_goals_and_iou_ledger', 'Add Savings Goals and IOU Ledger tables and idempotency indexes', _migration_014_savings_goals_and_iou_ledger),
     ('015_recurring_transactions', 'Add recurring_transactions table for scheduled auto-posting', lambda app: db.create_all()),
     ('016_admin_email_grants', 'Add admin_email_grants table for email-based admin and free all-access grants', lambda app: db.create_all()),
-    ('017_business_workspace_and_profile', 'Add workspace_type to transactions and business_profiles table', _migration_017_business_workspace),
 ]
 
 

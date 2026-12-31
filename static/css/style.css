@@ -1218,35 +1218,6 @@ button[type="submit"],
     font-size: 0.8rem;
 }
 
-.workspace-switcher {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-}
-.workspace-pill {
-    display: inline-flex;
-    padding: 3px;
-    background: var(--bg-subtle);
-    border: 1px solid var(--border-subtle);
-    border-radius: 999px;
-}
-.workspace-pill-btn {
-    border: none;
-    background: transparent;
-    color: var(--text-secondary);
-    font-size: 0.8rem;
-    font-weight: 600;
-    padding: 5px 12px;
-    border-radius: 999px;
-    cursor: pointer;
-    transition: background-color var(--transition-fast), color var(--transition-fast);
-}
-.workspace-pill-btn.active {
-    background: var(--brand-navy);
-    color: #FFFFFF;
-}
-
 .notification {
     position: fixed; top: 72px; right: 20px; padding: 11px 16px; border-radius: var(--radius-md);
     background: #0F172A; color: #FFFFFF; font-weight: 500; font-size: 0.84rem;
