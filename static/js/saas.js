@@ -773,7 +773,7 @@ async function applyBillingPromoCode() {
         if (ok && data?.success) {
             const sym = currency === 'USD' ? '$' : '₹';
             const saved = (Number(data.discount_cents || 0) / 100).toFixed(2);
-            const net = (Number(data.net_cents || 0) / 100).toFixed(2);
+            const net = (Number(data.net_amount_cents || 0) / 100).toFixed(2);
             if (feedback) {
                 feedback.innerHTML = `<div class="inline-alert ok"><strong>${escapeHtml(data.code)}</strong> applied for ${escapeHtml(planId.toUpperCase())} — You pay <strong>${sym}${net}</strong> (saved ${sym}${saved}).</div>`;
             }

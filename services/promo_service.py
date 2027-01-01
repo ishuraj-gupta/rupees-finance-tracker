@@ -160,4 +160,6 @@ class PromoService:
             net_amount_cents=max(0, int(net_cents or 0)),
         ))
         promo.total_redemptions = int(promo.total_redemptions or 0) + 1
+        if promo.max_redemptions is not None and promo.total_redemptions >= int(promo.max_redemptions):
+            promo.is_active = False
         db.session.flush()

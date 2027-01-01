@@ -655,6 +655,10 @@ def api_admin_create_promo():
         min_pur = max(0, _parse_int(data.get('min_purchase_cents'), default=0))
         max_disc = _parse_int(data.get('max_discount_cents'), allow_none=True)
         max_red = _parse_int(data.get('max_redemptions'), allow_none=True)
+        if max_red is None:
+            max_red = 1
+        if max_red < 1:
+            return jsonify({'success': False, 'error': 'max_redemptions must be at least 1.'}), 400
         per_user = max(1, _parse_int(data.get('per_user_limit'), default=1))
     except (TypeError, ValueError):
         return jsonify({'success': False, 'error': 'Numeric promo fields must be valid integers.'}), 400
@@ -675,7 +679,7 @@ def api_admin_create_promo():
         expires_at=_parse_iso(data.get('expires_at')),
         max_redemptions=max_red,
         per_user_limit=per_user,
-        one_time_use=bool(data.get('one_time_use', False)),
+        one_time_use=bool(data.get('one_time_use', True)),
         allow_stacking=False,
         restricted_user_ids_json=json.dumps(data.get('restricted_user_ids') or []),
         is_active=bool(data.get('is_active', True)),

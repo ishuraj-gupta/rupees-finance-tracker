@@ -404,7 +404,7 @@
                     <div class="adm-field"><label for="prCode">Code</label><input id="prCode" placeholder="e.g. SAVE20"></div>
                     <div class="adm-field"><label for="prType">Type</label><select id="prType"><option value="percent">Percent (%)</option><option value="fixed">Fixed (minor units)</option></select></div>
                     <div class="adm-field"><label for="prVal">Value</label><input id="prVal" type="number" placeholder="20"></div>
-                    <div class="adm-field"><label for="prMax">Max Uses</label><input id="prMax" type="number" placeholder="Optional"></div>
+                    <div class="adm-field"><label for="prMax">Max Uses</label><input id="prMax" type="number" value="1" min="1" placeholder="1 (one-time)"></div>
                     <div class="adm-field"><label for="prExp">Expires</label><input id="prExp" type="date"></div>
                     <button class="btn btn-primary btn-sm" onclick="window._admCreatePromo()">Create Promo</button>
                 </div>
@@ -429,7 +429,8 @@
                 code: document.getElementById('prCode').value,
                 discount_type: document.getElementById('prType').value,
                 discount_value: Number(document.getElementById('prVal').value || 0),
-                max_redemptions: document.getElementById('prMax').value || null,
+                max_redemptions: Math.max(1, Number(document.getElementById('prMax').value || 1)),
+                one_time_use: true,
                 expires_at: exp ? `${exp}T23:59:59Z` : null,
             }),
         });
