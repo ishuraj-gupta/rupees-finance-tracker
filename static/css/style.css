@@ -1167,6 +1167,32 @@ button[type="submit"],
     font-size: 0.78rem;
     color: var(--text-muted);
 }
+.promo-code-section {
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border-subtle);
+}
+.promo-code-label {
+    display: block;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin-bottom: 8px;
+}
+.promo-apply-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+    max-width: 520px;
+}
+.promo-apply-row input {
+    flex: 1 1 180px;
+    text-transform: uppercase;
+}
+.promo-apply-row select {
+    flex: 0 1 140px;
+}
 
 /* ==========================================================================
    Skeleton Loaders (Subtle Shimmer, Zero Layout Shift)

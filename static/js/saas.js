@@ -730,10 +730,11 @@ async function startCheckout(planId) {
     }
 
     const provider = document.querySelector('input[name="billingProvider"]:checked')?.value || 'razorpay';
+    const promoCode = (document.getElementById('billingPromoCode')?.value || '').trim().toUpperCase();
     const feedback = document.getElementById('gatewayFeedback');
     const { ok, data } = await apiFetch('/api/subscription/checkout', {
         method: 'POST',
-        body: JSON.stringify({ plan_id: planId, provider }),
+        body: JSON.stringify({ plan_id: planId, provider, promo_code: promoCode }),
     });
     if (ok && data.success) {
         if (data.checkout_url) {
@@ -746,6 +747,41 @@ async function startCheckout(planId) {
             feedback.innerHTML = `<div class="inline-alert warning"><strong>${escapeHtml(data.code || 'Payment Setup Needed')}:</strong> ${escapeHtml(data.error || 'Gateway unavailable')}</div>`;
         }
         showNotification(data.error || 'Payment gateway configuration required.', 'error');
+    }
+}
+
+async function applyBillingPromoCode() {
+    const codeInput = document.getElementById('billingPromoCode');
+    const planSel = document.getElementById('billingPromoPlan');
+    const feedback = document.getElementById('promoFeedback');
+    const btn = document.getElementById('applyPromoBtn');
+    const code = (codeInput?.value || '').trim().toUpperCase();
+    const planId = planSel?.value || 'pro';
+    const provider = document.querySelector('input[name="billingProvider"]:checked')?.value || 'razorpay';
+    const currency = provider === 'stripe' ? 'USD' : 'INR';
+
+    if (!code) {
+        if (feedback) feedback.innerHTML = `<div class="inline-alert warning">Please enter a promo code first.</div>`;
+        return;
+    }
+    if (btn) { btn.disabled = true; btn.textContent = 'Checking...'; }
+    try {
+        const { ok, data } = await apiFetch('/api/subscription/validate-promo', {
+            method: 'POST',
+            body: JSON.stringify({ code, plan_id: planId, currency }),
+        });
+        if (ok && data?.success) {
+            const sym = currency === 'USD' ? '$' : '₹';
+            const saved = (Number(data.discount_cents || 0) / 100).toFixed(2);
+            const net = (Number(data.net_cents || 0) / 100).toFixed(2);
+            if (feedback) {
+                feedback.innerHTML = `<div class="inline-alert ok"><strong>${escapeHtml(data.code)}</strong> applied for ${escapeHtml(planId.toUpperCase())} — You pay <strong>${sym}${net}</strong> (saved ${sym}${saved}).</div>`;
+            }
+        } else if (feedback) {
+            feedback.innerHTML = `<div class="inline-alert warning">${escapeHtml(data?.error || 'Invalid or expired promo code.')}</div>`;
+        }
+    } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Apply'; }
     }
 }
 
