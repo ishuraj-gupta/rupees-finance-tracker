@@ -752,11 +752,9 @@ async function startCheckout(planId) {
 
 async function applyBillingPromoCode() {
     const codeInput = document.getElementById('billingPromoCode');
-    const planSel = document.getElementById('billingPromoPlan');
     const feedback = document.getElementById('promoFeedback');
     const btn = document.getElementById('applyPromoBtn');
     const code = (codeInput?.value || '').trim().toUpperCase();
-    const planId = planSel?.value || 'pro';
     const provider = document.querySelector('input[name="billingProvider"]:checked')?.value || 'razorpay';
     const currency = provider === 'stripe' ? 'USD' : 'INR';
 
@@ -766,16 +764,25 @@ async function applyBillingPromoCode() {
     }
     if (btn) { btn.disabled = true; btn.textContent = 'Checking...'; }
     try {
-        const { ok, data } = await apiFetch('/api/subscription/validate-promo', {
+        let matchedPlan = 'pro';
+        let res = await apiFetch('/api/subscription/validate-promo', {
             method: 'POST',
-            body: JSON.stringify({ code, plan_id: planId, currency }),
+            body: JSON.stringify({ code, plan_id: 'pro', currency }),
         });
+        if ((!res.ok || !res.data?.success) && res.data?.code === 'PROMO_PLAN_NOT_ELIGIBLE') {
+            matchedPlan = 'premium';
+            res = await apiFetch('/api/subscription/validate-promo', {
+                method: 'POST',
+                body: JSON.stringify({ code, plan_id: 'premium', currency }),
+            });
+        }
+        const { ok, data } = res;
         if (ok && data?.success) {
             const sym = currency === 'USD' ? '$' : '₹';
             const saved = (Number(data.discount_cents || 0) / 100).toFixed(2);
             const net = (Number(data.net_amount_cents || 0) / 100).toFixed(2);
             if (feedback) {
-                feedback.innerHTML = `<div class="inline-alert ok"><strong>${escapeHtml(data.code)}</strong> applied for ${escapeHtml(planId.toUpperCase())} — You pay <strong>${sym}${net}</strong> (saved ${sym}${saved}).</div>`;
+                feedback.innerHTML = `<div class="inline-alert ok"><strong>${escapeHtml(data.code)}</strong> applied for ${escapeHtml(matchedPlan.toUpperCase())} — You pay <strong>${sym}${net}</strong> (saved ${sym}${saved}).</div>`;
             }
         } else if (feedback) {
             feedback.innerHTML = `<div class="inline-alert warning">${escapeHtml(data?.error || 'Invalid or expired promo code.')}</div>`;
