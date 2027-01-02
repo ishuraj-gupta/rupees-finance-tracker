@@ -11,9 +11,16 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
@@ -243,7 +250,31 @@ fun RupeesNativeApp(vm: MainViewModel) {
             }
         },
     ) { innerPadding ->
-        Box(Modifier.padding(innerPadding).fillMaxSize()) {
+        Column(Modifier.padding(innerPadding).fillMaxSize()) {
+            if (state.isOffline || state.pendingSyncCount > 0) {
+                Surface(
+                    color = Color(0xFFFFFBEB),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = buildString {
+                                append(if (state.isOffline) "Offline — using local phone cache" else "Online")
+                                if (state.pendingSyncCount > 0) append(" · ${state.pendingSyncCount} pending sync")
+                            },
+                            color = Color(0xFF92400E),
+                        )
+                        TextButton(onClick = vm::refreshAll) {
+                            Text("Sync")
+                        }
+                    }
+                }
+            }
+            Box(Modifier.weight(1f).fillMaxSize()) {
             val sub = activeSubPage
             if (sub != null) {
                 when (sub) {
@@ -336,6 +367,7 @@ fun RupeesNativeApp(vm: MainViewModel) {
                     )
                 }
             }
+        }
         }
     }
 

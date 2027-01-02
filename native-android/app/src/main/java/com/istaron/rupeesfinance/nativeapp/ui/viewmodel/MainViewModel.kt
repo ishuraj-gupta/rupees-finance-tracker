@@ -4,6 +4,9 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.istaron.rupeesfinance.nativeapp.data.local.CachedSnapshot
+import com.istaron.rupeesfinance.nativeapp.data.local.LocalCacheStore
+import com.istaron.rupeesfinance.nativeapp.data.local.PendingTransaction
 import com.istaron.rupeesfinance.nativeapp.data.model.AiPlanItem
 import com.istaron.rupeesfinance.nativeapp.data.model.AnalyticsData
 import com.istaron.rupeesfinance.nativeapp.data.model.BudgetItem
@@ -32,11 +35,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 data class MainUiState(
     val checkingSession: Boolean = true,
+    val isOffline: Boolean = false,
+    val pendingSyncCount: Int = 0,
     val user: UserProfile? = null,
     val googleConfigured: Boolean = true,
     val captcha: CaptchaChallenge = CaptchaChallenge(enabled = true),
@@ -69,6 +75,7 @@ data class MainUiState(
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = FinanceRepository(FinanceApiClient(app))
+    private val cache = LocalCacheStore(app)
 
     private val _ui = MutableStateFlow(MainUiState())
     val ui: StateFlow<MainUiState> = _ui.asStateFlow()
@@ -81,16 +88,82 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun bootstrap() {
         viewModelScope.launch {
-            _ui.update { it.copy(checkingSession = true, authError = null) }
-            val gOk = async { repo.isGoogleAuthConfigured() }
-            val session = repo.checkSession().getOrNull()
-            val googleConfigured = gOk.await()
-            if (session != null) {
-                _ui.update { it.copy(checkingSession = false, user = session, googleConfigured = googleConfigured) }
-                refreshAll()
+            val snap = cache.loadSnapshot()
+            val pending = cache.loadPendingTransactions()
+            if (snap.user != null) {
+                val pendingTxItems = pending.map { p ->
+                    TransactionItem(
+                        id = -((p.localId % 1_000_000L).toInt() + 1),
+                        type = p.type,
+                        amount = p.amount,
+                        category = p.category,
+                        date = p.date,
+                        description = "${p.description} (Pending Sync)".trim(),
+                    )
+                }
+                _ui.update {
+                    it.copy(
+                        checkingSession = false,
+                        user = snap.user,
+                        stats = snap.stats,
+                        transactions = pendingTxItems + snap.transactions,
+                        budgets = snap.budgets,
+                        goals = snap.goals,
+                        ious = snap.ious,
+                        recurringRules = snap.recurringRules,
+                        pendingSyncCount = pending.size,
+                    )
+                }
             } else {
-                _ui.update { it.copy(checkingSession = false, user = null, googleConfigured = googleConfigured) }
-                refreshCaptcha()
+                _ui.update { it.copy(checkingSession = true, authError = null) }
+            }
+
+            val gOk = async { repo.isGoogleAuthConfigured() }
+            val sessionRes = repo.checkSession()
+            val googleConfigured = gOk.await()
+
+            sessionRes.onSuccess { session ->
+                if (session != null) {
+                    _ui.update {
+                        it.copy(
+                            checkingSession = false,
+                            isOffline = false,
+                            user = session,
+                            googleConfigured = googleConfigured,
+                        )
+                    }
+                    refreshAll()
+                } else {
+                    cache.clearAll()
+                    _ui.update {
+                        MainUiState(
+                            checkingSession = false,
+                            user = null,
+                            googleConfigured = googleConfigured,
+                        )
+                    }
+                    refreshCaptcha()
+                }
+            }.onFailure { err ->
+                if (snap.user != null && err is IOException) {
+                    _ui.update {
+                        it.copy(
+                            checkingSession = false,
+                            isOffline = true,
+                            googleConfigured = googleConfigured,
+                        )
+                    }
+                } else {
+                    _ui.update {
+                        it.copy(
+                            checkingSession = false,
+                            isOffline = (err is IOException),
+                            user = snap.user,
+                            googleConfigured = googleConfigured,
+                        )
+                    }
+                    if (snap.user == null) refreshCaptcha()
+                }
             }
         }
     }
@@ -198,6 +271,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun logout() {
         viewModelScope.launch {
             repo.logout()
+            cache.clearAll()
             _ui.update { MainUiState(checkingSession = false, user = null, googleConfigured = it.googleConfigured) }
             refreshCaptcha()
         }
@@ -206,6 +280,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshAll() {
         viewModelScope.launch {
             _ui.update { it.copy(dashboardLoading = true) }
+
+            // Flush any offline-queued transactions before fetching fresh state
+            val pending = cache.loadPendingTransactions()
+            if (pending.isNotEmpty()) {
+                val remaining = mutableListOf<PendingTransaction>()
+                for (p in pending) {
+                    val syncRes = repo.addTransaction(
+                        type = p.type,
+                        amount = p.amount,
+                        category = p.category,
+                        date = p.date,
+                        description = p.description,
+                        clientRequestId = "mob_${p.localId}",
+                    )
+                    if (syncRes.isFailure) remaining.add(p)
+                }
+                cache.savePendingTransactions(remaining)
+            }
+
             val month = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy-MM"))
             val statsD = async { repo.fetchStats() }
             val txsD = async { repo.fetchTransactions(150) }
@@ -221,17 +314,46 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val sessD = async { repo.fetchSessions() }
             val meD = async { repo.checkSession() }
 
+            val statsRes = statsD.await()
+            val txsRes = txsD.await()
+            val networkFailed = statsRes.exceptionOrNull() is IOException || txsRes.exceptionOrNull() is IOException
+            val remainingPending = cache.loadPendingTransactions()
+
             _ui.update { s ->
+                val freshUser = meD.await().getOrNull() ?: s.user
+                val freshStats = statsRes.getOrDefault(s.stats)
+                val freshTxs = txsRes.getOrDefault(s.transactions)
+                val freshBudgets = budgetsD.await().getOrDefault(s.budgets)
+                val freshGoals = goalsD.await().getOrDefault(s.goals)
+                val freshIous = iousD.await().getOrDefault(s.ious)
+                val freshRules = recD.await().getOrDefault(s.recurringRules)
+
+                if (!networkFailed && freshUser != null) {
+                    cache.saveSnapshot(
+                        CachedSnapshot(
+                            user = freshUser,
+                            stats = freshStats,
+                            transactions = freshTxs,
+                            budgets = freshBudgets,
+                            goals = freshGoals,
+                            ious = freshIous,
+                            recurringRules = freshRules,
+                        ),
+                    )
+                }
+
                 s.copy(
                     dashboardLoading = false,
-                    user = meD.await().getOrNull() ?: s.user,
-                    stats = statsD.await().getOrDefault(s.stats),
-                    transactions = txsD.await().getOrDefault(s.transactions),
+                    isOffline = networkFailed,
+                    pendingSyncCount = remainingPending.size,
+                    user = freshUser,
+                    stats = freshStats,
+                    transactions = freshTxs,
                     analytics = analyticsD.await().getOrDefault(s.analytics),
-                    budgets = budgetsD.await().getOrDefault(s.budgets),
-                    goals = goalsD.await().getOrDefault(s.goals),
-                    ious = iousD.await().getOrDefault(s.ious),
-                    recurringRules = recD.await().getOrDefault(s.recurringRules),
+                    budgets = freshBudgets,
+                    goals = freshGoals,
+                    ious = freshIous,
+                    recurringRules = freshRules,
                     aiPlans = aiD.await().getOrDefault(s.aiPlans),
                     reports = repD.await().getOrDefault(s.reports),
                     plans = plansD.await().getOrDefault(s.plans),
@@ -261,10 +383,43 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             repo.addTransaction(type, amount, category, cleanDate, description)
                 .onSuccess {
-                    _ui.update { it.copy(message = "Transaction saved.") }
+                    _ui.update { it.copy(isOffline = false, message = "Transaction saved.") }
                     refreshAll()
                 }
-                .onFailure { err -> _ui.update { it.copy(message = err.message ?: "Failed to save.") } }
+                .onFailure { err ->
+                    if (err is IOException) {
+                        val localId = System.currentTimeMillis()
+                        cache.queuePendingTransaction(
+                            PendingTransaction(localId, type, amount, category, cleanDate, description),
+                        )
+                        val pendingItem = TransactionItem(
+                            id = -((localId % 1_000_000L).toInt() + 1),
+                            type = type,
+                            amount = amount,
+                            category = category,
+                            date = cleanDate,
+                            description = "${description.ifBlank { category }} (Offline Pending Sync)",
+                        )
+                        _ui.update { s ->
+                            val newInc = s.stats.income + if (type == "income") amount else 0.0
+                            val newExp = s.stats.expense + if (type == "expense") amount else 0.0
+                            s.copy(
+                                isOffline = true,
+                                pendingSyncCount = cache.loadPendingTransactions().size,
+                                transactions = listOf(pendingItem) + s.transactions,
+                                stats = s.stats.copy(
+                                    income = newInc,
+                                    expense = newExp,
+                                    savings = newInc - newExp,
+                                    transactionCount = s.stats.transactionCount + 1,
+                                ),
+                                message = "Saved offline — will sync automatically when connected.",
+                            )
+                        }
+                    } else {
+                        _ui.update { it.copy(message = err.message ?: "Failed to save.") }
+                    }
+                }
         }
     }
 

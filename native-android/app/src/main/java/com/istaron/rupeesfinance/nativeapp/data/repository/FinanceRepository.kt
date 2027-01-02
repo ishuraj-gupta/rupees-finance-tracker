@@ -270,7 +270,14 @@ class FinanceRepository(private val api: FinanceApiClient) {
         }
     }
 
-    suspend fun addTransaction(type: String, amount: Double, category: String, date: String, description: String): Result<Unit> =
+    suspend fun addTransaction(
+        type: String,
+        amount: Double,
+        category: String,
+        date: String,
+        description: String,
+        clientRequestId: String? = null,
+    ): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val payload = JSONObject().apply {
@@ -279,6 +286,7 @@ class FinanceRepository(private val api: FinanceApiClient) {
                     put("category", category)
                     put("date", date)
                     put("description", description)
+                    if (!clientRequestId.isNullOrBlank()) put("client_request_id", clientRequestId)
                 }
                 val (code, json) = api.postJson("/api/transaction", payload)
                 if (code !in 200..299 || !json.optBoolean("success", false)) {
