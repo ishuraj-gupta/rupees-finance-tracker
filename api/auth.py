@@ -356,10 +356,17 @@ def api_google_login():
     intent = (request.args.get('intent') or 'login').strip().lower()
     if intent not in ('login', 'register'):
         intent = 'login'
+    client_mode = 'android' if (request.args.get('client') or '').strip().lower() == 'android' else 'web'
 
     cache_set(
         f'g_oauth:{state}',
-        json.dumps({'nonce': nonce, 'code_verifier': code_verifier, 'redirect_uri': redirect_uri, 'intent': intent}),
+        json.dumps({
+            'nonce': nonce,
+            'code_verifier': code_verifier,
+            'redirect_uri': redirect_uri,
+            'intent': intent,
+            'client': client_mode,
+        }),
         ttl_seconds=600,
     )
 
@@ -391,10 +398,17 @@ def api_google_callback():
         return redirect('/login?auth_error=google_code_missing')
 
     oauth_ctx = json.loads(raw_oauth)
+    is_android = oauth_ctx.get('client') == 'android'
+
+    def _err_redirect(err_code: str):
+        if is_android:
+            return redirect(f'rupeesfinance://auth/callback?error={err_code}')
+        return redirect(f'/login?auth_error={err_code}')
+
     client_id = current_app.config.get('GOOGLE_OAUTH_CLIENT_ID', '')
     client_secret = current_app.config.get('GOOGLE_OAUTH_CLIENT_SECRET', '')
     if not client_id or not client_secret:
-        return redirect('/login?auth_error=google_not_configured')
+        return _err_redirect('google_not_configured')
 
     try:
         breaker = get_breaker('google_oauth', failure_threshold=5, recovery_timeout=30.0)
@@ -419,20 +433,20 @@ def api_google_callback():
         access_token = token_json.get('access_token')
         id_token_jwt = token_json.get('id_token')
         if token_resp.status_code >= 400 or (not access_token and not id_token_jwt):
-            return redirect('/login?auth_error=google_token_failed')
+            return _err_redirect('google_token_failed')
 
         profile = {}
         if not id_token_jwt:
-            return redirect('/login?auth_error=google_token_failed')
+            return _err_redirect('google_token_failed')
         try:
             profile = _verify_google_id_token(id_token_jwt, client_id, oauth_ctx['nonce'])
         except Exception:
-            return redirect('/login?auth_error=google_token_failed')
+            return _err_redirect('google_token_failed')
 
         if not profile.get('email') or not profile.get('sub'):
-            return redirect('/login?auth_error=google_profile_failed')
+            return _err_redirect('google_profile_failed')
         if profile.get('email_verified') is not True:
-            return redirect('/login?auth_error=google_email_unverified')
+            return _err_redirect('google_email_unverified')
 
         result = auth_service.login_or_register_google_user(
             google_sub=str(profile['sub']),
@@ -448,7 +462,12 @@ def api_google_callback():
                 err_code = 'google_account_suspended'
             else:
                 err_code = 'google_login_failed'
-            return redirect(f'/login?auth_error={err_code}')
+            return _err_redirect(err_code)
+
+        if is_android:
+            mob_code = secrets.token_urlsafe(32)
+            cache_set(f'g_mob:{mob_code}', json.dumps(result), ttl_seconds=60)
+            return redirect(f'rupeesfinance://auth/callback?code={mob_code}')
 
         tokens = result.pop('_tokens', None)
         resp = make_response(redirect(result.get('redirect_url') or '/dashboard'))
@@ -456,7 +475,24 @@ def api_google_callback():
             set_auth_cookies(resp, tokens['access_token'], tokens['refresh_token'], tokens['csrf_token'], tokens['cookie_days'])
         return resp
     except Exception:
-        return redirect('/login?auth_error=google_network_error')
+        return _err_redirect('google_network_error')
+
+
+@auth_bp.route('/auth/google/mobile-exchange', methods=['POST'])
+@rate_limit(20, 60, 'google_mobile_exch')
+def api_google_mobile_exchange():
+    data = get_json_dict()
+    mob_code = str(data.get('code') or '').strip()
+    if not mob_code or len(mob_code) > 128:
+        return jsonify({'success': False, 'error': 'Invalid mobile OAuth exchange code.'}), 400
+    raw = cache_pop(f'g_mob:{mob_code}')
+    if not raw:
+        return jsonify({'success': False, 'error': 'Google sign-in session expired. Please try again.'}), 401
+    try:
+        result = json.loads(raw)
+    except ValueError:
+        return jsonify({'success': False, 'error': 'Corrupted sign-in payload.'}), 400
+    return _attach_tokens_and_respond(result, 200)
 
 
 # =============================================================================
