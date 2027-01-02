@@ -166,7 +166,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         viewModelScope.launch {
-            repo.contributeGoal(goalUid, amount)
+            repo.contributeToGoal(goalUid, amount)
                 .onSuccess {
                     _ui.update { it.copy(message = "Contribution added to goal.") }
                     refreshDashboard()
