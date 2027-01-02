@@ -8,12 +8,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Handshake
-import androidx.compose.material.icons.filled.Logout
-import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -93,6 +93,7 @@ fun RupeesNativeApp(vm: MainViewModel) {
             error = state.authError,
             onRefreshCaptcha = vm::refreshCaptcha,
             onLogin = vm::login,
+            onRegister = vm::register,
         )
         return
     }
@@ -109,7 +110,7 @@ fun RupeesNativeApp(vm: MainViewModel) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh")
                     }
                     IconButton(onClick = vm::logout) {
-                        Icon(Icons.Default.Logout, contentDescription = "Sign Out")
+                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Sign Out")
                     }
                 },
             )
@@ -136,7 +137,7 @@ fun RupeesNativeApp(vm: MainViewModel) {
                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    icon = { Icon(Icons.Default.ReceiptLong, contentDescription = "Transactions") },
+                    icon = { Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = "Transactions") },
                     label = { Text("Ledger") },
                 )
                 NavigationBarItem(
@@ -158,7 +159,12 @@ fun RupeesNativeApp(vm: MainViewModel) {
             when (selectedTab) {
                 0 -> OverviewTab(stats = state.stats, recent = state.transactions, onDeleteTx = vm::deleteTransaction)
                 1 -> TransactionsTab(transactions = state.transactions, onDeleteTx = vm::deleteTransaction)
-                2 -> GoalsAndBudgetsTab(budgets = state.budgets, goals = state.goals, onContribute = vm::contributeGoal)
+                2 -> GoalsAndBudgetsTab(
+                    budgets = state.budgets,
+                    goals = state.goals,
+                    onCreateGoal = vm::createGoal,
+                    onContribute = vm::contributeGoal,
+                )
                 3 -> IouTab(ious = state.ious)
             }
         }
@@ -167,8 +173,8 @@ fun RupeesNativeApp(vm: MainViewModel) {
     if (showAddDialog) {
         AddTransactionDialog(
             onDismiss = { showAddDialog = false },
-            onSave = { type, amount, category, desc ->
-                vm.addTransaction(type, amount, category, desc)
+            onSave = { type, amount, category, date, desc ->
+                vm.addTransaction(type, amount, category, date, desc)
                 showAddDialog = false
             },
         )

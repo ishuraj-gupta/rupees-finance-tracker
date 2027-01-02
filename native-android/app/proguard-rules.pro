@@ -1,3 +1,5 @@
 -dontwarn okhttp3.**
 -dontwarn okio.**
+-keep class com.istaron.rupeesfinance.nativeapp.** { *; }
+-keep class coil.** { *; }
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod

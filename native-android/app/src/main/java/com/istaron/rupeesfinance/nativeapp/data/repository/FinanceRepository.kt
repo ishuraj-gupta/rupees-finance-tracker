@@ -16,25 +16,35 @@ class FinanceRepository(private val api: FinanceApiClient) {
 
     suspend fun checkSession(): Result<UserProfile?> = withContext(Dispatchers.IO) {
         runCatching {
-            val (code, json) = api.getJson("/api/auth/me")
-            if (code == 200 && json.optBoolean("authenticated", false)) {
-                val u = json.optJSONObject("user") ?: JSONObject()
-                api.setCsrfToken(u.optString("csrf_token", json.optString("csrf_token", "")))
+            val (code, json) = api.getJson("/api/auth/me", allowRefresh = false)
+            if (code == 200 && json.optString("username", "").isNotBlank()) {
                 val ent = json.optJSONObject("entitlements")
                 UserProfile(
-                    username = u.optString("username", "User"),
-                    email = u.optString("email", ""),
+                    username = json.optString("username", "User"),
+                    email = json.optString("email", ""),
                     planId = ent?.optString("plan_id", "free") ?: "free",
                 )
             } else {
-                null
+                // Attempt silent refresh if refresh cookie exists
+                val (_, _) = api.postJson("/api/auth/refresh", JSONObject(), allowRefresh = false)
+                val (code2, json2) = api.getJson("/api/auth/me", allowRefresh = false)
+                if (code2 == 200 && json2.optString("username", "").isNotBlank()) {
+                    val ent2 = json2.optJSONObject("entitlements")
+                    UserProfile(
+                        username = json2.optString("username", "User"),
+                        email = json2.optString("email", ""),
+                        planId = ent2?.optString("plan_id", "free") ?: "free",
+                    )
+                } else {
+                    null
+                }
             }
         }
     }
 
     suspend fun fetchCaptcha(): Result<CaptchaChallenge> = withContext(Dispatchers.IO) {
         runCatching {
-            val (_, json) = api.getJson("/api/auth/captcha")
+            val (_, json) = api.getJson("/api/auth/captcha", allowRefresh = false)
             CaptchaChallenge(
                 enabled = json.optBoolean("enabled", true),
                 mode = json.optString("mode", "svg"),
@@ -58,13 +68,13 @@ class FinanceRepository(private val api: FinanceApiClient) {
                 put("captcha_token", captchaToken)
                 put("captcha_answer", captchaAnswer.trim())
             }
-            val (code, json) = api.postJson("/api/login", payload)
+            val (code, json) = api.postJson("/api/login", payload, allowRefresh = false)
             if (code in 200..299 && json.optBoolean("success", false)) {
-                val u = json.optJSONObject("user") ?: JSONObject()
+                val ent = json.optJSONObject("entitlements")
                 UserProfile(
-                    username = u.optString("username", identifier),
-                    email = u.optString("email", ""),
-                    planId = u.optString("plan_id", "free"),
+                    username = json.optString("username", identifier.trim()),
+                    email = json.optString("email", ""),
+                    planId = ent?.optString("plan_id", "free") ?: "free",
                 )
             } else {
                 throw IllegalStateException(json.optString("error", "Sign in failed ($code)"))
@@ -72,8 +82,37 @@ class FinanceRepository(private val api: FinanceApiClient) {
         }
     }
 
+    suspend fun register(
+        username: String,
+        email: String,
+        password: String,
+        captchaToken: String,
+        captchaAnswer: String,
+    ): Result<UserProfile> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = JSONObject().apply {
+                put("username", username.trim())
+                put("email", email.trim())
+                put("password", password)
+                put("captcha_token", captchaToken)
+                put("captcha_answer", captchaAnswer.trim())
+            }
+            val (code, json) = api.postJson("/api/register", payload, allowRefresh = false)
+            if (code in 200..299 && json.optBoolean("success", false)) {
+                val ent = json.optJSONObject("entitlements")
+                UserProfile(
+                    username = json.optString("username", username.trim()),
+                    email = json.optString("email", email.trim()),
+                    planId = ent?.optString("plan_id", "free") ?: "free",
+                )
+            } else {
+                throw IllegalStateException(json.optString("error", "Registration failed ($code)"))
+            }
+        }
+    }
+
     suspend fun logout() = withContext(Dispatchers.IO) {
-        runCatching { api.postJson("/api/logout", JSONObject()) }
+        runCatching { api.postJson("/api/logout", JSONObject(), allowRefresh = false) }
         api.cookieJar.clear()
     }
 
@@ -105,7 +144,7 @@ class FinanceRepository(private val api: FinanceApiClient) {
                             id = o.getInt("id"),
                             type = o.optString("type", "expense"),
                             amount = o.optDouble("amount", 0.0),
-                            category = o.optString("category", "Other"),
+                            category = o.optString("category", "Other Expenses"),
                             date = o.optString("date", ""),
                             description = o.optString("description", ""),
                         ),
@@ -148,10 +187,10 @@ class FinanceRepository(private val api: FinanceApiClient) {
 
     suspend fun fetchBudgets(month: String): Result<List<BudgetItem>> = withContext(Dispatchers.IO) {
         runCatching {
-            val (code, json) = api.getJson("/api/budgets?month=$month")
-            if (code !in 200..299) return@runCatching emptyList()
+            val (code, json) = api.getJson("/api/budget/progress/$month")
+            if (code !in 200..299 || !json.optBoolean("success", false)) return@runCatching emptyList()
             val progress = json.optJSONObject("progress") ?: return@runCatching emptyList()
-            val cats = progress.optJSONObject("categories") ?: return@runCatching emptyList()
+            val cats = progress.optJSONObject("category_progress") ?: return@runCatching emptyList()
             val list = mutableListOf<BudgetItem>()
             val keys = cats.keys()
             while (keys.hasNext()) {
@@ -161,7 +200,7 @@ class FinanceRepository(private val api: FinanceApiClient) {
                     BudgetItem(
                         category = k,
                         limitAmount = c.optDouble("budget", 0.0),
-                        spentAmount = c.optDouble("spent", 0.0),
+                        spentAmount = c.optDouble("actual", 0.0),
                         pct = c.optDouble("percentage", 0.0),
                     ),
                 )
@@ -173,7 +212,7 @@ class FinanceRepository(private val api: FinanceApiClient) {
     suspend fun fetchSavingsGoals(): Result<List<SavingsGoalItem>> = withContext(Dispatchers.IO) {
         runCatching {
             val (code, json) = api.getJson("/api/savings/goals")
-            if (code !in 200..299) return@runCatching emptyList()
+            if (code !in 200..299 || !json.optBoolean("success", false)) return@runCatching emptyList()
             val arr = json.optJSONArray("goals") ?: return@runCatching emptyList()
             buildList {
                 for (i in 0 until arr.length()) {
@@ -183,10 +222,10 @@ class FinanceRepository(private val api: FinanceApiClient) {
                             goalUid = o.optString("goal_uid", ""),
                             name = o.optString("name", "Goal"),
                             targetAmount = o.optDouble("target_amount", 0.0),
-                            savedAmount = o.optDouble("current_saved_amount", 0.0),
+                            savedAmount = o.optDouble("current_amount", 0.0),
                             remainingAmount = o.optDouble("remaining_amount", 0.0),
-                            progressPct = o.optDouble("progress_percentage", 0.0),
-                            status = o.optString("status", "active"),
+                            progressPct = o.optDouble("progress_pct", 0.0),
+                            status = o.optString("effective_status", o.optString("status", "active")),
                             targetDate = o.optString("target_date", ""),
                         ),
                     )
@@ -195,13 +234,28 @@ class FinanceRepository(private val api: FinanceApiClient) {
         }
     }
 
+    suspend fun createSavingsGoal(name: String, targetAmount: Double, targetDate: String?): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = JSONObject().apply {
+                put("name", name.trim())
+                put("target_amount", targetAmount)
+                if (!targetDate.isNullOrBlank()) put("target_date", targetDate.trim())
+            }
+            val (code, json) = api.postJson("/api/savings/goals", payload)
+            if (code !in 200..299 || !json.optBoolean("success", false)) {
+                throw IllegalStateException(json.optString("error", "Could not create savings goal"))
+            }
+        }
+    }
+
     suspend fun contributeToGoal(goalUid: String, amount: Double): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val payload = JSONObject().apply {
+                put("entry_type", "contribution")
                 put("amount", amount)
-                put("payment_source", "UPI")
+                put("source", "UPI")
             }
-            val (code, json) = api.postJson("/api/savings/goals/$goalUid/contribute", payload)
+            val (code, json) = api.postJson("/api/savings/goals/$goalUid/entries", payload)
             if (code !in 200..299 || !json.optBoolean("success", false)) {
                 throw IllegalStateException(json.optString("error", "Contribution failed"))
             }
@@ -211,7 +265,7 @@ class FinanceRepository(private val api: FinanceApiClient) {
     suspend fun fetchIous(): Result<List<IouItem>> = withContext(Dispatchers.IO) {
         runCatching {
             val (code, json) = api.getJson("/api/iou/transactions?filter=all")
-            if (code !in 200..299) return@runCatching emptyList()
+            if (code !in 200..299 || !json.optBoolean("success", false)) return@runCatching emptyList()
             val arr = json.optJSONArray("transactions") ?: return@runCatching emptyList()
             buildList {
                 for (i in 0 until arr.length()) {

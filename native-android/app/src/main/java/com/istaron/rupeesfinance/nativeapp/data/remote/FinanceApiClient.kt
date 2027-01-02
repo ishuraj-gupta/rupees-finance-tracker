@@ -33,25 +33,52 @@ class FinanceApiClient(context: Context) {
         return fromCookie.ifBlank { csrfTokenCache }
     }
 
-    fun getJson(path: String): Pair<Int, JSONObject> {
+    private fun tryRefreshSession(): Boolean {
+        val req = Request.Builder()
+            .url("$baseUrl/api/auth/refresh")
+            .addHeader("X-CSRF-Token", resolveCsrf())
+            .post("{}".toRequestBody(jsonMedia))
+            .build()
+        return runCatching {
+            client.newCall(req).execute().use { resp ->
+                resp.isSuccessful
+            }
+        }.getOrDefault(false)
+    }
+
+    fun getJson(path: String, allowRefresh: Boolean = true): Pair<Int, JSONObject> {
         val req = Request.Builder()
             .url("$baseUrl$path")
             .get()
             .build()
         client.newCall(req).execute().use { resp ->
+            if (resp.code == 401 && allowRefresh && !path.startsWith("/api/auth/")) {
+                resp.close()
+                if (tryRefreshSession()) {
+                    return getJson(path, allowRefresh = false)
+                }
+            }
             val raw = resp.body?.string().orEmpty()
             val json = runCatching { JSONObject(raw) }.getOrDefault(JSONObject())
+            val csrf = json.optString("csrf_token", "")
+            if (csrf.isNotBlank()) setCsrfToken(csrf)
             return resp.code to json
         }
     }
 
-    fun postJson(path: String, body: JSONObject): Pair<Int, JSONObject> {
+    fun postJson(path: String, body: JSONObject, allowRefresh: Boolean = true): Pair<Int, JSONObject> {
         val req = Request.Builder()
             .url("$baseUrl$path")
             .addHeader("X-CSRF-Token", resolveCsrf())
             .post(body.toString().toRequestBody(jsonMedia))
             .build()
         client.newCall(req).execute().use { resp ->
+            if (resp.code == 401 && allowRefresh && path != "/api/login" && path != "/api/register" && !path.startsWith("/api/auth/")) {
+                resp.close()
+                if (tryRefreshSession()) {
+                    return postJson(path, body, allowRefresh = false)
+                }
+            }
             val raw = resp.body?.string().orEmpty()
             val json = runCatching { JSONObject(raw) }.getOrDefault(JSONObject())
             val newCsrf = json.optString("csrf_token", "")
@@ -60,13 +87,19 @@ class FinanceApiClient(context: Context) {
         }
     }
 
-    fun deleteJson(path: String): Pair<Int, JSONObject> {
+    fun deleteJson(path: String, allowRefresh: Boolean = true): Pair<Int, JSONObject> {
         val req = Request.Builder()
             .url("$baseUrl$path")
             .addHeader("X-CSRF-Token", resolveCsrf())
             .delete()
             .build()
         client.newCall(req).execute().use { resp ->
+            if (resp.code == 401 && allowRefresh) {
+                resp.close()
+                if (tryRefreshSession()) {
+                    return deleteJson(path, allowRefresh = false)
+                }
+            }
             val raw = resp.body?.string().orEmpty()
             val json = runCatching { JSONObject(raw) }.getOrDefault(JSONObject())
             return resp.code to json

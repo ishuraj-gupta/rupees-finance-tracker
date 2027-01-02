@@ -91,6 +91,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun register(username: String, email: String, password: String, captchaAnswer: String) {
+        if (username.isBlank() || email.isBlank() || password.isBlank()) {
+            _ui.update { it.copy(authError = "Username, email, and password are required.") }
+            return
+        }
+        viewModelScope.launch {
+            _ui.update { it.copy(authLoading = true, authError = null) }
+            val res = repo.register(
+                username = username,
+                email = email,
+                password = password,
+                captchaToken = _ui.value.captcha.captchaToken,
+                captchaAnswer = captchaAnswer,
+            )
+            res.onSuccess { user ->
+                _ui.update { it.copy(authLoading = false, user = user, authError = null) }
+                refreshDashboard()
+            }.onFailure { err ->
+                _ui.update { it.copy(authLoading = false, authError = err.message ?: "Registration failed") }
+                refreshCaptcha()
+            }
+        }
+    }
+
     fun logout() {
         viewModelScope.launch {
             repo.logout()
@@ -127,15 +151,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun addTransaction(type: String, amountText: String, category: String, description: String) {
+    fun addTransaction(type: String, amountText: String, category: String, date: String, description: String) {
         val amount = amountText.toDoubleOrNull()
         if (amount == null || amount <= 0.0) {
             _ui.update { it.copy(message = "Enter a valid amount greater than 0.") }
             return
         }
-        val today = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
+        val cleanDate = date.trim().ifBlank { LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE) }
         viewModelScope.launch {
-            repo.addTransaction(type, amount, category, today, description)
+            repo.addTransaction(type, amount, category, cleanDate, description)
                 .onSuccess {
                     _ui.update { it.copy(message = "Transaction saved.") }
                     refreshDashboard()
@@ -155,6 +179,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 .onFailure { err ->
                     _ui.update { it.copy(message = err.message ?: "Could not delete transaction.") }
+                }
+        }
+    }
+
+    fun createGoal(name: String, targetText: String, targetDate: String) {
+        val target = targetText.toDoubleOrNull()
+        if (name.isBlank() || target == null || target <= 0.0) {
+            _ui.update { it.copy(message = "Enter a valid goal name and target amount.") }
+            return
+        }
+        viewModelScope.launch {
+            repo.createSavingsGoal(name, target, targetDate.ifBlank { null })
+                .onSuccess {
+                    _ui.update { it.copy(message = "Savings goal created.") }
+                    refreshDashboard()
+                }
+                .onFailure { err ->
+                    _ui.update { it.copy(message = err.message ?: "Could not create goal.") }
                 }
         }
     }

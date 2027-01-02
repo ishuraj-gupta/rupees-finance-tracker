@@ -31,6 +31,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,7 +72,11 @@ fun LoginScreen(
     error: String?,
     onRefreshCaptcha: () -> Unit,
     onLogin: (String, String, String) -> Unit,
+    onRegister: (String, String, String, String) -> Unit,
 ) {
+    var isRegister by remember { mutableStateOf(false) }
+    var username by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
     var identifier by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var captchaAnswer by remember { mutableStateOf("") }
@@ -125,8 +132,26 @@ fun LoginScreen(
                     }
                     Column {
                         Text("Rupees Finance", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text("Sign in to your account", style = MaterialTheme.typography.labelMedium)
+                        Text(
+                            if (isRegister) "Create your free INR account" else "Sign in to your account",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
                     }
+                }
+
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    SegmentedButton(
+                        selected = !isRegister,
+                        onClick = { isRegister = false },
+                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                        label = { Text("Sign In") },
+                    )
+                    SegmentedButton(
+                        selected = isRegister,
+                        onClick = { isRegister = true },
+                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                        label = { Text("Register") },
+                    )
                 }
 
                 if (!error.isNullOrBlank()) {
@@ -144,14 +169,34 @@ fun LoginScreen(
                     }
                 }
 
-                OutlinedTextField(
-                    value = identifier,
-                    onValueChange = { identifier = it },
-                    label = { Text("Email or Username") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                if (isRegister) {
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = { username = it },
+                        label = { Text("Username") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = email,
+                        onValueChange = { email = it },
+                        label = { Text("Email address") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    OutlinedTextField(
+                        value = identifier,
+                        onValueChange = { identifier = it },
+                        label = { Text("Email or Username") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
 
                 OutlinedTextField(
                     value = password,
@@ -211,7 +256,13 @@ fun LoginScreen(
                 Spacer(Modifier.height(4.dp))
 
                 Button(
-                    onClick = { onLogin(identifier, password, captchaAnswer) },
+                    onClick = {
+                        if (isRegister) {
+                            onRegister(username, email, password, captchaAnswer)
+                        } else {
+                            onLogin(identifier, password, captchaAnswer)
+                        }
+                    },
                     enabled = !loading,
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = BrandPrimary),
@@ -222,7 +273,7 @@ fun LoginScreen(
                     if (loading) {
                         CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
                     } else {
-                        Text("Sign In", fontWeight = FontWeight.SemiBold)
+                        Text(if (isRegister) "Create Account" else "Sign In", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
