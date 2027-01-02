@@ -30,6 +30,7 @@ htmlcov/
 .env.production
 .env.*
 !.env.example
+!.env.*.example
 users.json
 user_data/
 *.db
@@ -48,6 +49,10 @@ android/.gradle/
 android/build/
 android/app/build/
 android/local.properties
+native-android/.gradle/
+native-android/build/
+native-android/app/build/
+native-android/local.properties
 
 # Local promotional media & generated guide artifacts
 *.mp4
