@@ -1,7 +1,18 @@
+import java.io.File
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+val keystorePropsFile = rootProject.file("../android/keystore.properties")
+val keystoreProps = Properties().apply {
+    if (keystorePropsFile.exists()) {
+        FileInputStream(keystorePropsFile).use { load(it) }
+    }
 }
 
 android {
@@ -17,10 +28,36 @@ android {
         buildConfigField("String", "API_BASE_URL", "\"https://rupees-finance-tracker.onrender.com\"")
     }
 
+    signingConfigs {
+        create("release") {
+            if (keystorePropsFile.exists()) {
+                val sf = keystoreProps.getProperty("storeFile")
+                if (!sf.isNullOrBlank()) {
+                    val f = listOf(
+                        File(sf),
+                        rootProject.file("../android/$sf"),
+                        rootProject.file("../android/app/$sf"),
+                    ).firstOrNull { it.exists() }
+                    if (f != null) {
+                        storeFile = f
+                        storePassword = keystoreProps.getProperty("storePassword")
+                        keyAlias = keystoreProps.getProperty("keyAlias")
+                        keyPassword = keystoreProps.getProperty("keyPassword")
+                    }
+                }
+            }
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            val relCfg = signingConfigs.getByName("release")
+            if (relCfg.storeFile != null && relCfg.storeFile!!.exists()) {
+                signingConfig = relCfg
+            }
         }
     }
 
